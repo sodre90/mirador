@@ -540,13 +540,13 @@ export function personView(
     return [...gone, ...added];
   };
 
-  /** A room as the person sees it, with the conversation it began as for a person who read the share it was, while the owner keeps it. */
+  /** A room as the person sees it, with the conversation it began as for a person who may read it, while the owner keeps it. */
   const roomSeenByPerson = (room: Room, personId: string): Room => {
     const seen = roomSeenBy(room);
     if (linkReaderRoomIdOf(personId) !== null) return { ...seen, people: [{ personId, role: "guest" }] };
     const startedFrom = store.startedFromReadBy(room.id, personId);
     const stillKept = startedFrom !== null && store.findConversation(startedFrom.conversationId) !== undefined;
-    return { ...seen, ...(stillKept && { startedFrom: { title: startedFrom.title } }) };
+    return { ...seen, ...(stillKept && { startedFrom: { title: startedFrom.title, inRoom: startedFrom.inRoom } }) };
   };
 
   const agentConversationsOf = (room: Room) =>

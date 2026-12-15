@@ -307,7 +307,7 @@ describe("sharing a conversation", () => {
   }
 
   const turnIntoARoom = (rooms: RoomService) =>
-    rooms.convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: { reader: "member", bea: "guest" } }, shareBecomingRoom(SHARE, conversation, [], [], "steps", scrubbing()));
+    rooms.convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: { reader: "member", bea: "guest" } }, shareBecomingRoom(SHARE, conversation, [], [], "steps", scrubbing(), false));
 
   test("reads on as a guest in the room the share became, marked so for everyone in it, and may open the conversation it began as", () => {
     const { store, view, reader } = aShare();
@@ -346,7 +346,7 @@ describe("sharing a conversation", () => {
   test("ends for its readers once it becomes a room, which names it nowhere", () => {
     const { store, view, reader, room } = aShare();
     view({ type: "room.upserted", room }, reader);
-    roomsOn(store).convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, { conversationId: conversation.id, visibility: "steps", throughSeq: 0, text: "", title: "", pages: [] });
+    roomsOn(store).convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, { conversationId: conversation.id, visibility: "steps", throughSeq: 0, text: "", title: "", pages: [], inRoom: false });
     const news = view({ type: "room.upserted", room: store.findRoom(SHARE)! }, reader);
     expect(news).toContainEqual({ type: "conversation.deleted", conversationId: STAND_IN });
     expect(textsIn(news)).not.toContain('"c1"');
@@ -383,7 +383,7 @@ describe("sharing a conversation", () => {
     const { store } = aShare({ visibility: "replies" });
     const nextTurn = [userMessage(6, "And then?"), reply(7, "Done.\n"), turnEnd(8)];
     storedIn(store, [userMessage(1, "Go on."), ...secretSplitAroundAStep, ...nextTurn]);
-    roomsOn(store).convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, shareBecomingRoom(SHARE, conversation, store.listEvents(conversation.id), [], "replies", scrubbing()));
+    roomsOn(store).convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, shareBecomingRoom(SHARE, conversation, store.listEvents(conversation.id), [], "replies", scrubbing(), false));
     const asked = (beforeSeq?: number) => startedFromPart(store, scrubbing, "reader", { owners: [], readers: "" }, { type: "room.started-from.load", requestId: "r1", roomId: SHARE, ...(beforeSeq !== undefined && { beforeSeq }) });
     const newest = asked();
     const aPartBack = asked(nextTurn[0]!.seq);
@@ -394,7 +394,7 @@ describe("sharing a conversation", () => {
   test("ends a part back through the conversation a room began as where a turn starts, so a secret split between a message's chunks stays masked", () => {
     const { store } = aShare({ visibility: "replies" });
     storedIn(store, secretSplitBetweenChunks);
-    roomsOn(store).convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, shareBecomingRoom(SHARE, conversation, store.listEvents(conversation.id), [], "replies", scrubbing()));
+    roomsOn(store).convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, shareBecomingRoom(SHARE, conversation, store.listEvents(conversation.id), [], "replies", scrubbing(), false));
     const aPartBefore = (beforeSeq: number) =>
       startedFromPart(store, scrubbing, "reader", { owners: [], readers: "" }, { type: "room.started-from.load", requestId: "r1", roomId: SHARE, beforeSeq });
     expect(textsIn([aPartBefore(3)])).not.toContain(SECRET.slice(0, 10));
@@ -407,7 +407,7 @@ describe("sharing a conversation", () => {
     const stillRunning = acp({ sessionUpdate: "tool_call", toolCallId: "t2", title: "Run tests", status: "in_progress" });
     const events = [{ type: "user-message", text: "Go on." } as ConversationEvent, ...secretSplitAroundAStep.slice(0, 3).map(({ event }) => event), stillRunning];
     events.forEach((event) => store.appendEvent(conversation.id, event));
-    roomsOn(store).convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, shareBecomingRoom(SHARE, conversation, store.listEvents(conversation.id), [], "replies", scrubbing()));
+    roomsOn(store).convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, shareBecomingRoom(SHARE, conversation, store.listEvents(conversation.id), [], "replies", scrubbing(), false));
     const frozen = startedFromPart(store, scrubbing, "reader", { owners: [], readers: "" }, { type: "room.started-from.load", requestId: "r1", roomId: SHARE });
     expect(textsIn([frozen])).not.toContain(SECRET.slice(10));
     expect(textsOfEvents(eventsIn([frozen])).map(([, text]) => text)).toEqual(["user-message", "The key is ••• now.\n"]);
@@ -428,7 +428,7 @@ describe("sharing a conversation", () => {
     [{ type: "user-message", text: `Fix ${WORKSPACE}/app.ts` } as ConversationEvent, acp({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: `Done, the key was ${SECRET}.\n` } }), { type: "turn-end", stopReason: "end_turn" } as ConversationEvent].forEach(
       (event) => store.appendEvent(conversation.id, event),
     );
-    const startedFrom = shareBecomingRoom(SHARE, conversation, store.listEvents(conversation.id), [page], "steps", scrubbing());
+    const startedFrom = shareBecomingRoom(SHARE, conversation, store.listEvents(conversation.id), [page], "steps", scrubbing(), false);
     roomsOn(store).convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, startedFrom);
     store.appendEvent(conversation.id, { type: "user-message", text: "After the room." } as ConversationEvent);
     store.insertPerson({ id: "later", name: "Lou", color: null });
@@ -452,8 +452,55 @@ describe("sharing a conversation", () => {
     expect(refusal(() => startedFromPart(store, scrubbing, "later", assets, { type: "room.started-from.load", requestId: "r2", roomId: SHARE }))).toBe("only-the-owner");
   });
 
+  test("shown in the room, lets the owner and everyone in the room read the conversation it began as, people who join later too, frozen as its readers read it, and nobody outside it", () => {
+    const { store, view, reader, stranger } = aShare();
+    [{ type: "user-message", text: `Fix ${WORKSPACE}/app.ts` } as ConversationEvent, reply(2, `Done, the key was ${SECRET}.\n`).event, { type: "turn-end", stopReason: "end_turn" } as ConversationEvent].forEach((event) =>
+      store.appendEvent(conversation.id, event),
+    );
+    roomsOn(store).convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, shareBecomingRoom(SHARE, conversation, store.listEvents(conversation.id), [], "steps", scrubbing(), true));
+    store.appendEvent(conversation.id, { type: "user-message", text: "After the room." } as ConversationEvent);
+    store.insertPerson({ id: "later", name: "Lou", color: null });
+    store.setRoomPersonRole(SHARE, "later", "guest");
+    const later = socketData("page", { deviceId: "d3", personId: "later", isOwner: false });
+
+    const roomFor = (socket: typeof reader) => view({ type: "room.upserted", room: store.findRoom(SHARE)! }, socket).find((message) => message.type === "room.upserted");
+    [reader, later].forEach((socket) => expect(roomFor(socket)).toMatchObject({ room: { startedFrom: { title: "Fix app.ts", inRoom: true } } }));
+    expect(store.findRoom(SHARE)).toMatchObject({ startedFrom: { title: "Fix app.ts", inRoom: true } });
+    expect(view({ type: "room.upserted", room: store.findRoom(SHARE)! }, stranger)).toEqual([]);
+
+    const asked = (personId: string) => startedFromPart(store, scrubbing, personId, { owners: [], readers: "" }, { type: "room.started-from.load", requestId: "r1", roomId: SHARE });
+    [store.ownerId(), "reader", "later"].forEach((personId) => {
+      const answer = asked(personId);
+      expect(answer).toMatchObject({ type: "room.started-from", conversation: { id: STAND_IN, title: "Fix app.ts" } });
+      expect(textsIn([answer])).toContain("Done, the key was •••.");
+      ['"c1"', WORKSPACE, SECRET, "After the room."].forEach((left) => expect(textsIn([answer])).not.toContain(left));
+    });
+    expect(refusal(() => asked("stranger"))).toBe("only-the-owner");
+  });
+
+  test("not shown in the room, offers the conversation it began as only to those who read the share, not to the owner's room", () => {
+    const { store, view, reader } = aShare();
+    roomsOn(store).convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, shareBecomingRoom(SHARE, conversation, [], [], "steps", scrubbing(), false));
+    store.insertPerson({ id: "later", name: "Lou", color: null });
+    store.setRoomPersonRole(SHARE, "later", "member");
+    const later = socketData("page", { deviceId: "d3", personId: "later", isOwner: false });
+    const roomFor = (socket: typeof reader) => view({ type: "room.upserted", room: store.findRoom(SHARE)! }, socket).find((message) => message.type === "room.upserted");
+    expect(roomFor(reader)).toMatchObject({ room: { startedFrom: { title: "Fix app.ts", inRoom: false } } });
+    expect(roomFor(later)).not.toHaveProperty("room.startedFrom");
+    expect(store.findRoom(SHARE)).not.toHaveProperty("startedFrom");
+    expect(store.startedFromReadBy(SHARE, store.ownerId())).toBeNull();
+  });
+
+  test("shown in the room, is gone from the owner's room too once the owner deleted the conversation", () => {
+    const { store, view, reader } = aShare();
+    roomsOn(store).convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, shareBecomingRoom(SHARE, conversation, [], [], "steps", scrubbing(), true));
+    store.deleteConversation(conversation.id);
+    expect(store.findRoom(SHARE)).not.toHaveProperty("startedFrom");
+    expect(view({ type: "room.upserted", room: store.findRoom(SHARE)! }, reader).find((message) => message.type === "room.upserted")).not.toHaveProperty("room.startedFrom");
+  });
+
   test("keeps no title for the conversation a room began as when, scrubbed, it says nothing, as one that was only the owner's folder or a secret", () => {
-    const titled = (title: string) => shareBecomingRoom(SHARE, { ...conversation, title }, [], [], "steps", scrubbing()).title;
+    const titled = (title: string) => shareBecomingRoom(SHARE, { ...conversation, title }, [], [], "steps", scrubbing(), false).title;
     expect(titled(WORKSPACE)).toBe("");
     expect(titled(`${WORKSPACE}/`)).toBe("");
     expect(titled(` ${SECRET} `)).toBe("");
@@ -466,7 +513,7 @@ describe("sharing a conversation", () => {
       store.appendEvent(conversation.id, event),
     );
     store.appendEvent(conversation.id, acp({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Half a" } }));
-    roomsOn(store).convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, shareBecomingRoom(SHARE, conversation, store.listEvents(conversation.id), [], "steps", scrubbing()));
+    roomsOn(store).convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, shareBecomingRoom(SHARE, conversation, store.listEvents(conversation.id), [], "steps", scrubbing(), false));
     store.appendEvent(conversation.id, acp({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: " secret written later.\n" } }));
     store.appendEvent(conversation.id, { type: "user-message", text: "After the room." } as ConversationEvent);
     const asked = (beforeSeq?: number) =>
@@ -483,7 +530,7 @@ describe("sharing a conversation", () => {
   test("keeps the conversation a room began as frozen for a reader who reads it live again in a new share", () => {
     const { store, view, reader } = aShare();
     store.appendEvent(conversation.id, { type: "user-message", text: "Before the room." } as ConversationEvent);
-    roomsOn(store).convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, shareBecomingRoom(SHARE, conversation, store.listEvents(conversation.id), [], "steps", scrubbing()));
+    roomsOn(store).convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, shareBecomingRoom(SHARE, conversation, store.listEvents(conversation.id), [], "steps", scrubbing(), false));
     const after = store.appendEvent(conversation.id, { type: "user-message", text: "After the room." } as ConversationEvent);
     const again = roomsOn(store).share(conversation.id, "Fix app.ts", { visibility: "steps", expiresAt: null });
     store.setRoomPersonRole(again.id, "reader", "guest");
@@ -497,7 +544,7 @@ describe("sharing a conversation", () => {
 
   test("no longer offers the conversation a room began as once the owner deleted it, and says it is gone", () => {
     const { store, view, reader } = aShare();
-    roomsOn(store).convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, shareBecomingRoom(SHARE, conversation, [], [], "steps", scrubbing()));
+    roomsOn(store).convertShare(SHARE, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, shareBecomingRoom(SHARE, conversation, [], [], "steps", scrubbing(), false));
     expect(store.roomsStartedFrom(conversation.id)).toEqual([SHARE]);
     store.deleteConversation(conversation.id);
     expect(view({ type: "room.upserted", room: store.findRoom(SHARE)! }, reader).find((message) => message.type === "room.upserted")).not.toHaveProperty("room.startedFrom");
@@ -684,7 +731,7 @@ describe("sharing a canvas page", () => {
   test("never becomes a room its people work in, keeps the workspace removable, and runs out as conversation shares do", () => {
     const store = anOwner();
     const room = roomsOn(store).sharePage(page.id, "Chart", 10);
-    expect(refusal(() => roomsOn(store).convertShare(room.id, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, { conversationId: conversation.id, visibility: "steps", throughSeq: 0, text: "", title: "", pages: [] }))).toBe("room-not-a-share");
+    expect(refusal(() => roomsOn(store).convertShare(room.id, { profileIds: [], models: {}, permissions: "ask-everything", roles: {} }, { conversationId: conversation.id, visibility: "steps", throughSeq: 0, text: "", title: "", pages: [], inRoom: false }))).toBe("room-not-a-share");
     expect(() => roomsOn(store).assertNoneWorkIn("w1")).not.toThrow();
     expect(store.sharesExpiredBy(9)).toEqual([]);
     expect(store.sharesExpiredBy(10)).toEqual([room.id]);

@@ -671,10 +671,11 @@ export type ClientMessage =
   /**
    * Turns a share into a room its people work in: `roles` holds the role each reader takes, a member where it names
    * none; the agents join on the models `models` holds, and each is first told of the conversation as its readers saw it.
+   * With `showsConversation`, the room shows that conversation above its own messages to everyone in it.
    */
-  | { type: "room.convert-share"; roomId: string; profileIds: string[]; models: Record<string, RoomAgentModel>; permissions: PermissionPreset; roles: Record<string, RoomRole> }
+  | { type: "room.convert-share"; roomId: string; profileIds: string[]; models: Record<string, RoomAgentModel>; permissions: PermissionPreset; roles: Record<string, RoomRole>; showsConversation: boolean }
   /**
-   * From a person who read the share the room began as: the newest part of that conversation, as far as the room began,
+   * From a person who may read the conversation the room began as: the newest part of that conversation, as far as the room began,
    * answered as `room.started-from`, or the part before `beforeSeq`, answered as `room.started-from.earlier`.
    */
   | { type: "room.started-from.load"; requestId: string; roomId: string; beforeSeq?: number }

@@ -491,6 +491,7 @@ const addedColumns = [
   { table: "room_messages", column: "edited_at", definition: "INTEGER" },
   { table: "conversations", column: "plugin_fold", definition: "TEXT" },
   { table: "conversations", column: "owned_by_plugin", definition: "TEXT" },
+  { table: "rooms", column: "started_from_in_room", definition: "INTEGER NOT NULL DEFAULT 0" },
 ];
 
 /** An external session being continued or forked until `loadSession` finishes replaying it into the conversation. */
@@ -796,6 +797,7 @@ interface RoomRow {
   started_from_text: string | null;
   started_from_title: string | null;
   started_from_pages: string | null;
+  started_from_in_room: number;
 }
 
 interface RoomAgentRow {
@@ -2055,6 +2057,9 @@ export class Store {
     share_visibility,
     share_expires_at,
     share_page_id,
+    started_from_conversation_id,
+    started_from_title,
+    started_from_in_room,
   }: RoomRow): Room {
     const agents = this.db
       .query("SELECT profile_id, conversation_id, answering, model, effort, variables, whole_host_environment, brought_by, brought_name, brought_harness, brought_here, brought_workspace, brought_shares_steps FROM room_agents WHERE room_id = ? ORDER BY rowid")
@@ -2066,6 +2071,7 @@ export class Store {
       )
       .all(id) as RoomPersonRow[];
     const customEmojis = this.listRoomCustomEmojis(id);
+    const showsStartedFrom = started_from_in_room === 1 && started_from_conversation_id !== null && this.db.query("SELECT 1 FROM conversations WHERE id = ?").get(started_from_conversation_id) !== null;
     return {
       id,
       name,
@@ -2099,6 +2105,7 @@ export class Store {
           expiresAt: share_expires_at,
         },
       }),
+      ...(showsStartedFrom && { startedFrom: { title: started_from_title ?? "", inRoom: true } }),
     };
   }
 
@@ -2129,30 +2136,40 @@ export class Store {
 
   /**
    * The share stops sharing and is a room its members may bring agents to, which began as the conversation as far as
-   * `throughSeq`, whose own agents are told of it as `text` has it, and whose people then may still read it as they did.
+   * `throughSeq`, whose own agents are told of it as `text` has it, and whose people then may still read it as they did;
+   * `inRoom`, so may the owner and everyone in the room, whenever they came.
    */
-  convertShare(roomId: string, { conversationId, visibility, throughSeq, text, title, pages }: ShareBecameRoom) {
+  convertShare(roomId: string, { conversationId, visibility, throughSeq, text, title, pages, inRoom }: ShareBecameRoom) {
     this.db.transaction(() => {
       const converted = this.db
         .query(
-          "UPDATE rooms SET shares_conversation_id = NULL, share_visibility = NULL, share_expires_at = NULL, members_bring_agents = 1, started_from_conversation_id = ?, started_from_visibility = ?, started_from_through_seq = ?, started_from_text = ?, started_from_title = ?, started_from_pages = ? WHERE id = ? AND shares_conversation_id IS NOT NULL AND share_page_id IS NULL",
+          "UPDATE rooms SET shares_conversation_id = NULL, share_visibility = NULL, share_expires_at = NULL, members_bring_agents = 1, started_from_conversation_id = ?, started_from_visibility = ?, started_from_through_seq = ?, started_from_text = ?, started_from_title = ?, started_from_pages = ?, started_from_in_room = ? WHERE id = ? AND shares_conversation_id IS NOT NULL AND share_page_id IS NULL",
         )
-        .run(conversationId, visibility, throughSeq, text || null, title, JSON.stringify(pages), roomId);
+        .run(conversationId, visibility, throughSeq, text || null, title, JSON.stringify(pages), inRoom ? 1 : 0, roomId);
       if (converted.changes > 0) this.db.query("INSERT INTO room_started_from_readers (room_id, person_id) SELECT room_id, person_id FROM room_people WHERE room_id = ?").run(roomId);
     })();
   }
 
-  /** The conversation a room a share became began as, for a person who read the share; null for anyone else, and for any other room. */
+  /**
+   * The conversation a room a share became began as, for a person who read the share, and, when the room shows it, for
+   * the owner and everyone in the room; null for anyone else, and for any other room.
+   */
   startedFromReadBy(roomId: string, personId: string): Omit<ShareBecameRoom, "text" | "pages"> | null {
     const row = this.db
       .query(
-        `SELECT started_from_conversation_id, started_from_visibility, started_from_through_seq, started_from_title FROM rooms
-         JOIN room_started_from_readers ON room_started_from_readers.room_id = rooms.id
-         WHERE rooms.id = ? AND room_started_from_readers.person_id = ? AND rooms.started_from_conversation_id IS NOT NULL`,
+        `SELECT started_from_conversation_id, started_from_visibility, started_from_through_seq, started_from_title, started_from_in_room,
+           EXISTS (SELECT 1 FROM room_started_from_readers WHERE room_id = rooms.id AND person_id = ?1) AS read_the_share,
+           EXISTS (SELECT 1 FROM room_people WHERE room_id = rooms.id AND person_id = ?1) AS in_the_room
+         FROM rooms WHERE id = ?2 AND started_from_conversation_id IS NOT NULL`,
       )
-      .get(roomId, personId) as Pick<RoomRow, "started_from_conversation_id" | "started_from_visibility" | "started_from_through_seq" | "started_from_title"> | null;
+      .get(personId, roomId) as
+      | (Pick<RoomRow, "started_from_conversation_id" | "started_from_visibility" | "started_from_through_seq" | "started_from_title" | "started_from_in_room"> & { read_the_share: number; in_the_room: number })
+      | null;
     if (!row?.started_from_conversation_id || !isShareVisibility(row.started_from_visibility)) return null;
-    return { conversationId: row.started_from_conversation_id, visibility: row.started_from_visibility, throughSeq: row.started_from_through_seq ?? 0, title: row.started_from_title ?? "" };
+    const inRoom = row.started_from_in_room === 1;
+    const shownToThem = inRoom && (row.in_the_room === 1 || personId === this.ownerId());
+    if (row.read_the_share !== 1 && !shownToThem) return null;
+    return { conversationId: row.started_from_conversation_id, visibility: row.started_from_visibility, throughSeq: row.started_from_through_seq ?? 0, title: row.started_from_title ?? "", inRoom };
   }
 
   /** The pages of the conversation a room a share became began as, as its readers saw them then. */

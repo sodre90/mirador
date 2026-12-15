@@ -11,9 +11,18 @@ type StartedFromAsked = Extract<ClientMessage, { type: "room.started-from.load" 
 
 /**
  * The conversation a share stops sharing as it becomes a room, as far and as its readers read it: as text for the room's
- * own agents, and by its title and pages for the readers, who may still read it from the room.
+ * own agents, and by its title and pages for the readers, who may still read it from the room, and, `inRoom`, everyone
+ * in the room above its messages.
  */
-export function shareBecomingRoom(roomId: string, conversation: Conversation, events: StoredEvent[], pages: CanvasItem[], visibility: ShareVisibility, scrubbing: Scrubbing): ShareBecameRoom {
+export function shareBecomingRoom(
+  roomId: string,
+  conversation: Conversation,
+  events: StoredEvent[],
+  pages: CanvasItem[],
+  visibility: ShareVisibility,
+  scrubbing: Scrubbing,
+  inRoom: boolean,
+): ShareBecameRoom {
   const standIn = sharedConversationStandIn(roomId);
   const title = scrubbed(conversation.title, scrubbing).trim();
   return {
@@ -26,11 +35,12 @@ export function shareBecomingRoom(roomId: string, conversation: Conversation, ev
       const seen = sharedCanvasItemSeen(item, scrubbing);
       return seen ? [{ ...seen, conversationId: standIn }] : [];
     }),
+    inRoom,
   };
 }
 
 /**
- * A part of the conversation a room began as, for a person who read the share it was: by the share's stand-in, frozen as
+ * A part of the conversation a room began as, for a person who may read it: by the share's stand-in, frozen as
  * the room began, at the share's visibility and scrubbed, its newest part with its title and pages as they were then.
  * A message still being written then is left out of any part that reaches it, as a reader who came then would not have
  * read it whole yet.

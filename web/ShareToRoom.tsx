@@ -1,4 +1,4 @@
-import { useState, type Dispatch } from "react";
+import { useId, useState, type Dispatch } from "react";
 import type { Conversation, Person, Profile } from "../shared/model.ts";
 import { personGoesBy } from "../shared/people.ts";
 import { DEFAULT_PERMISSION_PRESET, PERMISSION_PRESETS, type PermissionPreset } from "../shared/room-permissions.ts";
@@ -16,7 +16,7 @@ const roomWords = t.rooms;
 
 /**
  * Turns the share into a room its readers write in, each as the role picked for them, with the agents picked, at first
- * the one that worked in the conversation.
+ * the one that worked in the conversation, and, unless the owner says otherwise, the conversation above its messages.
  */
 export function ShareToRoomDialog({
   room,
@@ -41,11 +41,13 @@ export function ShareToRoomDialog({
   const readingOnInBrowsers = room.people.filter(({ inBrowser }) => inBrowser).map(({ personId }) => nameOf(personId));
   const [roles, setRoles] = useState<Record<string, RoomRole>>(() => Object.fromEntries(comingAlong.map(({ personId }) => [personId, "member"])));
   const [permissions, setPermissions] = useState<PermissionPreset>(DEFAULT_PERMISSION_PRESET);
+  const [showsConversation, setShowsConversation] = useState(true);
+  const showsConversationNote = useId();
   const changeAgent = (profileId: string, model: RoomAgentModel) => setAgents((before) => before.map((agent) => (agent.profileId === profileId ? { profileId, ...model } : agent)));
   const convert = () => {
     const models = Object.fromEntries(agents.map(({ profileId, model, effort }) => [profileId, { model, effort }]));
     const rolesOfReadersNow = Object.fromEntries(comingAlong.map(({ personId }) => [personId, roles[personId] ?? "member"]));
-    if (connection.send({ type: "room.convert-share", roomId: room.id, profileIds: agents.map(({ profileId }) => profileId), models, permissions, roles: rolesOfReadersNow })) dispatch({ type: "select-room", roomId: room.id });
+    if (connection.send({ type: "room.convert-share", roomId: room.id, profileIds: agents.map(({ profileId }) => profileId), models, permissions, roles: rolesOfReadersNow, showsConversation })) dispatch({ type: "select-room", roomId: room.id });
     onClose();
   };
   return (
@@ -86,6 +88,15 @@ export function ShareToRoomDialog({
           />
           <span className="hint">{words.toRoomAgentsHint}</span>
         </div>
+        <label className="room-field room-switch share-to-room-shows-conversation">
+          <input type="checkbox" role="switch" aria-describedby={showsConversationNote} checked={showsConversation} onChange={({ target }) => setShowsConversation(target.checked)} />
+          <span className="room-row-words">
+            <span className="room-row-title">{words.showInRoom}</span>
+            <span className="hint" id={showsConversationNote}>
+              {showsConversation ? words.shownInRoomHint : words.notShownInRoomHint}
+            </span>
+          </span>
+        </label>
         {comingAlong.length > 0 && (
           <fieldset className="room-field share-to-room-roles">
             <legend>{words.readersRoles}</legend>

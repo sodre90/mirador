@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addWorkspace, allowNotifications, clickNotification, copiedInvite, createProfile, joinRoom, nameMachine, nameOwnProfile, notificationsShown, openSettings, reachedAtOwnPort, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, allowNotifications, clickNotification, copiedInvite, createProfile, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, notificationsShown, openSettings, reachedAtOwnPort, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 /** The owner's machine, whose conversation is shared, which the reader's Mirador reaches at its address. */
@@ -259,13 +259,16 @@ test("the owner shares a conversation with a person, who reads it live from thei
     return text;
   });
 
-  await test.step("the owner turns the share into a room with the conversation's agent, where the reader writes as a collaborator", async () => {
+  await test.step("the owner turns the share into a room with the conversation's agent, where the reader writes as a collaborator, and keeps the conversation out of the room's chat", async () => {
     await sharedBadge(page).click();
     await page.getByRole("dialog", { name: "Share this conversation" }).getByRole("button", { name: "Turn into a room…" }).click();
     const convert = page.getByRole("dialog", { name: "Turn into a room" });
     await expect(convert.locator(".room-agent-chip-name")).toHaveText(["Builder"]);
     await convert.getByLabel("Role of Eve").selectOption({ label: "Collaborator" });
+    await convert.getByRole("switch", { name: "Show the conversation in the room" }).uncheck();
+    await expect(convert.getByText("The room's chat starts empty. Only the people reading it now can open it from the room.")).toBeVisible();
     await convert.getByRole("button", { name: "Turn into a room", exact: true }).click();
+    await expect(page.locator("[data-started-from-in-room]")).toHaveCount(0);
     await expect(page.locator(".sidebar .rooms .room-card")).toHaveCount(1);
     await expect(evesView.locator(".shared-conversation")).toHaveCount(0);
     await evesView.getByRole("textbox", { name: ROOM_COMPOSER }).fill("Thanks for sharing.");
@@ -370,7 +373,73 @@ test("the conversation a room began as, titled with nothing but the owner's fold
   await sharedBadge(page).click();
   await page.getByRole("dialog", { name: "Share this conversation" }).getByRole("button", { name: "Turn into a room…" }).click();
   await page.getByRole("dialog", { name: "Turn into a room" }).getByRole("button", { name: "Turn into a room", exact: true }).click();
-  await expect(readersView.locator(".room-started-from:visible")).toHaveText("Started from Untitled conversation");
+  await expect(readersView.locator("[data-started-from-in-room]:visible .room-started-from-title")).toHaveText("Started from Untitled conversation");
+  await reader.close();
+});
+
+test("shown in the room it becomes, the conversation sits read only above the room's messages for the owner, its reader and a person invited later, as its readers read it", async ({ page, browser }) => {
+  await signIn(page, owners);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await startConversation(page, { withModels: false });
+  await sendMessage(page, "SAY Before the room.");
+  await waitForTurnToEnd(page);
+  await page.locator(".sidebar .conversation-title", { hasText: "SAY Before the room." }).click({ button: "right" });
+  await page.getByRole("menu").getByRole("menuitem", { name: "Share conversation…" }).click();
+  const sharing = page.getByRole("dialog", { name: "Share this conversation" });
+  await sharing.getByRole("button", { name: "Share & copy link" }).click();
+  const invite = await copiedInvite(sharing);
+  await sharing.getByRole("button", { name: "Close" }).click();
+
+  const reader = await browser.newPage();
+  await signIn(reader, readers);
+  await joinRoom(reader, invite);
+  const readersView = reader.frameLocator('iframe[title="Ann\'s machine"]');
+  await expect(readersView.locator(".shared-conversation:visible .message.agent")).toHaveText(["Before the room."]);
+
+  await test.step("the owner turns it into a room with the conversation shown there, as the dialog offers at first", async () => {
+    await sharedBadge(page).click();
+    await page.getByRole("dialog", { name: "Share this conversation" }).getByRole("button", { name: "Turn into a room…" }).click();
+    const convert = page.getByRole("dialog", { name: "Turn into a room" });
+    await expect(convert.getByRole("switch", { name: "Show the conversation in the room" })).toBeChecked();
+    await expect(convert.getByText("Everyone in the room reads it above the room's messages, as its readers saw it so far, people who join later too. No one can write in it.")).toBeVisible();
+    await convert.getByRole("button", { name: "Turn into a room", exact: true }).click();
+  });
+
+  await test.step("the owner's room shows the conversation above where the room begins, read only, and what they write after it", async () => {
+    const shown = page.locator("[data-started-from-in-room]");
+    await expect(shown.locator(".room-started-from-title")).toHaveText("Started from SAY Before the room.");
+    await expect(shown.locator(".message.agent")).toHaveText(["Before the room."]);
+    await expect(shown.locator(".room-begins-here")).toHaveText("The room begins here");
+    await expect(shown.locator("textarea, [contenteditable]")).toHaveCount(0);
+    await expect(shown).not.toContainText(owners.projectDir);
+    await page.getByRole("textbox", { name: ROOM_COMPOSER }).fill("Now in the room.");
+    await page.getByRole("textbox", { name: ROOM_COMPOSER }).press("Enter");
+    await expect(page.locator(".room-timeline")).toContainText(/Before the room\.[\s\S]*The room begins here[\s\S]*Now in the room\./);
+    await expect(page.locator(".room-started-from")).toHaveCount(0);
+  });
+
+  await test.step("the reader reads it there too, and opens it whole from its title", async () => {
+    const shown = readersView.locator("[data-started-from-in-room]:visible");
+    await expect(shown.locator(".message.agent")).toHaveText(["Before the room."]);
+    await expect(readersView.locator(".room-timeline:visible")).toContainText("Now in the room.");
+    await expect(readersView.locator(".room-started-from:visible")).toHaveCount(0);
+    await shown.getByRole("button", { name: "SAY Before the room." }).click();
+    const whole = readersView.locator("[data-started-from]");
+    await expect(whole.locator(".message.agent")).toHaveText(["Before the room."]);
+    await whole.getByRole("button", { name: "Back to the room" }).click();
+    await expect(readersView.locator(".room-timeline:visible")).toContainText("Now in the room.");
+  });
+
+  await test.step("a person the owner invites into the room later reads it there as well", async () => {
+    const roomInvite = await inviteIntoRoom(page, "SAY Before the room.", { theyComeIn: "At once" });
+    const later = await browser.newPage();
+    await signIn(later, secondReaders);
+    await joinRoom(later, roomInvite);
+    const latersView = later.frameLocator('iframe[title="Ann\'s machine"]');
+    await expect(latersView.locator("[data-started-from-in-room]:visible .message.agent")).toHaveText(["Before the room."]);
+    await expect(latersView.locator(".room-timeline:visible")).toContainText("Now in the room.");
+    await later.close();
+  });
   await reader.close();
 });
 

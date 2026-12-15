@@ -1815,14 +1815,22 @@ export function startServer(services: HostServices) {
   /**
    * The share becomes a room: its invites, made for people who would only read, go, and its own agents are told of the
    * conversation as far and as its readers read it. Browsers let in to read the share read on in it as guests, and no
-   * new one comes in.
+   * new one comes in. When it shows the conversation, the room shows it so to everyone in it.
    */
-  function convertShareToRoom({ roomId, ...conversion }: Extract<ClientMessage, { type: "room.convert-share" }>) {
+  function convertShareToRoom({ roomId, showsConversation, ...conversion }: Extract<ClientMessage, { type: "room.convert-share" }>) {
     const share = store.findRoom(roomId)?.shares;
     if (!share) throw new HostProblemError({ code: "room-not-a-share" });
     const conversation = store.findConversation(share.conversationId);
     if (!conversation) throw new HostProblemError({ code: "conversation-gone" });
-    const startedFrom = shareBecomingRoom(roomId, conversation, store.listEvents(conversation.id), canvas.list(conversation.id), share.visibility, scrubbingOf(store, conversation, config.browserToken));
+    const startedFrom = shareBecomingRoom(
+      roomId,
+      conversation,
+      store.listEvents(conversation.id),
+      canvas.list(conversation.id),
+      share.visibility,
+      scrubbingOf(store, conversation, config.browserToken),
+      showsConversation === true,
+    );
     const readingInBrowsers = store.browserReadersIn(roomId);
     const roles: Record<string, RoomRole> = { ...conversion.roles, ...Object.fromEntries(readingInBrowsers.map((personId) => [personId, "guest"])) };
     rooms.convertShare(roomId, { ...conversion, roles }, startedFrom);

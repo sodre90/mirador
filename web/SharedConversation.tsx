@@ -87,6 +87,48 @@ export function StartedFromView({
   );
 }
 
+/**
+ * The conversation the room began as, above the room's own messages, for everyone in a room the owner chose to show it
+ * in: read only, as its readers read it when the share became the room, with earlier parts as they ask. From another
+ * machine, its title opens it whole, with its pages.
+ */
+export function StartedFromInRoom({
+  room,
+  startedFrom,
+  status,
+  onOpen,
+}: {
+  room: Room;
+  startedFrom: StartedFromOpen | null;
+  status: ConnectionStatus;
+  onOpen?: () => void;
+}) {
+  useEffect(() => {
+    if (status === "open") connection.send({ type: "room.started-from.load", requestId: randomId(), roomId: room.id });
+  }, [room.id, status]);
+  const shown = startedFrom?.roomId === room.id ? startedFrom : null;
+  const askEarlier = ({ requestId, beforeSeq }: EarlierAsked) => connection.send({ type: "room.started-from.load", requestId, roomId: room.id, beforeSeq });
+  const title = room.startedFrom?.title || words.untitled;
+  return (
+    <section className="room-started-from-in-room" aria-label={words.startedFromNamed(title)} data-started-from-in-room={room.id}>
+      <p className="room-started-from-title" data-hint={words.startedFromInRoomHint}>
+        {words.startedFrom}{" "}
+        {onOpen ? (
+          <button type="button" className="link" onClick={onOpen}>
+            {title}
+          </button>
+        ) : (
+          <strong>{title}</strong>
+        )}
+      </p>
+      {shown?.opened.loaded ? <SharedSoFar conversation={shown.conversation} opened={shown.opened} askEarlier={askEarlier} /> : <div className="notice-line">{words.loading}</div>}
+      <div className="notice-line room-begins-here" role="separator">
+        {words.roomBeginsHere}
+      </div>
+    </section>
+  );
+}
+
 /** A page someone shared with you, alone, as it is: asked for again each time the page connects, and gone once it is. */
 export function SharedPageView({
   room,
