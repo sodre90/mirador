@@ -49,6 +49,7 @@ export const plugins = {
   restartNeeded: "Mirador uses the changed plugins from its next start.",
   noPlugins: "No plugin is installed.",
   loadingPlugins: "Loading the plugins…",
+  listFailed: "Mirador couldn't list the plugins. Close Plugins and open it again to try once more.",
   moreOfficialHint: "Made for Mirador. An agent recommends one when it would help, and installs it only when you say so.",
   addFromGit: "Add a plugin from a git repo",
   addFromGitHint:

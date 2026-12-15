@@ -65,7 +65,7 @@ import { AppProblem, messageOf } from "./apps/plugins.ts";
 import { appKey, effectivePluginsChosenOnly, isPluginUpdateMode, isWorkspacePluginDefault, pluginEnabledInWorkspace, pluginWorkspaceDefaultsIn, withPluginWorkspaceDefault, withWorkspacePluginTurned, type PluginLook, type PluginUpdate, type PluginUpdateMode, type RevokedPlugin, type WorkspacePluginDefault } from "../shared/apps.ts";
 import type { ReadyPluginUpdates } from "./apps/ready-plugin-updates.ts";
 import type { PluginSettingsStore } from "./plugin-settings.ts";
-import { pluginsListed as listedPlugins, type PluginCatalog } from "./plugin-catalog.ts";
+import { answerPluginsList, pluginsListed as listedPlugins, type PluginCatalog } from "./plugin-catalog.ts";
 import { FileAlreadyThere } from "./canvas/save-to-project.ts";
 import { saveExportedSettings } from "./settings-file/save-export.ts";
 import { OutsideWorkspace } from "./changes.ts";
@@ -3183,12 +3183,9 @@ export function startServer(services: HostServices) {
       case "plugins.set-workspace-default":
         return setPluginWorkspaceDefault(message.plugin, message.defaultMode);
       case "plugins.list":
-        return void pluginsListed()
-          .then((listed) => hub.send(socket, listed))
-          .then(() => catalog.refresh())
-          .then(pluginsListed)
-          .then((listed) => hub.send(socket, listed))
-          .catch((error) => console.warn(`Listing the plugins failed: ${messageOf(error)}`));
+        return void answerPluginsList((reply) => hub.send(socket, reply), pluginsListed, () => catalog.refresh()).catch((error) =>
+          console.warn(`Listing the plugins again with the catalog fetched failed: ${messageOf(error)}`),
+        );
       case "plugins.offer":
       case "plugins.offer-update":
         return void (message.type === "plugins.offer" ? plugins.offer(message.url, message.branch) : plugins.offerUpdate(message.folder)).then(

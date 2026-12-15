@@ -948,6 +948,7 @@ export function personView(
     "workspace.delete-asks": HIDDEN,
     "devices.listed": HIDDEN,
     "plugins.listed": HIDDEN,
+    "plugins.list-failed": HIDDEN,
     "plugins.views": ({ installedApps, canvasViews, roomTabs }, socket) => {
       const rooms = roomsOfPerson(socket.personId);
       const filteredViews = canvasViewsFor(rooms, canvasViews);

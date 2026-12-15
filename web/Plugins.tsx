@@ -773,22 +773,45 @@ function AddPlugin() {
   );
 }
 
-/** Asked for again whenever the page reconnects, as it does after a restart. */
+/** Asked for again whenever the page reconnects, as it does after a restart; `listProblem` is why the host couldn't list them. */
 function usePluginsListed() {
   const [listed, setListed] = useState<PluginsListed | null>(null);
+  const [listProblem, setListProblem] = useState<string | null>(null);
   const [status, setStatus] = useState<ConnectionStatus>(connection.status);
   useEffect(() => connection.onStatus(setStatus), []);
   useEffect(
     () =>
       connection.onMessage((message) => {
-        if (message.type === "plugins.listed") setListed(message);
+        if (message.type === "plugins.listed") {
+          setListed(message);
+          setListProblem(null);
+        }
+        if (message.type === "plugins.list-failed") setListProblem(replyProblemText(message));
       }),
     [],
   );
   useEffect(() => {
     if (status === "open") connection.send({ type: "plugins.list" });
   }, [status]);
-  return listed;
+  return { listed, listProblem };
+}
+
+/** In place of the installed plugins until the host lists them: that it is loading them, or why it couldn't. */
+function NotListedYet({ problem }: { problem: string | null }) {
+  if (problem === null) {
+    return (
+      <p className="plugins-loading" role="status">
+        <span className="button-spinner" aria-hidden="true" />
+        {words.loadingPlugins}
+      </p>
+    );
+  }
+  return (
+    <div className="plugins-list-failed" role="alert">
+      <p>{words.listFailed}</p>
+      <pre className="plugin-output">{problem}</pre>
+    </div>
+  );
 }
 
 /** The news Mirador found for the plugin: none once it was updated past the commit it was found from. */
@@ -962,7 +985,7 @@ export function PluginsDialog({
   onOpenProfile: OpenProfile;
   onClose: () => void;
 }) {
-  const listed = usePluginsListed();
+  const { listed, listProblem } = usePluginsListed();
   const [opened, setOpened] = useState<{ key: string; start: Start } | null>(null);
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => event.key === "Escape" && !event.defaultPrevented && onClose();
@@ -1037,10 +1060,7 @@ export function PluginsDialog({
               ) : listed ? (
                 <p className="plugin-none">{words.noPlugins}</p>
               ) : (
-                <p className="plugins-loading" role="status">
-                  <span className="button-spinner" aria-hidden="true" />
-                  {words.loadingPlugins}
-                </p>
+                <NotListedYet problem={listProblem} />
               )}
               {gallery.discover.length > 0 && (
                 <>

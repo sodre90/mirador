@@ -53,6 +53,7 @@ export const plugins: Messages["plugins"] = {
   restartNeeded: "Mirador usa los plugins cambiados desde su próximo inicio.",
   noPlugins: "No hay ningún plugin instalado.",
   loadingPlugins: "Cargando los plugins…",
+  listFailed: "Mirador no pudo listar los plugins. Cierra Plugins y ábrelo de nuevo para volver a intentarlo.",
   moreOfficialHint: "Hechos para Mirador. Un agente recomienda uno cuando ayudaría, y lo instala solo cuando tú lo dices.",
   addFromGit: "Agregar un plugin desde un repositorio git",
   addFromGitHint:

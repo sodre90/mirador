@@ -1,7 +1,9 @@
 import { afterAll, expect, test } from "bun:test";
 import { APP_PLUGIN_API, catalogPluginsOf, revokedReleasesOf, type PluginKind } from "../shared/apps.ts";
 import { offeredPluginsGuidance } from "../host/canvas/guidance.ts";
-import { PluginCatalog, revokedWhileRunning } from "../host/plugin-catalog.ts";
+import { answerPluginsList, PluginCatalog, revokedWhileRunning } from "../host/plugin-catalog.ts";
+import { HostProblemError, type HostProblem } from "../shared/host-problems.ts";
+import type { ServerMessage } from "../shared/protocol.ts";
 import { Store } from "../host/store.ts";
 
 const media = {
@@ -247,4 +249,41 @@ test("fetches a picture the catalog lists once, for the page, and nothing it doe
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+const listedNone: ServerMessage = { type: "plugins.listed", folder: "/plugins", plugins: [], restartNeeded: false };
+
+test("plugins.list is answered with why the plugins couldn't be listed, once, and the catalog isn't fetched for nothing", async () => {
+  const sent: ServerMessage[] = [];
+  let refreshed = false;
+  const problem: HostProblem = { code: "git-fetch-failed", output: "fatal: no network" };
+  await answerPluginsList(
+    (message) => sent.push(message),
+    () => Promise.reject(new HostProblemError(problem)),
+    async () => void (refreshed = true),
+  );
+  expect(sent).toEqual([{ type: "plugins.list-failed", problem: new HostProblemError(problem).message, problemAbout: problem }]);
+  expect(refreshed).toBe(false);
+});
+
+test("plugins.list is answered with the plugins at once, then again once the catalog was fetched", async () => {
+  const sent: ServerMessage[] = [];
+  const events: string[] = [];
+  const listed = async () => {
+    events.push("listed");
+    return { ...listedNone, restartNeeded: events.length > 1 };
+  };
+  await answerPluginsList((message) => sent.push(message), listed, async () => void events.push("refreshed"));
+  expect(events).toEqual(["listed", "refreshed", "listed"]);
+  expect(sent).toEqual([listedNone, { ...listedNone, restartNeeded: true }]);
+});
+
+test("a listing that fails after the plugins were sent leaves them as sent, with no problem", async () => {
+  const sent: ServerMessage[] = [];
+  const listed = async () => {
+    if (sent.length > 0) throw new Error("gone");
+    return listedNone;
+  };
+  await expect(answerPluginsList((message) => sent.push(message), listed, async () => {})).rejects.toThrow("gone");
+  expect(sent).toEqual([listedNone]);
 });

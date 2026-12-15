@@ -51,6 +51,7 @@ export const plugins: Messages["plugins"] = {
   restartNeeded: "Mirador 从下次启动起使用更改后的插件。",
   noPlugins: "没有安装任何插件。",
   loadingPlugins: "正在加载插件…",
+  listFailed: "Mirador 无法列出插件。关闭“插件”后再打开即可重试。",
   moreOfficialHint: "专为 Mirador 制作。Agent 会在有帮助时推荐其中一个，并且只在你同意时才安装。",
   addFromGit: "从 git 仓库添加插件",
   addFromGitHint:

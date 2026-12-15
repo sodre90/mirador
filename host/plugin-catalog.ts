@@ -1,7 +1,7 @@
 import { basename } from "node:path";
 import { catalogPluginsOf, revokedReleasesOf, runsOnThisMirador, type CatalogPlugin, type RevokedPlugin, type RevokedRelease } from "../shared/apps.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
-import { withoutCredentials, type InstalledPlugins, type Revocations } from "./apps/installed-plugins.ts";
+import { shownProblemOf, withoutCredentials, type InstalledPlugins, type Revocations } from "./apps/installed-plugins.ts";
 import { messageOf } from "./apps/plugins.ts";
 import { MAX_IMAGE_BYTES } from "./images.ts";
 import { imageTypeOf } from "./local-images.ts";
@@ -141,6 +141,21 @@ export const pluginsListed = async (plugins: InstalledPlugins, catalog: PluginCa
   official: catalog.shown(),
   restartNeeded: plugins.restartNeeded,
 });
+
+/**
+ * Answers plugins.list at once, then again once the catalog was fetched anew; when the plugins can't be listed at all,
+ * with why, so the page doesn't wait for them.
+ */
+export async function answerPluginsList(send: (message: ServerMessage) => void, listed: () => Promise<ServerMessage>, refreshCatalog: () => Promise<void>) {
+  try {
+    send(await listed());
+  } catch (error) {
+    console.warn(`Listing the plugins failed: ${messageOf(error)}`);
+    return send({ type: "plugins.list-failed", ...shownProblemOf(error) });
+  }
+  await refreshCatalog();
+  send(await listed());
+}
 
 /** Offers an official plugin for the user to agree to, then installs the offer they said yes to, or discards it. */
 export const officialPluginInstaller = (catalog: PluginCatalog, plugins: InstalledPlugins, listed: (message: ServerMessage) => void): PluginInstaller => ({

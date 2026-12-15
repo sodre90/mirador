@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { openPluginDetail, openPlugins, pluginTile, signIn } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
+import type { ServerMessage } from "../shared/protocol.ts";
 
 const host: TestHost = new TestHost({ environment: () => ({ MIRADOR_PLUGIN_CATALOG: `file://${catalogFile()}` }) });
 const catalogFile = () => join(host.root, "official-plugins.json");
@@ -67,6 +68,23 @@ test("the Plugins dialog shows it is loading the plugins until the host lists th
   lists.release();
   await expect(pluginTile(plugins, "Installed", "Board")).toBeVisible();
   await expect(loading).toHaveCount(0);
+});
+
+test("the Plugins dialog says why when the host couldn't list the plugins, and stops showing it is loading them", async ({ page }) => {
+  const failed: ServerMessage = { type: "plugins.list-failed", problem: "The plugins folder can't be read." };
+  await page.routeWebSocket(/\/ws\?/, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => server.send(message));
+    server.onMessage((message) => socket.send(/"type":"plugins\.listed"/.test(String(message)) ? JSON.stringify(failed) : message));
+  });
+  await signIn(page, host);
+  const plugins = await openPlugins(page);
+
+  const problem = plugins.getByRole("alert");
+  await expect(problem).toContainText("Mirador couldn't list the plugins.");
+  await expect(problem.locator(".plugin-output")).toHaveText("The plugins folder can't be read.");
+  await expect(plugins.locator(".plugins-loading")).toHaveCount(0);
+  await expect(plugins.locator(".plugin-none")).toHaveCount(0);
 });
 
 test("an installed plugin shows the description, tagline and pictures of its own plugin.json, and the catalog's where it has none", async ({ page }) => {

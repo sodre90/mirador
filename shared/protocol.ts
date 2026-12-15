@@ -1174,6 +1174,8 @@ export type ServerMessage =
   /** `folder` is where plugins are installed; `restartNeeded` once a plugin was added, updated or removed since Mirador started. */
   /** `official` is the catalog of official plugins; missing from a host older than it. */
   | { type: "plugins.listed"; folder: string; plugins: PluginInfo[]; official?: CatalogPlugin[]; restartNeeded: boolean }
+  /** The answer to plugins.list when the plugins couldn't be listed. */
+  | { type: "plugins.list-failed"; problem: string; problemAbout?: HostProblem }
   /** Where the views are served now, after an installed plugin's view was built again. */
   | { type: "plugins.views"; installedApps: InstalledApp[]; canvasViews: Record<string, string>; roomTabs?: Record<string, string> }
   /** Every plugin's settings, whenever the user chooses one. */

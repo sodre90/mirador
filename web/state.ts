@@ -992,6 +992,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
     case "settings.imported":
     case "app.storage":
     case "plugins.listed":
+    case "plugins.list-failed":
     case "plugins.workspace-defaults":
     case "plugins.changed":
     case "plugins.commits-found":

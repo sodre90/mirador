@@ -51,6 +51,7 @@ export const plugins: Messages["plugins"] = {
   restartNeeded: "A Mirador a következő indulásától használja a módosított bővítményeket.",
   noPlugins: "Nincs telepített bővítmény.",
   loadingPlugins: "A bővítmények betöltése…",
+  listFailed: "A Mirador nem tudta kilistázni a bővítményeket. Zárd be a Bővítményeket, és nyisd meg újra, hogy újra próbálkozzon.",
   moreOfficialHint: "A Miradorhoz készültek. Egy ágens akkor ajánl egyet, ha segítene, és csak akkor telepíti, ha te mondod.",
   addFromGit: "Bővítmény hozzáadása git-repóból",
   addFromGitHint:
