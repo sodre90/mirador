@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { FakeClaudeApi } from "./fake-claude-api.ts";
 import { addWorkspace, lastAgentMessage, literally, openSettings, sendMessage, signIn, startConversation } from "./helpers.ts";
+import { OLDEST_CLAUDE_CODE } from "../shared/model.ts";
 import { programOnPath, scratchPath, TestHost, writeCompiledBunProgram } from "./test-host.ts";
 
 const api = new FakeClaudeApi();
@@ -14,7 +15,20 @@ const npmShim = join(scratch, "npm-global", "claude.cmd");
 const npmCli = join(scratch, "npm-global", "node_modules", "@anthropic-ai", "claude-code", "cli.js");
 const npmLog = join(scratch, "npm-shim.log");
 const customBatch = join(scratch, "custom-wrapper.cmd");
+const oldClaude = join(scratch, process.platform === "win32" ? "old-claude.js" : "old-claude");
 let host: TestHost;
+
+/** A claude older than Mirador needs, which fails as such a claude does when started. */
+function writeOldClaude() {
+  if (process.platform === "win32") {
+    return writeFileSync(
+      oldClaude,
+      `if (process.argv.includes("--version")) console.log("2.1.300 (Claude Code)");\nelse { console.error("error: unknown option '--await-initialize'"); process.exit(1); }\n`,
+    );
+  }
+  writeFileSync(oldClaude, `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "2.1.300 (Claude Code)"; exit 0; fi\necho "error: unknown option '--await-initialize'" >&2\nexit 1\n`);
+  chmodSync(oldClaude, 0o755);
+}
 
 /** A claude that notes its arguments and runs the installed one. */
 function writeWrapper() {
@@ -58,6 +72,7 @@ test.beforeAll(async () => {
   await api.start();
   mkdirSync(scratch, { recursive: true });
   writeWrapper();
+  writeOldClaude();
   host = new TestHost({ environment: { ANTHROPIC_BASE_URL: api.url, CLAUDE_CODE_OAUTH_TOKEN: "e2e-subscription-token", CLAUDE_CODE_MAX_RETRIES: "0" } });
   await host.start();
 });
@@ -100,6 +115,21 @@ test("Mirador runs the Claude Code installed on the computer, or the program set
     await reopened.getByRole("button", { name: "Close" }).click();
     await page.getByRole("button", { name: "+ New conversation" }).click();
     await expect(page.locator(".chat-header:visible .status-detail")).toContainText(`The Claude Code program set in Settings › Host, ${missing}, does not exist or cannot run.`, { timeout: 30_000 });
+  });
+
+  await test.step("a claude older than Mirador needs is reported in Settings, and a conversation says how to update it", async () => {
+    const reopened = await openSettings(page, "Host");
+    await reopened.getByLabel("Program").fill(oldClaude);
+    await reopened.getByLabel("Program").press("Enter");
+    await expect(reopened.locator(".claude-program-found")).toHaveText(
+      `Runs ${oldClaude}, 2.1.300 (Claude Code), which is too old: Mirador needs Claude Code ${OLDEST_CLAUDE_CODE} or newer. Update it with claude update.`,
+    );
+    await reopened.getByRole("button", { name: "Close" }).click();
+    await page.getByRole("button", { name: "+ New conversation" }).click();
+    await expect(page.locator(".chat-header:visible .status-detail")).toContainText(
+      `Claude Code 2.1.300 (${oldClaude}) is too old: Mirador needs ${OLDEST_CLAUDE_CODE} or newer. Update it with \`claude update\`, or set a newer claude in Settings › Host.`,
+      { timeout: 30_000 },
+    );
   });
 
   if (process.platform === "win32") {

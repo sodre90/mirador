@@ -100,6 +100,7 @@ export const settings: Messages["settings"] = {
     title: "Névjegy",
     runs: (program) => `Ezt futtatja: ${program}`,
     runsVersion: (program, version) => `Ezt futtatja: ${program}, ${version}`,
+    runsTooOld: (program, version, oldest) => `Ezt futtatja: ${program}, ${version}. Ez túl régi: a Miradornak Claude Code ${oldest} vagy újabb kell. Frissítsd ezzel: claude update.`,
     nothingRuns: "Ezen az útvonalon nincs futtatható program.",
     unsupportedBatchFile: (program) => `Windows alatt ez nem futtatható Claude Code-ként: ${program}. Használj helyette claude.exe-t vagy egy .js fájlt.`,
     notInstalled: (installCommand) => `A Claude Code nincs telepítve. Telepítsd ezzel: ${installCommand}, vagy add meg, hol van a claude programja.`,

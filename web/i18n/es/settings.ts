@@ -102,6 +102,7 @@ export const settings: Messages["settings"] = {
     title: "Acerca de",
     runs: (program) => `Ejecuta: ${program}`,
     runsVersion: (program, version) => `Ejecuta: ${program}, ${version}`,
+    runsTooOld: (program, version, oldest) => `Ejecuta: ${program}, ${version}. Es demasiado antiguo: Mirador necesita Claude Code ${oldest} o posterior. Actualízalo con: claude update.`,
     nothingRuns: "No hay nada ejecutable en esa ruta.",
     unsupportedBatchFile: (program) => `Windows no puede ejecutar esto como Claude Code: ${program}. Usa en su lugar claude.exe o un archivo .js.`,
     notInstalled: (installCommand) => `Claude Code no está instalado. Instálalo con: ${installCommand}, o indica dónde está su programa claude.`,

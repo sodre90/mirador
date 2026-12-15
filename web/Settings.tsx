@@ -5,7 +5,7 @@ import { PUSH_RELAY_CHOICES, pushRelayChoiceOf, pushRelayHost, type PushRelayCho
 import { SHARE_LASTINGS, type ShareLasting } from "../shared/shares.ts";
 import { GIF_CONTENT_FILTERS, GIF_PROVIDER_KEY_URLS, GIF_PROVIDERS, type GifContentFilter, type GifProvider, type GifSearchSetting, type GifSearchSettingsRequest } from "../shared/room-gifs.ts";
 import { saveSetting } from "./saved-setting.ts";
-import { CONVERSATIONS_SHOWN_CHOICES, OLDER_AFTER_CHOICES, SIDE_CHAT_ACCESS_CHOICES, type CanvasUse, type KeepAwake, type KeepDeletedCanvas, type OlderAfter, type ConversationsShown, type ClaudeProgram, type Person, type Profile, type PromptTemplate, type SideChatAccess, type Workspace } from "../shared/model.ts";
+import { CONVERSATIONS_SHOWN_CHOICES, OLDER_AFTER_CHOICES, OLDEST_CLAUDE_CODE, SIDE_CHAT_ACCESS_CHOICES, type CanvasUse, type KeepAwake, type KeepDeletedCanvas, type OlderAfter, type ConversationsShown, type ClaudeProgram, type Person, type Profile, type PromptTemplate, type SideChatAccess, type Workspace } from "../shared/model.ts";
 import type { Room } from "../shared/rooms.ts";
 import { LONGEST_PERSON_NAME, personName } from "../shared/person-names.ts";
 import type { VoiceSettings as VoiceSettingsValue } from "../shared/voice.ts";
@@ -1003,7 +1003,8 @@ function AboutSettings({ version, newerVersion, claudeProgram }: { version: stri
   );
 }
 
-function foundClaudeProgram({ configured, found, version, unsupportedBatchFile, installCommand }: ClaudeProgram) {
+function foundClaudeProgram({ configured, found, version, tooOld, unsupportedBatchFile, installCommand }: ClaudeProgram) {
+  if (found && version && tooOld) return text.about.runsTooOld(found, version, OLDEST_CLAUDE_CODE);
   if (found) return version ? text.about.runsVersion(found, version) : text.about.runs(found);
   if (unsupportedBatchFile) return text.about.unsupportedBatchFile(unsupportedBatchFile);
   if (configured) return text.about.nothingRuns;

@@ -370,11 +370,19 @@ export const shownAtMost = (shown: ConversationsShown): number | null => (shown 
 /** How long it is kept, in milliseconds; null to keep it until its session is continued. */
 export const keptForMs = (keep: KeepDeletedCanvas): number | null => ({ "7-days": 7 * DAY_MS, "30-days": 30 * DAY_MS, forever: null })[keep];
 
+/**
+ * The oldest Claude Code Mirador can start: claude-agent-acp's Agent SDK hands it a session's MCP servers on stdin, behind
+ * --await-initialize, an option older ones refuse.
+ */
+export const OLDEST_CLAUDE_CODE = "2.1.326";
+
 /** The Claude Code the host runs: `configured` is the path set in Settings, empty to find claude on its own. */
 export interface ClaudeProgram {
   configured: string;
   found: string | null;
   version: string | null;
+  /** Set when its version is older than OLDEST_CLAUDE_CODE, so no conversation can start on it. */
+  tooOld?: boolean;
   /** Set when a Windows .cmd or .bat was found that is not an npm JS shim, so Claude Code's SDK cannot start it. */
   unsupportedBatchFile?: string;
   /** Where the host looks for claude after PATH, and the command that installs Claude Code, both for the host's platform. */

@@ -2,8 +2,8 @@ import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import type { Subprocess } from "bun";
-import type { HostProblem } from "../../shared/host-problems.ts";
-import type { ClaudeProgram } from "../../shared/model.ts";
+import { HostProblemError, type HostProblem } from "../../shared/host-problems.ts";
+import { OLDEST_CLAUDE_CODE, type ClaudeProgram } from "../../shared/model.ts";
 import { currentPath } from "../current-path.ts";
 import { expandHome } from "../paths.ts";
 import { killProcessTree } from "../windows-processes.ts";
@@ -89,6 +89,7 @@ export const claudeProgramReport = (configured: string, found: string | null, ve
   found,
   version,
   ...(unsupportedBatchFile && { unsupportedBatchFile }),
+  ...(isTooOldClaudeCode(version) && { tooOld: true }),
   ...claudeInstall(),
 });
 
@@ -152,6 +153,22 @@ export async function versionOf(program: string, timeout = VERSION_TIMEOUT_MS): 
   } catch {
     return null;
   }
+}
+
+/** `2.1.330 (Claude Code)` as Claude Code says its version, or `1.6.0` as pi does; null for anything else. */
+export const versionSaidIn = (said: string | null) => /^\s*(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)\b/.exec(said ?? "")?.[1] ?? null;
+
+/** Whether Claude Code, as its --version says, is older than Mirador can start; one whose version can't be told is not. */
+export function isTooOldClaudeCode(said: string | null): boolean {
+  const version = versionSaidIn(said);
+  return version !== null && Bun.semver.order(version, OLDEST_CLAUDE_CODE) < 0;
+}
+
+/** Keeps a Claude Code too old for Mirador from starting, where each session would end with what its Agent SDK says about options of its own. */
+export async function refuseTooOldClaudeCode({ CLAUDE_CODE_EXECUTABLE: program }: Record<string, string>) {
+  if (!program) return;
+  const said = await versionOf(program);
+  if (isTooOldClaudeCode(said)) throw new HostProblemError({ code: "claude-program-too-old", program, version: versionSaidIn(said)!, oldest: OLDEST_CLAUDE_CODE });
 }
 
 export function claudeProgramLookUps(report: (program: ClaudeProgram) => void, versionTimeout = VERSION_TIMEOUT_MS) {

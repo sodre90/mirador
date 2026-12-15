@@ -1,21 +1,24 @@
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { HarnessProcess } from "../host/acp/harness.ts";
 import {
   claudeCommand,
   claudeProgramLookUps,
   claudeProgramMissing,
   claudeProgramReport,
   findClaudeProgram,
+  isTooOldClaudeCode,
+  refuseTooOldClaudeCode,
   resolveClaudeProgram,
   scriptInWindowsShim,
   versionOf,
 } from "../host/acp/claude-program.ts";
-import { launchEnvironment } from "../host/acp/harnesses.ts";
+import { harnessSpec, launchEnvironment } from "../host/acp/harnesses.ts";
 import { claudeConfigDir } from "../host/terminal-sessions.ts";
-import { englishProblem } from "../shared/host-problems.ts";
-import type { ClaudeProgram, Profile } from "../shared/model.ts";
+import { englishProblem, HostProblemError } from "../shared/host-problems.ts";
+import { OLDEST_CLAUDE_CODE, type ClaudeProgram, type Profile } from "../shared/model.ts";
 import { fakeProgram } from "./fake-program.ts";
 
 const programIn = (directory: string, name: string, script = `console.log("9.9.9 (Claude Code)");`) => fakeProgram(directory, name, script);
@@ -155,6 +158,48 @@ test("Claude Code's agent is told which program to run, a profile may name its o
 
   const missing = join(scratch(), "missing");
   expect(() => launchEnvironment("claude", null, missing)).toThrow(`The Claude Code program set in Settings › Host, ${missing}, does not exist or cannot run.`);
+});
+
+test("a Claude Code older than Mirador needs is told by the version it says, and one that says none is not", () => {
+  expect(isTooOldClaudeCode("2.1.300 (Claude Code)")).toBe(true);
+  expect(isTooOldClaudeCode("2.1.326-beta.1 (Claude Code)")).toBe(true);
+  expect(isTooOldClaudeCode(`${OLDEST_CLAUDE_CODE} (Claude Code)`)).toBe(false);
+  expect(isTooOldClaudeCode("2.2.0 (Claude Code)")).toBe(false);
+  expect(isTooOldClaudeCode("command not found")).toBe(false);
+  expect(isTooOldClaudeCode(null)).toBe(false);
+  expect(claudeProgramReport("", "/usr/local/bin/claude", "2.1.300 (Claude Code)").tooOld).toBe(true);
+  expect(claudeProgramReport("", "/usr/local/bin/claude", "2.1.341 (Claude Code)").tooOld).toBeUndefined();
+});
+
+test("Mirador needs the Claude Code its Agent SDK says it needs to hand over MCP servers at startup", () => {
+  const acp = dirname(Bun.resolveSync("@agentclientprotocol/claude-agent-acp/package.json", import.meta.dir));
+  const sdk = readFileSync(Bun.resolveSync("@anthropic-ai/claude-agent-sdk", acp), "utf8");
+  const needed = /--await-initialize\), which needs Claude Code (\d+\.\d+\.\d+) or newer/.exec(sdk)?.[1];
+  expect(needed).toBe(OLDEST_CLAUDE_CODE);
+});
+
+test("a Claude Code too old for Mirador is refused before its agent starts, naming the program, its version and the one needed", async () => {
+  const directory = scratch();
+  const old = resolvedFake(programIn(directory, "old-claude", `console.log("2.1.300 (Claude Code)");`));
+  const refused = await refuseTooOldClaudeCode({ CLAUDE_CODE_EXECUTABLE: old }).catch((error: unknown) => error);
+  expect(refused).toBeInstanceOf(HostProblemError);
+  expect((refused as HostProblemError).problem).toEqual({ code: "claude-program-too-old", program: old, version: "2.1.300", oldest: OLDEST_CLAUDE_CODE });
+  expect((refused as HostProblemError).message).toBe(
+    `Claude Code 2.1.300 (${old}) is too old: Mirador needs ${OLDEST_CLAUDE_CODE} or newer. Update it with \`claude update\`, or set a newer claude in Settings › Host.`,
+  );
+
+  await refuseTooOldClaudeCode({ CLAUDE_CODE_EXECUTABLE: resolvedFake(programIn(directory, "claude")) });
+  await refuseTooOldClaudeCode({ CLAUDE_CODE_EXECUTABLE: resolvedFake(programIn(directory, "broken-claude", "process.exit(1);")) });
+  await refuseTooOldClaudeCode({});
+
+  const profile = { id: "old", name: "Old", harness: "claude", environment: "", prelaunch: "" } as Profile;
+  const agent = new HarnessProcess(
+    harnessSpec(profile, old),
+    { onSessionUpdate: () => {}, onPermissionRequest: async () => ({ outcome: { outcome: "cancelled" } }) as never, onElicitationRequest: async () => ({ action: "cancel" }), onExit: () => {} },
+    directory,
+  );
+  await expect(agent.start()).rejects.toThrow(`Claude Code 2.1.300 (${old}) is too old`);
+  expect(existsSync(join(directory, `${agent.spec.logName}.log`))).toBe(false);
 });
 
 test("Windows npm/pnpm .cmd shims unwrap to their .js entrypoint while custom .cmd wrappers are refused", async () => {

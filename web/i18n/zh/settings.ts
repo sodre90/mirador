@@ -100,6 +100,7 @@ export const settings: Messages["settings"] = {
     title: "关于",
     runs: (program) => `运行 ${program}`,
     runsVersion: (program, version) => `运行 ${program}，${version}`,
+    runsTooOld: (program, version, oldest) => `运行 ${program}，${version}。版本过旧：Mirador 需要 Claude Code ${oldest} 或更新版本。请用 claude update 更新。`,
     nothingRuns: "该路径下没有可运行的程序。",
     unsupportedBatchFile: (program) => `Windows 无法将 ${program} 作为 Claude Code 运行。请改用 claude.exe 或 .js 文件。`,
     notInstalled: (installCommand) => `未安装 Claude Code。用 ${installCommand} 安装，或输入它的 claude 程序所在位置。`,

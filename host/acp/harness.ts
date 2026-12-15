@@ -161,6 +161,8 @@ export interface HarnessSpec {
   readEnvironment?: (signal: AbortSignal) => Promise<Record<string, string>>;
   /** Shell command run before the agent starts, e.g. to bring up a local proxy. */
   prelaunch: string;
+  /** Throws, as the agent starts, the problem that keeps its program from working, such as a Claude Code too old for its Agent SDK. */
+  checkProgram?: (environment: Record<string, string>) => Promise<void>;
   /**
    * Two opencode processes starting at the same moment fail with "database is locked", and of Codex app-servers starting
    * together on a CODEX_HOME none has set up yet, all but one fail to set up its SQLite state. Their pre-launch commands
@@ -391,6 +393,7 @@ export class HarnessProcess {
     this.endIfStoppedBeforeSpawning(ownStart);
     await this.runPrelaunch();
     this.endIfStoppedBeforeSpawning(ownStart);
+    await this.spec.checkProgram?.(this.environment);
     if (!this.spec.startsOneAtATime) return this.launch(ownStart);
     const previous = latestStartByHarness.get(this.spec.id) ?? Promise.resolve();
     const launched = previous.catch(() => {}).then(() => this.launch(ownStart));

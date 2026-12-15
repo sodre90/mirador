@@ -236,6 +236,8 @@ export const problems: Messages["problems"] = {
   claudeProgramMissing: (program) => `A Beállítások › Host alatt megadott Claude Code program nem létezik, vagy nem indítható: ${program}`,
   claudeProgramBatchFile: (program) =>
     `A Claude Code nem indítható ebből: ${program} — Windows alatt itt nem futtatható .cmd vagy .bat fájl. A Beállítások › Host alatt adj meg helyette claude.exe-t vagy egy .js fájlt.`,
+  claudeProgramTooOld: (program, version, oldest) =>
+    `Ez a Claude Code túl régi: ${version} (${program}). A Miradornak ${oldest} vagy újabb verzió kell. Frissítsd így: \`claude update\`, vagy adj meg egy újabbat a Beállítások › Host alatt.`,
   claudeNotInstalled: (installFolders, installCommand) =>
     `A Claude Code nincs telepítve: nincs claude a PATH-on, sem itt: ${installFolders}. Telepítsd így: \`${installCommand}\`, vagy add meg az útvonalát a Beállítások › Host alatt.`,
   profileEnvironmentInvalid: (profile, errors) => `Hibás a profil környezete („${profile}”): ${errors}`,

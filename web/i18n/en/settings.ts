@@ -102,6 +102,8 @@ export const settings = {
     title: "About",
     runs: (program: string) => `Runs ${program}`,
     runsVersion: (program: string, version: string) => `Runs ${program}, ${version}`,
+    runsTooOld: (program: string, version: string, oldest: string) =>
+      `Runs ${program}, ${version}, which is too old: Mirador needs Claude Code ${oldest} or newer. Update it with claude update.`,
     nothingRuns: "Nothing at that path can run.",
     unsupportedBatchFile: (program: string) => `Windows cannot run ${program} as Claude Code. Use claude.exe or a .js file instead.`,
     notInstalled: (installCommand: string) => `Claude Code is not installed. Install it with ${installCommand}, or enter where its claude program is.`,
