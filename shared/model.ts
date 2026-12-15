@@ -997,6 +997,7 @@ export type ConversationEvent =
    * `continuable`: the error ended a turn after its message went to the agent, so the agent can continue from it.
    * `endsTurn`: the turn failed with it, where other errors come before a turn starts or beside one.
    * `problem`: what the message says, when the host wrote it, for the page to say in its own language.
+   * `handsOver`: a resume that failed started a fresh session, which owes the agent the conversation so far as text with its next message.
    * The spend: what a turn the error ended took, such as one a usage limit ended as if it had ended by itself.
    */
   | ({
@@ -1007,6 +1008,7 @@ export type ConversationEvent =
       authRequired?: true;
       continuable?: true;
       endsTurn?: true;
+      handsOver?: true;
     } & TurnSpend)
   /** The agent's sign-in, started from the conversation in a terminal tab, ended. */
   | { type: "login-ended"; signedIn: boolean }

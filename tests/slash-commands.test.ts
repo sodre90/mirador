@@ -44,6 +44,12 @@ describe("slash commands", () => {
     expect(latestSlashCommands([listing, changed()])).toEqual([{ name: "init", description: "", hint: null }]);
     expect(latestSlashCommands([listing, changed("opencode")])).toBeNull();
     expect(latestSlashCommands([listing, { seq: 2, at: 2, event: { type: "profile-changed", profileName: "Other", freshSession: true } }])).toBeNull();
+    expect(
+      latestSlashCommands([
+        listing,
+        { seq: 2, at: 2, event: { type: "error", message: "Could not resume the previous agent session (Session not found); starting a fresh one.", problem: { code: "could-not-resume", cause: "Session not found" }, handsOver: true } },
+      ]),
+    ).toBeNull();
   });
 
   test("a message names one of the commands by its whole first word, with or without anything after it", () => {

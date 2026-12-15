@@ -24,6 +24,12 @@ const besideTheTurn: ConversationEvent = { type: "error", message: "beside" };
 const cleared: ConversationEvent = { type: "context-cleared" };
 const movedAgent: ConversationEvent = { type: "profile-changed", profileName: null, agent: "pi" };
 const movedFolder: ConversationEvent = { type: "profile-changed", profileName: "work", freshSession: true, handsOver: true };
+const resumeFailed: ConversationEvent = {
+  type: "error",
+  message: "Could not resume the previous agent session (Session not found); starting a fresh one.",
+  problem: { code: "could-not-resume", cause: "Session not found" },
+  handsOver: true,
+};
 const signInWanted: ConversationEvent = {
   type: "error",
   message: "sign in",
@@ -80,6 +86,7 @@ const logs: Record<string, LoggedEvent[]> = {
   "output only before a /clear": [message("a"), reply, turnEnd, cleared, message("b")],
   "output only before a move to another agent": [message("a"), reply, turnEnd, movedAgent],
   "output only before a move to another session folder": [message("a"), reply, turnEnd, movedFolder],
+  "output only before a session that could not be resumed": [message("a"), reply, turnEnd, resumeFailed],
   "a turn the host was killed in": [message("a"), reply, cutShortByRestart],
   "a stopped turn": [message("a"), thought, cancelled],
   "a turn that failed, then an error beside it": [message("a"), reply, failedTurn, besideTheTurn],
@@ -122,7 +129,7 @@ describe("a conversation in outline", () => {
   }
 
   test("answers as the whole log does for thousands of logs mixed at random", () => {
-    const vocabulary = [message("a"), thought, reply, replayedMessage, toolCall, toolCallDone, commands, turnEnd, cancelled, cutShortByRestart, failedTurn, besideTheTurn, cleared, movedAgent, movedFolder, signInWanted];
+    const vocabulary = [message("a"), thought, reply, replayedMessage, toolCall, toolCallDone, commands, turnEnd, cancelled, cutShortByRestart, failedTurn, besideTheTurn, cleared, movedAgent, movedFolder, resumeFailed, signInWanted];
     const random = seededRandom(20261202);
     const pick = () => vocabulary[Math.floor(random() * vocabulary.length)]!;
     const store = storeWith([]);

@@ -53,6 +53,33 @@ export async function claudeTranscriptPaths(configDir: string, sessionIds: Set<s
 }
 
 /**
+ * A session's rollout file where Codex keeps it under `codexHome`: under sessions or archived_sessions, named
+ * rollout-<timestamp>-<sessionId>.jsonl, or with _<rolloutId> after the session id once it was reverted. Null if none.
+ */
+export async function codexSessionFile(codexHome: string, sessionId: string): Promise<string | null> {
+  if (!sessionId || sessionId === "." || sessionId === ".." || /[/\\]/.test(sessionId)) return null;
+  for (const folder of ["sessions", "archived_sessions"]) {
+    try {
+      for await (const path of new Bun.Glob("**/rollout-*.jsonl").scan({ cwd: join(codexHome, folder), absolute: true })) {
+        if (namesCodexSession(basename(path), sessionId)) return path;
+      }
+    } catch {
+      // no sessions directory at all
+    }
+  }
+  return null;
+}
+
+function namesCodexSession(name: string, sessionId: string) {
+  if (!name.startsWith("rollout-") || !name.endsWith(".jsonl")) return false;
+  const stem = name.slice(0, -".jsonl".length);
+  const at = stem.indexOf(`-${sessionId}`);
+  if (at < 0) return false;
+  const after = stem.slice(at + 1 + sessionId.length);
+  return after === "" || after.startsWith("_");
+}
+
+/**
  * The query as a transcript line spells it: JSON-escaped, matched with the case folding of `u` regexes, which finds
  * every text whose lower case holds the query. A line without it is passed over without being parsed.
  */

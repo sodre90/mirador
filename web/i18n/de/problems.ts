@@ -50,6 +50,7 @@ export const problems: Messages["problems"] = {
     "agent-moved-since": "Diese Unterhaltung ist nach dieser Runde zu einem anderen Agenten gewechselt, dessen Sitzung diese Runde nie enthielt, daher lässt sie sich nicht dorthin zurückspulen.",
     "profile-moved-since": "Diese Unterhaltung ist nach dieser Runde zu einem Profil gewechselt, das die Sitzungen des Agenten in einem anderen Ordner ablegt; die jetzige Sitzung hatte diese Runde nie und lässt sich nicht dorthin zurückspulen.",
     "context-cleared-since": "Der Kontext des Agenten wurde nach dieser Runde geleert, daher enthält seine Sitzung sie nicht mehr und lässt sich nicht dorthin zurückspulen.",
+    "session-lost-since": "Nach dieser Runde ließ sich die Sitzung des Agenten nicht fortsetzen; die jetzige Sitzung hatte diese Runde nie und lässt sich nicht dorthin zurückspulen.",
     "job-wait-gone": "Mirador wartet nicht mehr auf diesen Job.",
     "conversation-workspace-gone": "Der Arbeitsbereich dieser Unterhaltung existiert nicht mehr.",
     "permission-no-longer-pending": "Diese Genehmigungsanfrage steht nicht mehr aus.",

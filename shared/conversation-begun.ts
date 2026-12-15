@@ -10,12 +10,18 @@ export const updatesTheAgentRecords = new Set<string>(["user_message_chunk", "ag
 export const hasBegun = (events: StoredEvent[]) =>
   events.some(({ event }) => event.type === "user-message" || event.type === "turn-end" || (event.type === "acp" && updatesTheAgentRecords.has(event.update.sessionUpdate)));
 
+/** An agent session Mirador could not reopen, so it opened a fresh one instead. */
+export const failedToResume = (event: ConversationEvent): event is Extract<ConversationEvent, { type: "error" }> =>
+  event.type === "error" && event.problem?.code === "could-not-resume";
+
 /**
  * A profile change that gives the agent a session it did not have before: to another agent, or to a profile that
  * keeps the agent's sessions in another folder (`freshSession`). A profile change on the same agent in the same
- * folder keeps its session.
+ * folder keeps its session. A resume that failed starts a fresh session too: the session the agent had could not be
+ * reopened, so it goes on in a fresh one.
  */
-export const startsANewSession = (event: ConversationEvent) => event.type === "profile-changed" && (event.agent !== undefined || event.freshSession === true);
+export const startsANewSession = (event: ConversationEvent) =>
+  (event.type === "profile-changed" && (event.agent !== undefined || event.freshSession === true)) || failedToResume(event);
 
 /** From a /clear, or a move that starts a session of the agent's own, it works in a session, which holds nothing from before. */
 export const startsSessionAfresh = (event: ConversationEvent) => event.type === "context-cleared" || startsANewSession(event);

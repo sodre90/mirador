@@ -50,6 +50,7 @@ export const problems: Messages["problems"] = {
     "agent-moved-since": "A beszélgetés e kör után másik ágensre került, és a mostani ágens munkamenetében ez a kör sosem volt benne, ezért oda nem lehet visszavinni.",
     "profile-moved-since": "A beszélgetés e kör után olyan profilra került, amely az ágens munkameneteit más mappában tartja, így a mostani munkamenetében ez a kör sosem volt benne, ezért oda nem lehet visszavinni.",
     "context-cleared-since": "Az ágens kontextusa e kör után törlődött, így a munkamenete már nem tartalmazza, és oda nem lehet visszavinni.",
+    "session-lost-since": "Az ágens munkamenetét e kör után nem sikerült folytatni, így a mostani munkamenetében ez a kör sosem volt benne, ezért oda nem lehet visszavinni.",
     "job-wait-gone": "A Mirador már nem vár erre a feladatra.",
     "conversation-workspace-gone": "Ennek a beszélgetésnek a munkaterülete már nem létezik.",
     "permission-no-longer-pending": "Ez az engedélykérés már nem vár válaszra.",

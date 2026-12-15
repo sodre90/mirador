@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { ContentBlock } from "@agentclientprotocol/sdk/unstable";
 import { loadConfig } from "../host/config.ts";
 import { ConversationService } from "../host/conversations.ts";
@@ -18,7 +18,7 @@ const scratch = mkdtempSync(join(tmpdir(), "conversation-agent-move-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 /** An agent that answers every message at once and writes down the texts of each message it got. */
-function agentOf(harness: HarnessId, name: string, holds = false) {
+function agentOf(harness: HarnessId, name: string, holds = false, refusesResume = false) {
   const prompts: string[][] = [];
   const resumed: string[] = [];
   let sessions = 0;
@@ -29,6 +29,7 @@ function agentOf(harness: HarnessId, name: string, holds = false) {
     newSession: async () => ({ sessionId: `${name}-session-${++sessions}`, configOptions: [] }),
     resumeSession: async ({ sessionId }: { sessionId: string }) => {
       resumed.push(sessionId);
+      if (refusesResume) throw new Error(`No conversation found with session ID: ${sessionId}`);
       return { configOptions: [] };
     },
     prompt: async (_sessionId: string, prompt: ContentBlock[]) => {
@@ -50,13 +51,17 @@ function agentOf(harness: HarnessId, name: string, holds = false) {
 
 const baseProfile = { prelaunch: "", model: null, mode: null, effort: null, bypassPermissions: false, askMode: "wait" as const, color: null, pluginsOff: [], createdAt: 1 };
 
-function serviceOn(profiles: { id: string; name: string; harness: HarnessId; environment?: string }[], holds: string[] = []) {
+function serviceOn(
+  profiles: { id: string; name: string; harness: HarnessId; environment?: string }[],
+  holds: string[] = [],
+  refusesResume: string[] = [],
+) {
   const store = new Store(":memory:");
   const project = join(scratch, `project-${crypto.randomUUID()}`);
   mkdirSync(project);
   const agents = profiles.map(({ id, name, harness, environment = "" }) => {
     store.saveProfile({ ...baseProfile, id, name, harness, environment });
-    return agentOf(harness, id, holds.includes(id));
+    return agentOf(harness, id, holds.includes(id), refusesResume.includes(id));
   });
   const launch = { harness: profiles[0]!.harness, profileId: profiles[0]!.id };
   store.insertWorkspace({ id: "w1", name: "p", path: project, defaultLaunch: launch, createdAt: 1 });
@@ -153,6 +158,36 @@ test("a begun conversation moves to another profile of its agent in the same ses
   expect(second!.prompts[0]).toEqual(["go on"]);
 });
 
+test("a switch to the same folder whose session the agent cannot resume starts fresh with the brief of the conversation", async () => {
+  const folder = join(scratch, `claude-shared-${crypto.randomUUID()}`);
+  const { store, conversations, conversation, agents } = serviceOn(
+    [
+      { id: "p1", name: "Claude A", harness: "claude", environment: `CLAUDE_CONFIG_DIR=${folder}` },
+      { id: "p2", name: "Claude B", harness: "claude", environment: `CLAUDE_CONFIG_DIR=${folder}` },
+    ],
+    [],
+    ["p2"],
+  );
+  const [first, second] = agents;
+  await conversations.send(conversation.id, "plan the parser", []);
+  await until(() => first!.prompts.length === 1 && conversations.get(conversation.id).status === "idle");
+
+  await conversations.setProfile(conversation.id, "p2");
+  await until(() => conversations.get(conversation.id).status === "idle");
+  expect(second!.resumed).toEqual(["p1-session-1"]);
+  const events = store.listEvents(conversation.id);
+  expect(events.findLast(({ event }) => event.type === "profile-changed")?.event).toMatchObject({ profileName: "Claude B" });
+  const failed = events.findLast(({ event }) => event.type === "error" && event.problem?.code === "could-not-resume")?.event;
+  expect(failed).toMatchObject({ problem: { code: "could-not-resume" }, handsOver: true });
+
+  await conversations.send(conversation.id, "go on", []);
+  await until(() => second!.prompts.length === 1 && conversations.get(conversation.id).status === "idle");
+  const [brief, message] = second!.prompts[0]!;
+  expect(brief).toContain("previous session could not be reopened");
+  expect(brief).toContain("User: plan the parser");
+  expect(message).toBe("go on");
+});
+
 test("a switch away from a deleted profile starts a fresh session with the brief, as its session folder is unknown", async () => {
   const { store, conversations, conversation, agents } = serviceOn([
     { id: "p1", name: "Claude A", harness: "claude", environment: `CLAUDE_CONFIG_DIR=${join(scratch, "claude-a")}` },
@@ -193,6 +228,28 @@ test("a switch away from a deleted profile resumes its session where the new pro
   await until(() => conversations.get(conversation.id).status === "idle");
   const moved = store.listEvents(conversation.id).findLast(({ event }) => event.type === "profile-changed")?.event;
   expect(moved).toMatchObject({ profileName: "Claude B" });
+  expect(moved).not.toHaveProperty("freshSession");
+  expect(second!.resumed).toEqual(["p1-session-1"]);
+});
+
+test("a switch away from a deleted codex profile resumes its session where the new profile's store still holds it", async () => {
+  const codexHome = join(scratch, `codex-shared-${crypto.randomUUID()}`);
+  const { store, conversations, conversation, agents } = serviceOn([
+    { id: "p1", name: "Codex A", harness: "codex", environment: `CODEX_HOME=${codexHome}` },
+    { id: "p2", name: "Codex B", harness: "codex", environment: `CODEX_HOME=${codexHome}` },
+  ]);
+  const [first, second] = agents;
+  await conversations.send(conversation.id, "plan the parser", []);
+  await until(() => first!.prompts.length === 1 && conversations.get(conversation.id).status === "idle");
+  const rollout = join(codexHome, "sessions", "2025", "01", "05", "rollout-2025-01-05T12-00-00-p1-session-1.jsonl");
+  mkdirSync(dirname(rollout), { recursive: true });
+  writeFileSync(rollout, "");
+  store.deleteProfile("p1");
+
+  await conversations.setProfile(conversation.id, "p2");
+  await until(() => conversations.get(conversation.id).status === "idle");
+  const moved = store.listEvents(conversation.id).findLast(({ event }) => event.type === "profile-changed")?.event;
+  expect(moved).toMatchObject({ profileName: "Codex B" });
   expect(moved).not.toHaveProperty("freshSession");
   expect(second!.resumed).toEqual(["p1-session-1"]);
 });
@@ -329,6 +386,34 @@ test("a side chat whose profile switch starts a fresh session is told again what
 
   await conversations.setProfile(sideChat.id, "p2");
   await until(() => conversations.get(sideChat.id).status === "idle");
+  await conversations.send(sideChat.id, "and now", []);
+  await until(() => second!.prompts.length === 1 && conversations.get(sideChat.id).status === "idle");
+  const prompt = second!.prompts[0]!;
+  expect(prompt.some((text) => text.includes("<mirador-side-chat>") && text.includes("User: plan the parser"))).toBe(true);
+  expect(prompt.some((text) => text.includes("<mirador-handover>") && text.includes("User: What does this do"))).toBe(true);
+  expect(prompt.at(-1)).toBe("and now");
+  expect(first!.prompts).toHaveLength(2);
+});
+
+test("a side chat whose profile switch cannot resume its session is told again what it is, the main conversation and what it said", async () => {
+  const folder = join(scratch, `claude-side-shared-${crypto.randomUUID()}`);
+  const { conversations, conversation, agents } = serviceOn(
+    [
+      { id: "p1", name: "Claude A", harness: "claude", environment: `CLAUDE_CONFIG_DIR=${folder}` },
+      { id: "p2", name: "Claude B", harness: "claude", environment: `CLAUDE_CONFIG_DIR=${folder}` },
+    ],
+    [],
+    ["p2"],
+  );
+  const [first, second] = agents;
+  await conversations.send(conversation.id, "plan the parser", []);
+  await until(() => first!.prompts.length === 1 && conversations.get(conversation.id).status === "idle");
+  const sideChat = conversations.startSideChat(conversation.id, "What does this do");
+  await until(() => first!.prompts.length === 2 && conversations.get(sideChat.id).status === "idle");
+
+  await conversations.setProfile(sideChat.id, "p2");
+  await until(() => conversations.get(sideChat.id).status === "idle");
+  expect(second!.resumed).toEqual(["p1-session-2"]);
   await conversations.send(sideChat.id, "and now", []);
   await until(() => second!.prompts.length === 1 && conversations.get(sideChat.id).status === "idle");
   const prompt = second!.prompts[0]!;

@@ -1,5 +1,5 @@
-import { hasBegun, startsANewSession, updatesTheAgentRecords } from "./conversation-begun.ts";
-import { worksForARoom, type Conversation, type StoredEvent } from "./model.ts";
+import { failedToResume, hasBegun, startsANewSession, updatesTheAgentRecords } from "./conversation-begun.ts";
+import { worksForARoom, type Conversation, type ConversationEvent, type StoredEvent } from "./model.ts";
 
 /**
  * A side chat, and a conversation that works for a room, stay on the agent they began on: what such a conversation
@@ -24,21 +24,31 @@ export const hasBegunSinceCleared = (events: StoredEvent[]) => hasBegun(events.s
 export function eventsToHandOver(events: StoredEvent[]): StoredEvent[] | null {
   const movedAt = events.findLastIndex(({ event }) => startsANewSession(event));
   const move = events[movedAt]?.event;
-  if (move?.type !== "profile-changed" || !move.handsOver) return null;
+  if (!handsOverOnTheMove(move)) return null;
   if (events.slice(movedAt + 1).some(agentTookInAMessage)) return null;
   const clearedAt = events.findLastIndex(({ event }) => event.type === "context-cleared");
   return clearedAt > movedAt ? null : events.slice(clearedAt + 1, movedAt);
 }
 
+const handsOverOnTheMove = (event: ConversationEvent | undefined) =>
+  event?.type === "profile-changed" ? event.handsOver === true : event !== undefined && failedToResume(event) && event.handsOver === true;
+
 const HANDOVER_TAG = "mirador-handover";
 
+export type HandoverReason = "another-session" | "another-agent" | "session-lost";
+
+const handoverOpening: Record<HandoverReason, string> = {
+  "another-session": "The user moved this conversation to you from another session, which you cannot see. Here is the conversation so far, as text:",
+  "another-agent": "The user moved this conversation to you from another coding agent, whose session you cannot see. Here is the conversation so far, as text:",
+  "session-lost":
+    "The previous session could not be reopened, so the conversation with the user carries on in a new session that does not hold what came before. Here is the conversation so far, as text:",
+};
+
 /** What the agent a conversation moved to hears ahead of its first message there. */
-export const handoverBrief = (conversation: string, fromAnotherAgent = false) =>
+export const handoverBrief = (conversation: string, reason: HandoverReason = "another-session") =>
   [
     `<${HANDOVER_TAG}>`,
-    fromAnotherAgent
-      ? "The user moved this conversation to you from another coding agent, whose session you cannot see. Here is the conversation so far, as text:"
-      : "The user moved this conversation to you from another session, which you cannot see. Here is the conversation so far, as text:",
+    handoverOpening[reason],
     `<conversation>\n${conversation}\n</conversation>`,
     "What was changed in that session is in the workspace's files. Carry on from here with the user's message that follows.",
     `</${HANDOVER_TAG}>`,

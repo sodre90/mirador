@@ -90,7 +90,7 @@ import { PlanQuotasByProfile, reportedQuotas } from "./plan-quotas.ts";
 import { finishedReasonOf, turnEndReason, type NotificationReason, type TurnOutcome } from "../shared/system-notifications.ts";
 import { eventsToHandOver, handoverBrief, hasBegunSinceCleared, isHandoverBrief, staysOnItsAgent } from "../shared/agent-moves.ts";
 import { hasRestartBackgroundContext, isRestartNote, mergeRestartBackgroundContext, restartBackgroundNote, type RestartBackgroundContext, type SurvivingAsyncTask } from "../shared/restart-note.ts";
-import { hasBegun, sessionHasRecord, startsANewSession, updatesTheAgentRecords } from "../shared/conversation-begun.ts";
+import { failedToResume, hasBegun, sessionHasRecord, startsANewSession, updatesTheAgentRecords } from "../shared/conversation-begun.ts";
 import { antigravityErrorReplyIn, isAntigravityAuthError } from "../shared/antigravity-error.ts";
 import { antigravityQuotaNoticeIn, isUsageLimitError, usageLimitMessage, usageLimitReplyIn, usageLimitResetIn, type UsageLimitWords } from "../shared/usage-limit.ts";
 import { summarizeWaiting, waitingTones, type WaitingConversation, type WaitingSummary } from "../shared/waiting.ts";
@@ -159,7 +159,7 @@ import { claudeConfigDir } from "./terminal-sessions.ts";
 import { TerminalWork, updatesAfter } from "./terminal-catch-up.ts";
 import { copilotHomeOf, copilotSessionCredits } from "./copilot-credits.ts";
 import { claudeTranscript, claudeTranscriptEndAt, claudeTranscriptFile, lastAnsweringModel, modelChoiceFor, recordsUserMessage, userMessageTakenInAt } from "./claude-transcript.ts";
-import { claudeTranscriptPaths, distinctSessionLaunches, messageSnippetOf, openOpencodeDatabase, opencodeDatabasePath, sessionStoreKeyFor } from "./session-transcripts.ts";
+import { claudeTranscriptPaths, codexSessionFile, distinctSessionLaunches, messageSnippetOf, openOpencodeDatabase, opencodeDatabasePath, sessionStoreKeyFor } from "./session-transcripts.ts";
 import { UserCommandRunner } from "./user-commands.ts";
 import { AgentReleases } from "./agent-updates.ts";
 import { isUpdatableHarness, type UpdatableHarness } from "../shared/agent-updates.ts";
@@ -4495,7 +4495,12 @@ export class ConversationService {
       } catch (reopenError) {
         this.closeSessionIfConversationDeleted(conversationId, harness, conversation.acpSessionId);
         const error = asCodexSessionHeld(reopenError);
-        this.append(conversationId, problemEvent({ code: "could-not-resume", ...causeOf(error, errorMessage(error)) }));
+        const handsOver = hasBegunSinceCleared(this.store.listOutline(conversationId));
+        this.append(conversationId, {
+          ...problemEvent({ code: "could-not-resume", ...causeOf(error, errorMessage(error)) }),
+          ...(handsOver && { handsOver: true as const }),
+        });
+        if (conversation.sideChatOf) runtime.sideChatHandover = this.sideChatHandoverFor(conversation);
       }
     }
 
@@ -4853,6 +4858,10 @@ export class ConversationService {
       } finally {
         db.close();
       }
+    }
+    if (harness === "codex") {
+      const codexHome = environment.CODEX_HOME || join(environment.HOME || environment.USERPROFILE || homedir(), ".codex");
+      return (await codexSessionFile(codexHome, sessionId)) !== null;
     }
     if (harness === "copilot") return existsSync(join(copilotHomeOf(environment), "session-state", sessionId, "events.jsonl"));
     if (harness === "antigravity") {
@@ -5800,7 +5809,7 @@ export class ConversationService {
 
   /** Whether the conversation moved to a session of its own since it began, which holds nothing it was told in an earlier one. */
   private startedANewSessionBefore(conversationId: string) {
-    return this.store.listEventsOfTypes(conversationId, ["profile-changed"]).some(({ event }) => startsANewSession(event));
+    return this.store.listEventsOfTypes(conversationId, ["profile-changed", "error"]).some(({ event }) => startsANewSession(event));
   }
 
   private takeRoomContextLost(runtime: Runtime) {
@@ -5821,14 +5830,16 @@ export class ConversationService {
 
   /** The conversation so far, for the agent it moved to, until that agent has taken in a message. */
   private handoverWords(conversationId: string): acp.ContentBlock[] {
-    const mightOweOne = eventsToHandOver(this.store.listEventsOfTypes(conversationId, ["profile-changed", "context-cleared", "turn-end"])) !== null;
+    const mightOweOne =
+      eventsToHandOver(this.store.listEventsOfTypes(conversationId, ["profile-changed", "context-cleared", "turn-end", "error"])) !== null;
     if (!mightOweOne) return [];
     const events = this.store.listEvents(conversationId);
     const handedOver = eventsToHandOver(events);
     if (!handedOver) return [];
     const move = events.findLast(({ event }) => startsANewSession(event))?.event;
     const fromAnotherAgent = move?.type === "profile-changed" && move.agent !== undefined;
-    return [textBlock(handoverBrief(conversationAsText(handedOver), fromAnotherAgent))];
+    const reason = move && failedToResume(move) ? "session-lost" : fromAnotherAgent ? "another-agent" : "another-session";
+    return [textBlock(handoverBrief(conversationAsText(handedOver), reason))];
   }
 
   /** Commands and background tasks left alive across a host or agent-process restart, told once on the next prompt. */

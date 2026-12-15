@@ -13,6 +13,7 @@ const said = (text: string, messageId = text): ConversationEvent => ({ type: "ac
 const turnEnd: ConversationEvent = { type: "turn-end", stopReason: "end_turn" };
 const movedToClaude: ConversationEvent = { type: "profile-changed", profileName: "Work", agent: "claude", handsOver: true, from: { profileId: "p1", profileName: "Gemini", harness: "antigravity" } };
 const movedToAnotherFolder: ConversationEvent = { type: "profile-changed", profileName: "Claude B", freshSession: true, handsOver: true, from: { profileId: "p2", profileName: "Claude A", harness: "claude" } };
+const resumeFailed: ConversationEvent = { type: "error", message: "Could not resume the previous agent session (Session not found); starting a fresh one.", problem: { code: "could-not-resume", cause: "Session not found" }, handsOver: true };
 const stored = (...events: ConversationEvent[]): StoredEvent[] => events.map((event, index) => ({ seq: index + 1, at: (index + 1) * 10, event }));
 
 const onAntigravity = [userMessage("plan the parser"), said("Here is the plan."), turnEnd];
@@ -27,6 +28,13 @@ describe("what the agent a conversation moved to still has to hear", () => {
     const events = stored(...onAntigravity, movedToAnotherFolder, userMessage("go on"));
     expect(conversationAsText(eventsToHandOver(events)!)).toBe("User: plan the parser\n\nAssistant: Here is the plan.");
     expect(eventsToHandOver(stored(...onAntigravity, movedToAnotherFolder, userMessage("go on"), said("On it.")))).toBeNull();
+  });
+
+  test("also after a resume that failed and opened a fresh session, since the last /clear", () => {
+    const events = stored(...onAntigravity, resumeFailed, userMessage("go on"));
+    expect(conversationAsText(eventsToHandOver(events)!)).toBe("User: plan the parser\n\nAssistant: Here is the plan.");
+    expect(eventsToHandOver(stored(...onAntigravity, resumeFailed, userMessage("go on"), said("On it.")))).toBeNull();
+    expect(eventsToHandOver(stored(...onAntigravity, resumeFailed, { type: "context-cleared" }))).toBeNull();
   });
 
   test("nothing once that agent answered, worked, or failed after the message reached it", () => {
@@ -79,9 +87,10 @@ describe("the brief", () => {
     expect(brief).toContain("<conversation>\nUser: plan the parser\n</conversation>");
   });
 
-  test("names another coding agent on a move to one, and another session otherwise", () => {
+  test("names another coding agent on a move to one, another session on a folder change, and a session that could not be reopened otherwise", () => {
     expect(brief).toContain("from another session");
-    expect(handoverBrief("User: hi", true)).toContain("from another coding agent");
+    expect(handoverBrief("User: hi", "another-agent")).toContain("from another coding agent");
+    expect(handoverBrief("User: hi", "session-lost")).toContain("previous session could not be reopened");
   });
 
   test("is told apart from the user's words by how it begins, as pi's session name cut from it still is", () => {
@@ -176,6 +185,36 @@ describe("going back in a conversation that moved to another profile of its agen
   });
 
   test("the first turn after the move goes back to a fresh session, which hears the conversation before the move again, and later ones to the marks made since", () => {
+    expect(whyNoRewindTo("claude", events, third!.seq)).toBeUndefined();
+    expect(rewindPointBefore(events, third!.seq)).toBeNull();
+    expect(eventsToHandOver(events.filter(({ seq }) => seq < third!.seq))).toHaveLength(6);
+    expect(whyNoRewindTo("claude", events, fourth!.seq)).toBeUndefined();
+    expect(rewindPointBefore(events, fourth!.seq)).toBe("msg_3");
+  });
+});
+
+describe("going back in a conversation whose session could not be resumed", () => {
+  const events = stored(
+    userMessage("first"), said("msg_1"), turnEnd,
+    userMessage("second"), said("msg_2"), turnEnd,
+    resumeFailed,
+    userMessage("third"), said("msg_3"), turnEnd,
+    userMessage("fourth"), said("msg_4"), turnEnd,
+  );
+  const [first, , , second, , , , third, , , fourth] = events;
+
+  test("a turn from before the failed resume can't be gone back to nor forked through, as the fresh session never had it", () => {
+    expect(whyNoRewindTo("claude", events, second!.seq)).toEqual({ code: "session-lost-since" });
+    expect(forkPointThrough("claude", events, second!.seq)).toEqual({ code: "session-lost-since" });
+    expect(forkPointThrough("claude", events, first!.seq)).toEqual({ code: "session-lost-since" });
+  });
+
+  test("the turn the conversation began with goes back to a fresh session", () => {
+    expect(whyNoRewindTo("claude", events, first!.seq)).toBeUndefined();
+    expect(rewindPointBefore(events, first!.seq)).toBeNull();
+  });
+
+  test("the first turn after the failed resume goes back to a fresh session, which hears the conversation before it again, and later ones to the marks made since", () => {
     expect(whyNoRewindTo("claude", events, third!.seq)).toBeUndefined();
     expect(rewindPointBefore(events, third!.seq)).toBeNull();
     expect(eventsToHandOver(events.filter(({ seq }) => seq < third!.seq))).toHaveLength(6);

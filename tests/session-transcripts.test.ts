@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { Database } from "bun:sqlite";
 import {
   claudeMessageSnippet,
   claudeTranscriptPaths,
+  codexSessionFile,
   linesOf,
   matchingSnippet,
   messageSnippetOf,
@@ -78,6 +79,26 @@ test("transcripts are found under whichever short-named project directories Clau
   expect(paths.get("s-2")).toBe(join(configDir, "projects", "-private-b-long-path-shortened", "s-2.jsonl"));
   expect(paths.has("s-3")).toBe(false);
   expect((await claudeTranscriptPaths(join(configDir, "missing"), new Set(["s-1"]))).size).toBe(0);
+});
+
+test("codex keeps a session's rollout under sessions or archived_sessions, under its thread id and a reverted one after it", async () => {
+  const codexHome = mkdtempSync(join(tmpdir(), "mirador-codex-"));
+  const rollout = (folder: string, name: string) => join(codexHome, folder, "2025", "01", "05", name);
+  const active = rollout("sessions", "rollout-2025-01-05T12-00-00-thread-1.jsonl");
+  const reverted = rollout("sessions", "rollout-2025-01-05T12-00-00-thread-2_0f0e1d2c-3b4a-4c5d-8e9f-0a1b2c3d4e5f.jsonl");
+  const archived = rollout("archived_sessions", "rollout-2025-01-05T12-00-00-thread-3.jsonl");
+  const prefix = rollout("sessions", "rollout-2025-01-05T12-00-00-thread-10.jsonl");
+  [active, reverted, archived, prefix].forEach((path) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, "");
+  });
+  expect(await codexSessionFile(codexHome, "thread-1")).toBe(active);
+  expect(await codexSessionFile(codexHome, "thread-2")).toBe(reverted);
+  expect(await codexSessionFile(codexHome, "thread-3")).toBe(archived);
+  expect(await codexSessionFile(codexHome, "thread-")).toBeNull();
+  expect(await codexSessionFile(codexHome, "thread")).toBeNull();
+  expect(await codexSessionFile(codexHome, "../thread-1")).toBeNull();
+  expect(await codexSessionFile(join(codexHome, "missing"), "thread-1")).toBeNull();
 });
 
 test("a transcript's search skips records that are not messages and stops at the first that matches", async () => {

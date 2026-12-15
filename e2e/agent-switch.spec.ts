@@ -1,4 +1,4 @@
-import { mkdirSync, realpathSync } from "node:fs";
+import { mkdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { addWorkspace, clickWorkspaceButton, createProfile, sendMessage, signIn, signInWithWorkspace, startConversation, waitForTurnToEnd, conversationSettings } from "./helpers.ts";
@@ -90,6 +90,39 @@ test("a begun conversation moves to another opencode profile in another session 
     await waitForTurnToEnd(page);
     const handovers = () => model.userMessagesInContext().filter((text) => text.includes("<mirador-handover>"));
     expect(handovers()).toHaveLength(1);
+  });
+});
+
+test("a profile switch in the same session folder whose agent cannot resume starts a fresh session that gets the conversation so far as text", async ({ page }) => {
+  await signInWithWorkspace(page, host);
+  const root = join(host.root, "opencode-lost");
+  const hickory = await createProfile(page, "Hickory", scriptedOpencodeEnvironment(model, root), "", "opencode");
+  await hickory.getByRole("button", { name: "Close" }).click();
+  const larch = await createProfile(page, "Larch", scriptedOpencodeEnvironment(model, root), "", "opencode");
+  await larch.getByRole("button", { name: "Close" }).click();
+  await startConversation(page);
+  const agent = page.locator(".chat-header:visible .conversation-settings-toggle");
+  const profile = async () => (await conversationSettings(page)).getByLabel("Profile", { exact: true });
+  await (await profile()).selectOption({ label: "Hickory · opencode" });
+  await sendMessage(page, "remember the word marigold");
+  await expect(page.locator(".message.agent:visible").last()).toContainText("Echo: remember the word marigold");
+  await waitForTurnToEnd(page);
+
+  await test.step("the session is gone from the profile's store, so the switch starts fresh", async () => {
+    rmSync(join(root, "opencode-data"), { recursive: true, force: true });
+    await (await profile()).selectOption({ label: "Larch" });
+    await expect(agent).toHaveAttribute("data-agent", "opencode");
+    await expect(page.locator(".timeline:visible")).toContainText("Could not resume the previous agent session");
+  });
+
+  await test.step("its first message carries the conversation so far as text", async () => {
+    await sendMessage(page, "which word was it");
+    await waitForTurnToEnd(page);
+    const handovers = () => model.userMessagesInContext().filter((text) => text.includes("<mirador-handover>"));
+    expect(handovers()).toHaveLength(1);
+    expect(handovers()[0]).toContain("previous session could not be reopened");
+    expect(handovers()[0]).toContain("User: remember the word marigold\n\nAssistant: Echo: remember the word marigold");
+    await expect(page.locator(".timeline:visible .message.user").last()).toHaveText("which word was it");
   });
 });
 

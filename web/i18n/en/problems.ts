@@ -50,6 +50,7 @@ export const problems = {
     "agent-moved-since": "This conversation moved to another agent after that turn, which the agent it runs on now never had in its session, so it can't be taken back there.",
     "profile-moved-since": "After that turn, this conversation moved to a profile that keeps the agent's sessions in another folder, so the session it runs on now never had it and it can't be taken back there.",
     "context-cleared-since": "The agent's context was cleared after that turn, so its session no longer holds it and can't be taken back there.",
+    "session-lost-since": "After that turn, the agent's session could not be resumed, so it runs in a fresh one that never had it and it can't be taken back there.",
     "job-wait-gone": "Mirador no longer waits for that job.",
     "conversation-workspace-gone": "This conversation's workspace no longer exists.",
     "permission-no-longer-pending": "This permission request is no longer pending.",

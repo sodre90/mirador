@@ -50,6 +50,7 @@ export const problems: Messages["problems"] = {
     "agent-moved-since": "Esta conversación pasó a otro agente después de ese turno, que el agente actual nunca tuvo en su sesión, así que no se puede volver ahí.",
     "profile-moved-since": "Esta conversación pasó después de ese turno a un perfil que guarda las sesiones del agente en otra carpeta, así que la sesión actual nunca tuvo ese turno y no se puede volver ahí.",
     "context-cleared-since": "El contexto del agente se borró después de ese turno, así que su sesión ya no lo tiene y no se puede volver ahí.",
+    "session-lost-since": "Después de ese turno no se pudo reanudar la sesión del agente, así que la sesión actual nunca tuvo ese turno y no se puede volver ahí.",
     "job-wait-gone": "Mirador ya no espera ese trabajo.",
     "conversation-workspace-gone": "El espacio de trabajo de esta conversación ya no existe.",
     "permission-no-longer-pending": "Esta solicitud de permiso ya no está pendiente.",

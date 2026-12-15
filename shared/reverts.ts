@@ -1,4 +1,4 @@
-import { hasBegun, sinceSessionStartedAfresh, startsSessionAfresh } from "./conversation-begun.ts";
+import { failedToResume, hasBegun, sinceSessionStartedAfresh, startsSessionAfresh } from "./conversation-begun.ts";
 import type { HostProblem } from "./host-problems.ts";
 import { harnessLabels, harnessRewinds, type CommittedFiles, type ConversationEvent, type HarnessId, type RestoreFiles, type RestorePlan, type StoredEvent } from "./model.ts";
 import { returnedSteerSeqs } from "./steered-messages.ts";
@@ -64,7 +64,7 @@ export function turnsFrom(events: StoredEvent[], seq: number): Turn[] {
  * The agent's own mark of the last thing it said before the turn at `seq`, which is where a rewind sends its session
  * back to: a fork point names an assistant message, and the agent hands out one mark per reply that both its live
  * session and its transcript on disk agree on. Marks from before a /clear or a move to another agent or session
- * folder belong to a session the agent no longer works in.
+ * folder, or from a session that could not be resumed, belong to a session the agent no longer works in.
  */
 export function rewindPointBefore(events: StoredEvent[], seq: number): string | null {
   const said = sinceSessionStartedAfresh(events).flatMap(({ seq: at, event }) =>
@@ -89,13 +89,14 @@ export function joinedRunningTurn(events: StoredEvent[], seq: number): boolean {
 }
 
 
-/** Why the agent's session lacks the turn at `seq`: it started afresh after it, at a /clear or a move to a session of its own. */
+/** Why the agent's session lacks the turn at `seq`: it started afresh after it, at a /clear, a move to a session of its own, or a failed resume. */
 export function whySessionLacks(events: StoredEvent[], seq: number): HostProblem | undefined {
   const freshStart = events.find(({ seq: at, event }) => at > seq && startsSessionAfresh(event));
   if (!freshStart) return undefined;
   const { event } = freshStart;
   if (event.type === "context-cleared") return { code: "context-cleared-since" };
   if (event.type === "profile-changed" && event.agent !== undefined) return { code: "agent-moved-since" };
+  if (failedToResume(event)) return { code: "session-lost-since" };
   return { code: "profile-moved-since" };
 }
 

@@ -50,6 +50,7 @@ export const problems: Messages["problems"] = {
     "agent-moved-since": "这一轮之后，对话已转到另一个 Agent，而当前 Agent 的会话里从未有过这一轮，因此无法回到那里。",
     "profile-moved-since": "这一轮之后，对话已转到一个将 Agent 的会话保存在另一个文件夹中的配置，因此当前会话里从未有过这一轮，无法回到那里。",
     "context-cleared-since": "这一轮之后 Agent 的上下文已被清除，它的会话里不再有这一轮，因此无法回到那里。",
+    "session-lost-since": "这一轮之后无法恢复 Agent 的会话，因此当前会话里从未有过这一轮，无法回到那里。",
     "job-wait-gone": "Mirador 已不再等待该作业。",
     "conversation-workspace-gone": "此对话的工作区已不存在。",
     "permission-no-longer-pending": "此权限请求已不再等待处理。",
