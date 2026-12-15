@@ -122,6 +122,38 @@ test("the sidebar marks the conversations waiting for you, in the look chosen in
     await expect(secondPill).toHaveCount(0);
     const history = await openCanvasHistory(page);
     await expect(history.locator(".history-entry", { hasText: "Which name?" })).toContainText("withdrawn");
+    await page.locator(".history-toggle:visible").click();
+  });
+
+  await test.step("asking again after a message queued before an earlier question closes the earlier one, so answering the new one leaves nothing open", async () => {
+    const secondPill = secondRow.locator(".waiting-pill");
+    api.hold();
+    await sendMessage(page, "Start the first turn.");
+    await expect(page.locator(".chat-header:visible .badge")).toHaveText("running");
+    await page.locator(".composer:visible textarea").fill("Also check the backup.");
+    await page.locator(".composer:visible .queue-message", { hasText: "After turn" }).click();
+    await expect(page.locator(".queue:visible .queued-text")).toHaveText(["Also check the backup."]);
+
+    await callCanvasTool(host, second, "ask", { question: "Commit the fetch-guard code?", options: [{ label: "Yes" }, { label: "No" }] });
+    await expect(page.locator(".ask:visible")).toContainText("Commit the fetch-guard code?");
+
+    api.answerHeld();
+    await expect(page.locator(".timeline:visible .message.user").last()).toHaveText("Also check the backup.");
+    await waitForTurnToEnd(page);
+    await expect(secondPill).toHaveText("Needs you");
+    await expect(page.locator(".ask:visible")).toContainText("Commit the fetch-guard code?");
+
+    const result = await callCanvasTool(host, second, "ask", { question: "Restore from Dec 13?", options: [{ label: "Yes" }, { label: "No" }] });
+    expect(result).toContain("- Commit the fetch-guard code?");
+    await expect(page.locator(".ask:visible")).toContainText("Restore from Dec 13?");
+
+    await answerCanvasQuestion(page, "Yes");
+    await waitForTurnToEnd(page);
+    await expect(secondPill).toHaveCount(0);
+    await expect(waitingList).toHaveCount(0);
+    await expect(page.locator(".ask:visible")).toHaveCount(0);
+    const history = await openCanvasHistory(page);
+    await expect(history.locator(".history-entry", { hasText: "Commit the fetch-guard code?" })).toContainText("withdrawn");
   });
 });
 

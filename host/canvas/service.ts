@@ -343,16 +343,19 @@ export class CanvasService {
   }
 
   /**
-   * An agent that asks again in the same turn while an earlier question of that turn is still waiting without a tool
-   * call waiting on it (as in rooms and next-message mode) is replacing it, so the earlier one is taken back instead of
-   * piling up as another vote card.
+   * Outside rooms, the user sees one question at a time, so asking again closes every older waiting question that no
+   * tool call is waiting on — including one left open from an earlier turn, as after a queued message written before
+   * it. In rooms (and for brought agents), only questions asked since the last user message are taken back, because
+   * votes from other threads stay open at once.
    */
-  takeBackTurnAsks(conversationId: string) {
-    const userSpokeAt = this.store.lastUserMessageAt(conversationId) ?? 0;
-    this.store
+  takeBackTurnAsks(conversationId: string): AskItem[] {
+    const conversation = this.store.findConversation(conversationId);
+    const since = conversation && !worksForARoom(conversation) ? 0 : (this.store.lastUserMessageAt(conversationId) ?? 0);
+    const taken = this.store
       .listCanvasItems(conversationId)
-      .filter((item): item is AskItem => item.kind === "ask" && item.status === "waiting" && !this.answerWaiters.has(item.id) && item.createdAt >= userSpokeAt)
-      .forEach((item) => this.cancelAsk(item.id));
+      .filter((item): item is AskItem => item.kind === "ask" && item.status === "waiting" && !this.answerWaiters.has(item.id) && item.createdAt >= since);
+    taken.forEach((item) => this.cancelAsk(item.id));
+    return taken;
   }
 
   /** The errors a question's pages reported that the agent has not heard of, for the tool result that tells it of them. */
@@ -729,6 +732,33 @@ export function answerAsToolResult(given: GivenAnswer) {
     return [`The user answered ${answers.length} questions:`, ...each, ...noteLine(note, "Their note on all the answers: ")].join("\n");
   }
   return [`The user chose: ${answerText(given)}`, ...ownWordsLine(given, "In their own words: "), ...noteLine(note, "Their note: ")].join("\n");
+}
+
+/**
+ * Outside rooms the user sees one question at a time, so a new question closes older unwaited ones; the agent hears
+ * which, and whether to wait until this question is answered before asking any of them again.
+ */
+export function withTakenBackAsks(text: string, takenBack: AskItem[], { stillOpen }: { stillOpen: boolean }): string {
+  const closed = takenBack.flatMap(questionsOf).map(({ question }) => `- ${question}`);
+  if (closed.length === 0) return text;
+  const list = closed.join("\n");
+  if (stillOpen) {
+    const intro =
+      closed.length === 1
+        ? "Only one question stays open at a time, so this earlier unanswered question was closed:"
+        : "Only one question stays open at a time, so these earlier unanswered questions were closed:";
+    const advice =
+      closed.length === 1
+        ? "If it still needs an answer and this question doesn't cover it, ask it after this one is answered. Don't ask it again right away, as that would close this one."
+        : "If any still needs an answer and this question doesn't cover it, ask it after this one is answered. Don't ask right away, as that would close this one.";
+    return `${text}\n\n${intro}\n${list}\n${advice}`;
+  }
+  const intro =
+    closed.length === 1
+      ? "Asking this question closed this earlier unanswered question:"
+      : "Asking this question closed these earlier unanswered questions:";
+  const advice = closed.length === 1 ? "Ask it again if you still need an answer." : "Ask any of them again if you still need an answer.";
+  return `${text}\n\n${intro}\n${list}\n${advice}`;
 }
 
 /** The answer to an install question that has Mirador install the plugin. */

@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ConversationService } from "../host/conversations.ts";
-import { answerAsToolResult, CanvasService, severalQuestionsRequest, withSomethingElse } from "../host/canvas/service.ts";
+import { CanvasMcpEndpoints } from "../host/canvas/mcp.ts";
+import { answerAsToolResult, CanvasService, severalQuestionsRequest, withSomethingElse, withTakenBackAsks } from "../host/canvas/service.ts";
 import { Hub } from "../host/hub.ts";
 import { Store } from "../host/store.ts";
 import type { SystemNotifications } from "../host/system-notifications.ts";
@@ -729,26 +730,163 @@ describe("CanvasService questions whose pages report errors", () => {
     expect(nextMessages).toEqual(['My answer to your question "Color?": Blue']);
   });
 
-  test("takeBackTurnAsks cancels waiting questions of the current turn that have no live waiter, leaving earlier turns and waited questions alone", () => {
-    const { store, canvas, ask } = setUp();
-    const earlier = ask();
-    const turnStartedAt = earlier.createdAt + 10;
-    const realNow = Date.now;
-    Date.now = () => turnStartedAt;
-    try {
-      store.appendEvent("c1", { type: "user-message", text: "Try again" });
-      const nonBlocking = ask();
-      const waited = ask();
-      const pending = canvas.waitForAnswer(waited, uncancelled());
-      canvas.takeBackTurnAsks("c1");
+  describe("takeBackTurnAsks", () => {
+    const inTwoTurns = (overrides: { roomId?: string; broughtIntoRoom?: true } = {}) => {
+      const { store, canvas } = setUp();
+      const conversationId = Object.keys(overrides).length > 0 ? "c-room" : "c1";
+      if (conversationId !== "c1") {
+        store.insertConversation({ ...store.findConversation("c1")!, id: conversationId, ...overrides });
+      }
+      const ask = (question = "Color?") => canvas.openAsk(conversationId, { question, options: [{ label: "Red" }, { label: "Blue" }] });
+      const earlier = ask("Earlier?");
+      const turnStartedAt = earlier.createdAt + 10;
+      const realNow = Date.now;
+      Date.now = () => turnStartedAt;
+      try {
+        store.appendEvent(conversationId, { type: "user-message", text: "Try again" });
+        const nonBlocking = ask("This turn?");
+        const waited = ask("Waited?");
+        const pending = canvas.waitForAnswer(waited, uncancelled());
+        const taken = canvas.takeBackTurnAsks(conversationId);
+        return { store, canvas, earlier, nonBlocking, waited, taken, finish: () => (canvas.answer(waited.id, { label: "Red" }), pending) };
+      } finally {
+        Date.now = realNow;
+      }
+    };
+
+    test("outside rooms it cancels every waiting question with no live waiter, including earlier turns, and returns them", () => {
+      const { store, earlier, nonBlocking, waited, taken, finish } = inTwoTurns();
+      expect(taken.map(({ id }) => id)).toEqual([earlier.id, nonBlocking.id]);
+      expect(store.findCanvasItem(earlier.id)?.status).toBe("cancelled");
+      expect(store.findCanvasItem(nonBlocking.id)?.status).toBe("cancelled");
+      expect(store.findCanvasItem(waited.id)?.status).toBe("waiting");
+      return finish();
+    });
+
+    test("in a room it takes back only the questions asked since the last user message", () => {
+      const { store, earlier, nonBlocking, waited, taken, finish } = inTwoTurns({ roomId: "r1" });
+      expect(taken.map(({ id }) => id)).toEqual([nonBlocking.id]);
       expect(store.findCanvasItem(earlier.id)?.status).toBe("waiting");
       expect(store.findCanvasItem(nonBlocking.id)?.status).toBe("cancelled");
       expect(store.findCanvasItem(waited.id)?.status).toBe("waiting");
-      canvas.answer(waited.id, { label: "Red" });
-      return pending;
-    } finally {
-      Date.now = realNow;
-    }
+      return finish();
+    });
+
+    test("for a brought agent it keeps the room rule and leaves earlier turns' votes open", () => {
+      const { store, earlier, nonBlocking, waited, taken, finish } = inTwoTurns({ broughtIntoRoom: true });
+      expect(taken.map(({ id }) => id)).toEqual([nonBlocking.id]);
+      expect(store.findCanvasItem(earlier.id)?.status).toBe("waiting");
+      expect(store.findCanvasItem(nonBlocking.id)?.status).toBe("cancelled");
+      expect(store.findCanvasItem(waited.id)?.status).toBe("waiting");
+      return finish();
+    });
+  });
+
+  describe("telling the agent about closed older questions", () => {
+    const callAsk = async (endpoints: CanvasMcpEndpoints, conversationId: string, args: Record<string, unknown>) => {
+      const response = await endpoints.handle(
+        conversationId,
+        new Request(`http://127.0.0.1/mcp/${conversationId}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "MCP-Protocol-Version": "2025-11-25" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ask", arguments: args } }),
+        }),
+      );
+      const body = await response.text();
+      return JSON.parse(body.split("\n").find((line) => line.startsWith("data: "))?.slice("data: ".length) ?? body).result.content[0].text as string;
+    };
+
+    const mcpFor = (askMode: "next-message" | "wait", overrides: { roomId?: string; broughtIntoRoom?: true } = {}) => {
+      const { store, canvas } = setUp();
+      const conversation = { ...store.findConversation("c1")!, id: "c-mcp", askMode, ...overrides };
+      store.insertConversation(conversation);
+      const conversations = {
+        get: (id: string) => store.findConversation(id)!,
+        conversationOfSession: async () => undefined,
+        keepsCacheWarm: () => false,
+      } as unknown as ConversationService;
+      const endpoints = new CanvasMcpEndpoints({ canvas, conversations, assetsOrigin: "http://127.0.0.1:4601", store });
+      return { store, canvas, endpoints, conversationId: conversation.id };
+    };
+
+    test("next-message ask closes earlier-turn multi-question asks, lists every sub-question, and warns not to ask right away", async () => {
+      const { store, canvas, endpoints, conversationId } = mcpFor("next-message");
+      const earlier = canvas.openAsk(conversationId, {
+        questions: [
+          { question: "Commit the fetch-guard code?", options: [{ label: "Yes" }, { label: "No" }] },
+          { question: "Push to origin?", options: [{ label: "Yes" }, { label: "No" }] },
+        ],
+      });
+      store.appendEvent(conversationId, { type: "user-message", text: "Also check the backup", writtenAt: earlier.createdAt - 10 });
+
+      const text = await callAsk(endpoints, conversationId, { question: "Restore from Dec 13?", options: [{ label: "Yes" }, { label: "No" }] });
+      expect(store.findCanvasItem(earlier.id)?.status).toBe("cancelled");
+      expect(text).toContain("Only one question stays open at a time");
+      expect(text).toContain("- Commit the fetch-guard code?");
+      expect(text).toContain("- Push to origin?");
+      expect(text).toContain("ask it after this one is answered");
+      expect(text).toContain("Don't ask right away");
+    });
+
+    test("wait-mode ask tells the agent after the answer that the earlier question can be asked again now", async () => {
+      const { store, canvas, endpoints, conversationId } = mcpFor("wait");
+      const earlier = canvas.openAsk(conversationId, { question: "Commit the fetch-guard code?", options: [{ label: "Yes" }, { label: "No" }] });
+      store.appendEvent(conversationId, { type: "user-message", text: "Also check the backup", writtenAt: earlier.createdAt - 10 });
+
+      const pending = callAsk(endpoints, conversationId, { question: "Restore from Dec 13?", options: [{ label: "Yes" }, { label: "No" }] });
+      while (!store.listCanvasItems(conversationId).some((item) => item.id !== earlier.id && item.status === "waiting")) await Bun.sleep(5);
+      expect(store.findCanvasItem(earlier.id)?.status).toBe("cancelled");
+      const current = store.listCanvasItems(conversationId).find((item) => item.id !== earlier.id && item.status === "waiting")!;
+      canvas.answer(current.id, { label: "Yes" });
+
+      const text = await pending;
+      expect(text).toContain("The user chose: Yes");
+      expect(text).toContain("Asking this question closed this earlier unanswered question:");
+      expect(text).toContain("- Commit the fetch-guard code?");
+      expect(text).toContain("Ask it again if you still need an answer.");
+      expect(text).not.toContain("after this one is answered");
+    });
+
+    test("wait-mode ask that gives up waiting keeps the still-open notice", async () => {
+      const { store, canvas, conversationId } = mcpFor("wait");
+      const conversations = {
+        get: (id: string) => store.findConversation(id)!,
+        conversationOfSession: async () => undefined,
+        keepsCacheWarm: () => true,
+      } as unknown as ConversationService;
+      const endpoints = new CanvasMcpEndpoints({ canvas, conversations, assetsOrigin: "http://127.0.0.1:4601", store, keepWarmAskWaitMs: 15 });
+      const earlier = canvas.openAsk(conversationId, { question: "Commit the fetch-guard code?", options: [{ label: "Yes" }, { label: "No" }] });
+
+      const text = await callAsk(endpoints, conversationId, { question: "Restore from Dec 13?", options: [{ label: "Yes" }, { label: "No" }] });
+      expect(store.findCanvasItem(earlier.id)?.status).toBe("cancelled");
+      expect(text).toContain("The user hasn't answered yet.");
+      expect(text).toContain("- Commit the fetch-guard code?");
+      expect(text).toContain("Don't ask it again right away, as that would close this one.");
+    });
+
+    test("in a room asking again in the same turn omits the single-open-question notice and leaves earlier turns alone", async () => {
+      const { store, canvas, endpoints, conversationId } = mcpFor("next-message", { roomId: "r1" });
+      const earlier = canvas.openAsk(conversationId, { question: "Thread 1 vote?", options: [{ label: "Yes" }, { label: "No" }] });
+      const turnStartedAt = earlier.createdAt + 10;
+      const realNow = Date.now;
+      Date.now = () => turnStartedAt;
+      try {
+        store.appendEvent(conversationId, { type: "user-message", text: "Thread 2" });
+        const sameTurn = canvas.openAsk(conversationId, { question: "Draft vote?", options: [{ label: "Yes" }, { label: "No" }] });
+        const text = await callAsk(endpoints, conversationId, { question: "Final vote?", options: [{ label: "Yes" }, { label: "No" }] });
+        expect(store.findCanvasItem(earlier.id)?.status).toBe("waiting");
+        expect(store.findCanvasItem(sameTurn.id)?.status).toBe("cancelled");
+        expect(text).not.toContain("Only one question stays open");
+        expect(text).not.toContain("Draft vote?");
+      } finally {
+        Date.now = realNow;
+      }
+    });
+
+    test("withTakenBackAsks leaves text unchanged when nothing was closed", () => {
+      expect(withTakenBackAsks("Shown.", [], { stillOpen: true })).toBe("Shown.");
+      expect(withTakenBackAsks("Answered.", [], { stillOpen: false })).toBe("Answered.");
+    });
   });
 
   test("waitForAnswerDuringTurn marks a timed-out question as expecting its answer as the next message, and leaves an aborted one awaiting its tool result", async () => {

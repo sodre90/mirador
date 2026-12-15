@@ -595,11 +595,14 @@ describe("per-workspace plugin gating and API 36 scope enforcement", () => {
       h.store.setPluginWorkspaceDefaults({ counter: "chosen" });
       expect(h.canvasPlugins.enableableFor("c1").map(({ name }) => name)).toEqual(["counter", "preview"]);
 
-      // Agent calls plugin_enable for Preview -> canvas question opens.
+      // Agent calls plugin_enable while an earlier non-blocking question is still open -> closes the older one and tells the agent.
+      const earlierAsk = h.canvas.openAsk("c1", { question: "Commit before enabling?", options: [{ label: "Yes" }, { label: "No" }] });
       const asked = await h.mcpRequest("c1", "tools/call", { name: PLUGIN_ENABLE_TOOL, arguments: { name: "preview", reason: "Inspect live web UI" } });
       expect(asked.result.isError).not.toBe(true);
       expect(asked.result.content[0].text).toContain("End your turn now.");
-      const [firstAsk] = h.canvas.list("c1");
+      expect(asked.result.content[0].text).toContain("- Commit before enabling?");
+      expect(h.store.findCanvasItem(earlierAsk.id)?.status).toBe("cancelled");
+      const firstAsk = h.canvas.list("c1").at(-1);
       expect(firstAsk?.kind).toBe("ask");
       if (firstAsk?.kind === "ask") {
         expect(firstAsk.question).toBe("Enable Preview for alpha?");

@@ -2,7 +2,7 @@ import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import type { Store } from "../store.ts";
 import { PLUGIN_ENABLE_TOOL, type EnableablePlugin } from "./guidance.ts";
-import { enableAnswerFor, withSomethingElse, type CanvasService } from "./service.ts";
+import { enableAnswerFor, withSomethingElse, withTakenBackAsks, type CanvasService } from "./service.ts";
 
 const escaped = (text: string) => text.replace(/[&<>"]/g, (character) => `&#${character.charCodeAt(0)};`);
 
@@ -56,6 +56,8 @@ export function registerPluginEnableTool(
             content: [{ type: "text" as const, text: `${name} isn't available to enable in ${workspace.name} (available: ${available}).` }],
           };
         }
+        canvas.takeBackBrokenAsks(conversationId);
+        const takenBack = canvas.takeBackTurnAsks(conversationId);
         canvas.openAsk(
           conversationId,
           withSomethingElse({
@@ -72,7 +74,11 @@ export function registerPluginEnableTool(
           content: [
             {
               type: "text" as const,
-              text: "The question is showing in the user's browser. Their answer, and whether the plugin was enabled, arrive as their next message. End your turn now.",
+              text: withTakenBackAsks(
+                "The question is showing in the user's browser. Their answer, and whether the plugin was enabled, arrive as their next message. End your turn now.",
+                takenBack,
+                { stillOpen: true },
+              ),
             },
           ],
         };

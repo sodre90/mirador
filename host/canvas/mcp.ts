@@ -20,7 +20,7 @@ import type { PluginGuide } from "../apps/plugins.ts";
 import type { CanvasPlugins } from "./plugins.ts";
 import { waitSetUpReply } from "../../shared/job-waits.ts";
 import { errorList } from "./notes.ts";
-import { answerAsToolResult, severalQuestionsRequest, withSomethingElse, type AnswerWaitGivenUp, type CanvasService, type RenderOutcome } from "./service.ts";
+import { answerAsToolResult, severalQuestionsRequest, withSomethingElse, withTakenBackAsks, type AnswerWaitGivenUp, type CanvasService, type RenderOutcome } from "./service.ts";
 import { ANTIGRAVITY_ASK_WAIT_MS } from "../config.ts";
 import { keepWarmAskWaitMs } from "../prompt-cache-keep-alive.ts";
 import { MIRADOR_VERSION } from "../../shared/version.ts";
@@ -338,15 +338,17 @@ function registerShowAndAskTools(
       const askedQuestions = "questions" in request ? request.questions : [request];
       if (askedQuestions.some(recommendsMoreThanCanBePicked)) return toolError(ONE_RECOMMENDED_WHERE_ONE_IS_PICKED);
       const caller = await callingConversation(ctx);
-      if ((roomId || worksForARoomHere(store, caller)) && askedQuestions.some(({ multiple }) => multiple)) return toolError(ONE_OPTION_EACH_IN_A_ROOM);
+      const inRoom = Boolean(roomId || worksForARoomHere(store, caller));
+      if (inRoom && askedQuestions.some(({ multiple }) => multiple)) return toolError(ONE_OPTION_EACH_IN_A_ROOM);
       canvas.takeBackBrokenAsks(caller);
-      canvas.takeBackTurnAsks(caller);
+      const takenBack = canvas.takeBackTurnAsks(caller);
+      const noteTakenBack = (text: string, stillOpen: boolean) => (inRoom ? text : withTakenBackAsks(text, takenBack, { stillOpen }));
       const waitsForAnswer = conversations.get(caller).askMode !== "next-message";
       const item = canvas.openAsk(caller, withSomethingElse(request), { awaitsToolResult: waitsForAnswer });
       broughtCanvas?.forwardAsk(caller, item);
       if (!waitsForAnswer) {
         const pageErrors = await canvas.errorsOfOpeningPages(item);
-        return { content: [{ type: "text", text: describeAsk(pageErrors, canvas.takeAskSpills(item.id)) }] };
+        return { content: [{ type: "text", text: noteTakenBack(describeAsk(pageErrors, canvas.takeAskSpills(item.id)), true) }] };
       }
       const askLimits = [
         ...(harness === "antigravity" ? [antigravityAskWaitMs] : []),
@@ -355,7 +357,9 @@ function registerShowAndAskTools(
       const askWaitLimitMs = askLimits.length > 0 ? Math.min(...askLimits) : null;
       const answer = await withProgressHeartbeat(ctx, "Waiting for the user's choice", () => canvas.waitForAnswerDuringTurn(item, ctx.mcpReq.signal, askWaitLimitMs, reportedToolCallOf(ctx)));
       const spills = canvas.takeAskSpills(item.id);
-      const text = isGivenUp(answer) ? whyNoAnswerYet(answer, spills) : withPageSpills(withPageErrors(answerAsToolResult(answer), canvas.takeAskErrors(item.id)), spills, FOR_NEXT_PAGES);
+      const text = isGivenUp(answer)
+        ? noteTakenBack(whyNoAnswerYet(answer, spills), true)
+        : noteTakenBack(withPageSpills(withPageErrors(answerAsToolResult(answer), canvas.takeAskErrors(item.id)), spills, FOR_NEXT_PAGES), false);
       return { content: [{ type: "text", text }] };
     },
   );

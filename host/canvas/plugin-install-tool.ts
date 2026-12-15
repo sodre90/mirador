@@ -3,7 +3,7 @@ import * as z from "zod/v4";
 import { offerRuns, offerSource, type PluginOffer } from "../../shared/apps.ts";
 import type { PluginCatalog } from "../plugin-catalog.ts";
 import { PLUGIN_INSTALL_TOOL } from "./guidance.ts";
-import { INSTALL_ANSWER, withSomethingElse, type CanvasService } from "./service.ts";
+import { INSTALL_ANSWER, withSomethingElse, withTakenBackAsks, type CanvasService } from "./service.ts";
 
 const escaped = (text: string) => text.replace(/[&<>"]/g, (character) => `&#${character.charCodeAt(0)};`);
 
@@ -28,10 +28,13 @@ export function registerPluginInstallTool(server: McpServer, catalog: PluginCata
     },
     async ({ name, reason }, ctx) => {
       try {
+        const conversationId = await callingConversation(ctx);
         const plugin = catalog.installable(name);
         const offer = await canvas.offerPlugin(plugin.name);
+        canvas.takeBackBrokenAsks(conversationId);
+        const takenBack = canvas.takeBackTurnAsks(conversationId);
         canvas.openAsk(
-          await callingConversation(ctx),
+          conversationId,
           withSomethingElse({
             question: `Install the ${plugin.title} plugin?`,
             html: aboutPlugin(offer, plugin.description, reason),
@@ -42,7 +45,18 @@ export function registerPluginInstallTool(server: McpServer, catalog: PluginCata
           }),
           { installsPluginOffer: offer.id, awaitsToolResult: false },
         );
-        return { content: [{ type: "text" as const, text: "The question is showing in the user's browser. Their answer, and whether the install went through, arrive as their next message. End your turn now." }] };
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: withTakenBackAsks(
+                "The question is showing in the user's browser. Their answer, and whether the install went through, arrive as their next message. End your turn now.",
+                takenBack,
+                { stillOpen: true },
+              ),
+            },
+          ],
+        };
       } catch (error) {
         return { isError: true, content: [{ type: "text" as const, text: error instanceof Error ? error.message : String(error) }] };
       }
