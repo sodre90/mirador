@@ -69,3 +69,26 @@ test("a run that fails fails only its own callers, and the queued run still goes
   expect(await queued).toBe("listed");
   expect(calls).toBe(2);
 });
+
+test("a run that never ends holds calls back only for the longest wait, then they share a run of their own", async () => {
+  const runs = new CoalescedRuns<string>(20);
+  let started = 0;
+  let finishSecond = () => {};
+  const work = () => {
+    const run = ++started;
+    if (run === 1) return new Promise<string>(() => {});
+    if (run === 2) return new Promise<string>((resolve) => (finishSecond = () => resolve("second")));
+    return Promise.resolve("third");
+  };
+  runs.run("c1 turn", work);
+  const waiting = runs.run("c1 turn", work);
+  expect(started).toBe(1);
+  await Bun.sleep(40);
+  expect(started).toBe(2);
+
+  const meanwhile = runs.run("c1 turn", work);
+  expect(started).toBe(2);
+  finishSecond();
+  expect(await waiting).toBe("second");
+  expect(await meanwhile).toBe("third");
+});
