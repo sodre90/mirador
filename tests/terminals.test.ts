@@ -794,6 +794,21 @@ test("openStandaloneProgram runs without a conversation, masks secrets, sends ou
   expect(store.listTerminalTabs("c1")).toEqual([]);
 });
 
+test("a standalone program that outlives its socket, such as an agent's update, goes on to its end when the socket closes", async () => {
+  const owner = fakeBrowser();
+  const started = terminals.openStandaloneProgram(
+    owner.socket,
+    undefined,
+    80,
+    24,
+    { tabName: "Codex update", command: [process.execPath, "-e", `setTimeout(() => process.exit(7), 300);`] },
+    { outlivesItsSocket: true },
+  );
+
+  terminals.socketClosed(owner.socket);
+  expect(await started.exited).toBe(7);
+});
+
 test.skipIf(process.platform === "win32")("terminal tabs use the shell stored in Settings, and a one-off tab can open with another shell without changing open tabs", () => {
   const browser = fakeBrowser();
   terminals.attach(browser.socket, "c1");

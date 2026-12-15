@@ -662,6 +662,7 @@ export class ConversationService {
   /** Each conversation's newest open question while it holds the agent up, as `syncAskWaitedOn` keeps it. */
   private readonly asksWaitedOn = new Map<string, PendingAsk>();
   private readonly commands = new UserCommandRunner();
+  private readonly agentsBeingUpdated = new Set<UpdatableHarness>();
   private readonly subagentUsageReader = new SubagentUsageReader();
   private readonly claudeRequestLog = new ClaudeRequestLog();
   private readonly promptCacheKeepAlive: PromptCacheKeepAlive;
@@ -3672,8 +3673,11 @@ export class ConversationService {
     if (!workspace) throw new HostProblemError({ code: "conversation-workspace-gone" });
     await this.workingCopyReady(conversationId);
     const record = (event: ConversationEvent) => {
-      this.append(conversationId, event);
-      if (event.type === "user-command-ended") ended(event.exitCode);
+      try {
+        this.append(conversationId, event);
+      } finally {
+        if (event.type === "user-command-ended") ended(event.exitCode);
+      }
     };
     void this.commands.run(command, workingCopyOf(workspace, conversation).path, environment, record, authorId);
   }
@@ -4580,7 +4584,39 @@ export class ConversationService {
       .map(({ event }) => event)
       .findLast((event) => event.type === "update-available" && event.harness === harness);
     if (notice?.type !== "update-available") throw new HostProblemError({ code: "agent-has-no-such-command", agent: harnessLabels[harness], line: "update" });
-    await this.runCommand(conversationId, notice.command, authorId, (exitCode) => exitCode === 0 && this.restartAgentOnceIdle(harness));
+    const ended = this.claimAgentUpdate(harness, harnessLabels[harness]);
+    try {
+      await this.runCommand(conversationId, notice.command, authorId, ended);
+    } catch (error) {
+      ended(null);
+      throw error;
+    }
+  }
+
+  /** Runs the agent's updater that `start` opens unless another of that agent's runs, which it would race; see claimAgentUpdate. */
+  whileUpdatingAgent<Opened extends { exited: Promise<number> }>(harness: UpdatableHarness, program: string, start: () => Opened): Opened {
+    const ended = this.claimAgentUpdate(harness, program);
+    try {
+      const opened = start();
+      void opened.exited.then(ended, () => ended(null));
+      return opened;
+    } catch (error) {
+      ended(null);
+      throw error;
+    }
+  }
+
+  /**
+   * Refuses a second updater of an agent while one runs; the function it returns ends the claim with the updater's exit,
+   * after which a successful update starts that agent's processes again on the new program once idle.
+   */
+  private claimAgentUpdate(harness: UpdatableHarness, program: string): (exitCode: number | null) => void {
+    if (this.agentsBeingUpdated.has(harness)) throw new HostProblemError({ code: "agent-update-running", program });
+    this.agentsBeingUpdated.add(harness);
+    return (exitCode) => {
+      this.agentsBeingUpdated.delete(harness);
+      if (exitCode === 0) this.restartAgentOnceIdle(harness);
+    };
   }
 
   /**

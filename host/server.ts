@@ -1968,9 +1968,6 @@ export function startServer(services: HostServices) {
     hub.broadcast({ type: "workspace-group.deleted", groupId });
   }
 
-  /** Agent programs whose updater runs now, which a second Update would race. */
-  const programsBeingUpdated = new Set<string>();
-
   let claudeProgram = claudeProgramReport(store.claudeProgramSetting(), null, null);
   const lookUpClaudeProgram = claudeProgramLookUps((program) => {
     claudeProgram = program;
@@ -3118,14 +3115,10 @@ export function startServer(services: HostServices) {
       case "terminal.open-agent-update": {
         try {
           const { harness, updated, terminalProgram } = await conversations.agentUpdateProgram(message.profileId);
-          if (programsBeingUpdated.has(updated)) throw new HostProblemError({ code: "agent-update-running", program: updated });
           if (!hub.isConnected(socket)) return;
-          const opened = terminals.openStandaloneProgram(socket, undefined, message.columns, message.rows, terminalProgram);
-          programsBeingUpdated.add(updated);
-          void opened.exited.then((exitCode) => {
-            programsBeingUpdated.delete(updated);
-            if (exitCode === 0) conversations.restartAgentOnceIdle(harness);
-          });
+          const opened = conversations.whileUpdatingAgent(harness, updated, () =>
+            terminals.openStandaloneProgram(socket, undefined, message.columns, message.rows, terminalProgram, { outlivesItsSocket: true }),
+          );
           return reply({ type: "agent-update.started", requestId: message.requestId, terminalId: opened.terminalId });
         } catch (error) {
           if (hub.isConnected(socket)) reply({ type: "agent-update.failed", requestId: message.requestId, ...failure(error) });

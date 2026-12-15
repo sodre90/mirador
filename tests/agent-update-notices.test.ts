@@ -171,6 +171,29 @@ test.skipIf(process.platform === "win32")("a conversation moved to another agent
   expect(stopped).toEqual(["codex"]);
 });
 
+test.skipIf(process.platform === "win32")("a second update of an agent is refused while one runs, from the notice or from Settings, and goes once that one ended", async () => {
+  const { conversations, stopped, notices, openSession } = setUp("codex");
+  const conversation = conversations.create("w1");
+  await openSession(conversation.id);
+  await waitFor(() => notices(conversation.id).length === 1);
+  const running = { code: "agent-update-running" };
+
+  const fromSettings = Promise.withResolvers<number>();
+  conversations.whileUpdatingAgent("codex", program, () => ({ exited: fromSettings.promise }));
+  await expect(conversations.updateAgent(conversation.id, "codex")).rejects.toMatchObject({ problem: running });
+  expect(() => conversations.whileUpdatingAgent("codex", program, () => ({ exited: new Promise<number>(() => {}) }))).toThrow(
+    expect.objectContaining({ problem: { ...running, program } }),
+  );
+  fromSettings.resolve(1);
+  await fromSettings.promise;
+
+  const fromTheNotice = conversations.updateAgent(conversation.id, "codex");
+  await expect(conversations.updateAgent(conversation.id, "codex")).rejects.toMatchObject({ problem: running });
+  await fromTheNotice;
+  await waitFor(() => stopped.length === 1);
+  expect(stopped).toEqual(["codex"]);
+});
+
 test("an agent without a notice in the conversation has no updater to run from it", async () => {
   const { conversations } = setUp("codex");
   const conversation = conversations.create("w1");

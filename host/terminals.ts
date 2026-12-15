@@ -86,6 +86,7 @@ interface Shell {
   tabId: string | null;
   /** Set when running standalone outside any conversation's tabs; its output goes only to this socket. */
   ownerSocket: BrowserSocket | null;
+  outlivesItsSocket: boolean;
   /** None for a shell in its conversation's sandbox while that starts, and for good where it couldn't: its terminal then says why. */
   child: Subprocess | null;
   job: WindowsProcessJob | null;
@@ -147,6 +148,7 @@ interface ShellStart {
   program?: TerminalProgram;
   shell?: TerminalShellSetting;
   ownerSocket?: BrowserSocket;
+  outlivesItsSocket?: boolean;
   /** A shell started again after the host stopped keeps the id its terminal has in the saved layout. */
   restarting?: { terminalId: string; scrollback: string };
 }
@@ -317,7 +319,8 @@ export class TerminalService {
 
   /**
    * Runs `program` in a terminal owned by `socket` alone, outside any conversation's tabs (such as sandbox sign-in
-   * before a conversation starts). Ends with the program or when the socket closes.
+   * before a conversation starts). Ends with the program, or when the socket closes unless it `outlivesItsSocket`, as an
+   * install cut short can leave a program that no longer runs.
    */
   openStandaloneProgram(
     socket: BrowserSocket,
@@ -325,15 +328,16 @@ export class TerminalService {
     columns: number,
     rows: number,
     program: TerminalProgram,
+    { outlivesItsSocket = false }: { outlivesItsSocket?: boolean } = {},
   ): { terminalId: string; exited: Promise<number> } {
     const folder = cwd && existsSync(cwd) ? cwd : homedir();
-    const shell = this.spawn(null, folder, columns, rows, { program, ownerSocket: socket });
+    const shell = this.spawn(null, folder, columns, rows, { program, ownerSocket: socket, outlivesItsSocket });
     return { terminalId: shell.id, exited: shell.child.exited };
   }
 
-  /** Closes any standalone terminals opened by a browser socket that just disconnected. */
+  /** Closes the standalone terminals opened by a browser socket that just disconnected, but those that outlive it. */
   socketClosed(socket: BrowserSocket) {
-    [...this.shells.values()].filter(({ ownerSocket }) => ownerSocket === socket).forEach(({ id }) => void this.close(id));
+    [...this.shells.values()].filter(({ ownerSocket, outlivesItsSocket }) => ownerSocket === socket && !outlivesItsSocket).forEach(({ id }) => void this.close(id));
   }
 
   input(terminalId: string, data: string) {
@@ -586,12 +590,13 @@ export class TerminalService {
     this.show(shell, NOTE_LINE_ERASED);
   }
 
-  private added(tab: Tab | null, programRun: string, { program, ownerSocket, restarting }: ShellStart): Shell {
+  private added(tab: Tab | null, programRun: string, { program, ownerSocket, outlivesItsSocket = false, restarting }: ShellStart): Shell {
     const shell: Shell = {
       id: restarting?.terminalId ?? crypto.randomUUID(),
       conversationId: tab?.conversationId ?? null,
       tabId: tab?.id ?? null,
       ownerSocket: ownerSocket ?? null,
+      outlivesItsSocket,
       child: null,
       job: null,
       inSandbox: null,
