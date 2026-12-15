@@ -1,4 +1,5 @@
 import { mkdirSync, realpathSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { addWorkspace, clickWorkspaceButton, createProfile, sendMessage, signIn, signInWithWorkspace, startConversation, waitForTurnToEnd, conversationSettings } from "./helpers.ts";
 import { forgetPiAcpSessionsUnder, piProgram, ScriptedModel, scriptedOpencodeEnvironment, scriptedPiEnvironment } from "./scripted-model.ts";
@@ -51,6 +52,44 @@ test("an empty conversation moves to another agent's profile, and once it has be
     await expect((await profile()).locator("option:checked")).toHaveText("Radiance");
     await expect((await profile()).locator("optgroup")).toHaveAttribute("label", "Other agents, given the conversation so far as text");
     await expect((await profile()).locator("option", { hasText: /^Claude Code$/ })).toHaveJSProperty("disabled", false);
+  });
+});
+
+test("a begun conversation moves to another opencode profile in another session folder, which starts afresh and hears the conversation so far as text", async ({ page }) => {
+  await signInWithWorkspace(page, host);
+  const cedar = await createProfile(page, "Cedar", scriptedOpencodeEnvironment(model, join(host.root, "opencode-cedar")), "", "opencode");
+  await cedar.getByRole("button", { name: "Close" }).click();
+  const fern = await createProfile(page, "Fern", scriptedOpencodeEnvironment(model, join(host.root, "opencode-fern")), "", "opencode");
+  await fern.getByRole("button", { name: "Close" }).click();
+  await startConversation(page);
+  const agent = page.locator(".chat-header:visible .conversation-settings-toggle");
+  const profile = async () => (await conversationSettings(page)).getByLabel("Profile", { exact: true });
+  await (await profile()).selectOption({ label: "Cedar · opencode" });
+  await expect(agent).toHaveAttribute("data-agent", "opencode");
+  await sendMessage(page, "remember the word heliotrope");
+  await expect(page.locator(".message.agent:visible").last()).toContainText("Echo: remember the word heliotrope");
+  await waitForTurnToEnd(page);
+
+  await test.step("the same agent's other profile in another session folder starts a fresh session, and the timeline says it gets the conversation as text", async () => {
+    await (await profile()).selectOption({ label: "Fern" });
+    await expect(agent).toHaveAttribute("data-agent", "opencode");
+    await expect(page.locator(".timeline:visible")).toContainText("Now using the profile “Fern”. It gets the conversation so far as text.");
+  });
+
+  await test.step("its first message holds the conversation on Cedar, while the timeline shows only what the user wrote", async () => {
+    await sendMessage(page, "which word was it");
+    await waitForTurnToEnd(page);
+    const handovers = () => model.userMessagesInContext().filter((text) => text.includes("<mirador-handover>"));
+    expect(handovers()).toHaveLength(1);
+    expect(handovers()[0]).toContain("User: remember the word heliotrope\n\nAssistant: Echo: remember the word heliotrope");
+    await expect(page.locator(".timeline:visible .message.user").last()).toHaveText("which word was it");
+  });
+
+  await test.step("the next message goes without the brief", async () => {
+    await sendMessage(page, "thanks");
+    await waitForTurnToEnd(page);
+    const handovers = () => model.userMessagesInContext().filter((text) => text.includes("<mirador-handover>"));
+    expect(handovers()).toHaveLength(1);
   });
 });
 

@@ -131,6 +131,7 @@ export const chat = {
     agentWithProfile: (agent: string, profile: string) => `Now using ${agent}, with the profile “${profile}”`,
     agentWithProfileHandedOver: (agent: string, profile: string) => `Now using ${agent}, with the profile “${profile}”. It gets the conversation so far as text.`,
     profile: (profile: string) => `Now using the profile “${profile}”`,
+    profileHandedOver: (profile: string) => `Now using the profile “${profile}”. It gets the conversation so far as text.`,
     mode: (mode: string) => `Mode: ${mode}`,
     updateAvailable: (agent: string, latest: string, installed: string) => `${agent} ${latest} is out; you have ${installed}`,
     updateAgent: (agent: string) => `Update ${agent}`,

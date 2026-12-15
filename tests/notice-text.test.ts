@@ -36,7 +36,9 @@ const notices: NoticeAbout[] = [
   { kind: "update-available", harness: "pi", installed: "1.5.2", latest: "1.6.0", command: "/home/me/.local/bin/pi update" },
   { kind: "profile-changed", profileName: null },
   { kind: "profile-changed", profileName: "Work" },
+  { kind: "profile-changed", profileName: "Work", handsOver: true },
   { kind: "profile-changed", profileName: "Radiance", agent: "opencode" },
+  { kind: "profile-changed", profileName: "Radiance", agent: "opencode", handsOver: true },
   { kind: "mode", modeId: "plan" },
   { kind: "mode", modeId: "https://example.test/session-modes#plan", modeName: "Plan" },
 ];

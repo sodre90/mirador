@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { Database } from "bun:sqlite";
-import type { Launch, Profile } from "../shared/model.ts";
+import type { HarnessId, Launch, Profile } from "../shared/model.ts";
 import { profileEnvironmentToCome } from "./acp/harnesses.ts";
 import { textOf } from "./claude-transcript.ts";
 
@@ -139,25 +139,29 @@ export function opencodeMessageTexts(db: Database, sessionId: string): string[] 
   return rows.flatMap(({ text }) => (typeof text === "string" && text ? [text] : []));
 }
 
+/** Where a harness keeps the sessions its agents run with `environment`, as one key for every profile sharing a store. */
+export function sessionStoreKeyFor(harness: HarnessId, environment: Record<string, string | undefined>): string {
+  const home = environment.HOME || environment.USERPROFILE || homedir();
+  switch (harness) {
+    case "claude":
+      return `claude:${environment.CLAUDE_CONFIG_DIR || join(home, ".claude")}`;
+    case "opencode":
+      return `opencode:${environment.XDG_DATA_HOME || join(home, ".local", "share")}`;
+    case "codex":
+      return `codex:${environment.CODEX_HOME || join(home, ".codex")}`;
+    case "pi":
+      return `pi:${environment.PI_CODING_AGENT_DIR || join(home, ".pi", "agent")}`;
+    case "copilot":
+      return `copilot:${environment.COPILOT_HOME || join(home, ".copilot")}`;
+    case "antigravity":
+      return `antigravity:${environment.FAKE_AGY_SESSIONS || home}`;
+  }
+}
+
 /** Where a profile's harness keeps its sessions, so querying all profiles asks each distinct store only once. */
 export function sessionStoreKey(profile: Profile): string {
   try {
-    const environment = profileEnvironmentToCome(profile);
-    const home = environment.HOME || homedir();
-    switch (profile.harness) {
-      case "claude":
-        return `claude:${environment.CLAUDE_CONFIG_DIR || join(home, ".claude")}`;
-      case "opencode":
-        return `opencode:${environment.XDG_DATA_HOME || join(home, ".local", "share")}`;
-      case "codex":
-        return `codex:${environment.CODEX_HOME || join(home, ".codex")}`;
-      case "pi":
-        return `pi:${environment.PI_CODING_AGENT_DIR || join(home, ".pi", "agent")}`;
-      case "copilot":
-        return `copilot:${environment.COPILOT_HOME || join(home, ".copilot")}`;
-      case "antigravity":
-        return `antigravity:${environment.FAKE_AGY_SESSIONS || home}`;
-    }
+    return sessionStoreKeyFor(profile.harness, profileEnvironmentToCome(profile));
   } catch {
     return `profile:${profile.id}`;
   }

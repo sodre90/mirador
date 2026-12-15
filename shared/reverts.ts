@@ -63,8 +63,8 @@ export function turnsFrom(events: StoredEvent[], seq: number): Turn[] {
 /**
  * The agent's own mark of the last thing it said before the turn at `seq`, which is where a rewind sends its session
  * back to: a fork point names an assistant message, and the agent hands out one mark per reply that both its live
- * session and its transcript on disk agree on. Marks from before a /clear or a move to another agent belong to a
- * session the agent no longer works in.
+ * session and its transcript on disk agree on. Marks from before a /clear or a move to another agent or session
+ * folder belong to a session the agent no longer works in.
  */
 export function rewindPointBefore(events: StoredEvent[], seq: number): string | null {
   const said = sinceSessionStartedAfresh(events).flatMap(({ seq: at, event }) =>
@@ -89,11 +89,14 @@ export function joinedRunningTurn(events: StoredEvent[], seq: number): boolean {
 }
 
 
-/** Why the agent's session lacks the turn at `seq`: it started afresh after it, at a /clear or a move to another agent. */
+/** Why the agent's session lacks the turn at `seq`: it started afresh after it, at a /clear or a move to a session of its own. */
 export function whySessionLacks(events: StoredEvent[], seq: number): HostProblem | undefined {
   const freshStart = events.find(({ seq: at, event }) => at > seq && startsSessionAfresh(event));
   if (!freshStart) return undefined;
-  return freshStart.event.type === "context-cleared" ? { code: "context-cleared-since" } : { code: "agent-moved-since" };
+  const { event } = freshStart;
+  if (event.type === "context-cleared") return { code: "context-cleared-since" };
+  if (event.type === "profile-changed" && event.agent !== undefined) return { code: "agent-moved-since" };
+  return { code: "profile-moved-since" };
 }
 
 /**

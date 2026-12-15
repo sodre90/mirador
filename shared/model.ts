@@ -970,14 +970,16 @@ export type ConversationEvent =
   /** `cutShortByRestart`: the host came back up with nobody answering the turn, so it ended without a reply. */
   | ({ type: "turn-end"; stopReason: StopReason; cutShortByRestart?: true } & TurnSpend)
   /**
-   * `agent`: the conversation moved to another agent. `handsOver`: it had begun, so that agent hears the conversation
-   * so far as text with its first message.
+   * `agent`: the conversation moved to another agent. `freshSession`: it moved to a profile that keeps the agent's
+   * sessions in another folder, so the agent starts a fresh session of its own. `handsOver`: it had begun, so the agent
+   * at the move hears the conversation so far as text with its next message.
    * `from`: the profile it left; a profile id without a name is one deleted by then.
    */
   | {
       type: "profile-changed";
       profileName: string | null;
       agent?: HarnessId;
+      freshSession?: true;
       handsOver?: true;
       from?: { profileId: string | null; profileName: string | null; harness: HarnessId };
     }

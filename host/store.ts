@@ -45,7 +45,7 @@ import type { PushRegistration, PushRelaySetting } from "../shared/push.ts";
 import { pluginItemOfSavedChecklist, type SavedChecklist } from "./saved-checklists.ts";
 import { pluginItemOfSavedWalkthrough, type SavedReview, type SavedTour } from "./saved-walkthroughs.ts";
 import { logSlowQueries } from "./slow-queries.ts";
-import { updatesTheAgentRecords } from "../shared/conversation-begun.ts";
+import { startsANewSession, updatesTheAgentRecords } from "../shared/conversation-begun.ts";
 import { sidebarIds, sidebarItems } from "../shared/sidebar-order.ts";
 import { DEFAULT_PERMISSION_PRESET, type PermissionPreset } from "../shared/room-permissions.ts";
 import { claudeSetupIn, isVariableName, type ClaudeSetup, type VariablesChosen } from "../shared/room-agent-setup.ts";
@@ -4068,7 +4068,7 @@ export class Store {
       this.db.query("UPDATE conversations SET last_reply_at = ? WHERE id = ?").run(stored.at, conversationId);
     } else if (event.type === "acp" && event.update.sessionUpdate === "available_commands_update") {
       this.db.query("UPDATE conversations SET agent_commands = ?, agent_commands_at = ? WHERE id = ?").run(JSON.stringify(event.update.availableCommands), stored.at, conversationId);
-    } else if (event.type === "profile-changed" && event.agent !== undefined) {
+    } else if (startsANewSession(event)) {
       this.db.query("UPDATE conversations SET agent_commands = NULL, agent_commands_at = NULL WHERE id = ?").run(conversationId);
     }
     return stored;
@@ -4785,13 +4785,14 @@ export class Store {
 
   /**
    * Conversations from before they kept their agent's commands: what appendEvent would have written, the latest list
-   * since the conversation last moved to another agent. Goes through events_by_type, so only the agent's updates are read.
+   * since the conversation last started a session of its own. Goes through events_by_type, so only the agent's updates are read.
    */
   private fillAgentCommandsFromEvents() {
     this.db.run(
       `WITH last_agent_change AS MATERIALIZED (
          SELECT conversation_id, MAX(seq) AS seq FROM events
-         WHERE json_extract(event, '$.type') = 'profile-changed' AND json_extract(event, '$.agent') IS NOT NULL
+         WHERE json_extract(event, '$.type') = 'profile-changed'
+           AND (json_extract(event, '$.agent') IS NOT NULL OR json_extract(event, '$.freshSession') IS NOT NULL)
          GROUP BY conversation_id
        ),
        listed AS (

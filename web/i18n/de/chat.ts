@@ -128,6 +128,7 @@ export const chat: Messages["chat"] = {
     agentWithProfile: (agent, profile) => `Jetzt mit ${agent}, mit dem Profil „${profile}“`,
     agentWithProfileHandedOver: (agent, profile) => `Jetzt mit ${agent}, mit dem Profil „${profile}“. Er bekommt die bisherige Unterhaltung als Text.`,
     profile: (profile) => `Jetzt mit dem Profil „${profile}“`,
+    profileHandedOver: (profile) => `Jetzt mit dem Profil „${profile}“. Es bekommt die bisherige Unterhaltung als Text.`,
     mode: (mode) => `Modus: ${mode}`,
     updateAvailable: (agent, latest, installed) => `${agent} ${latest} ist erschienen; du hast ${installed}`,
     updateAgent: (agent) => `${agent} aktualisieren`,

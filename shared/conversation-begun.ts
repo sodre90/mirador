@@ -10,10 +10,15 @@ export const updatesTheAgentRecords = new Set<string>(["user_message_chunk", "ag
 export const hasBegun = (events: StoredEvent[]) =>
   events.some(({ event }) => event.type === "user-message" || event.type === "turn-end" || (event.type === "acp" && updatesTheAgentRecords.has(event.update.sessionUpdate)));
 
-export const isAgentMove = (event: ConversationEvent) => event.type === "profile-changed" && event.agent !== undefined;
+/**
+ * A profile change that gives the agent a session it did not have before: to another agent, or to a profile that
+ * keeps the agent's sessions in another folder (`freshSession`). A profile change on the same agent in the same
+ * folder keeps its session.
+ */
+export const startsANewSession = (event: ConversationEvent) => event.type === "profile-changed" && (event.agent !== undefined || event.freshSession === true);
 
-/** From a /clear, or a move to another agent, the agent works in a session of its own, which holds nothing from before. */
-export const startsSessionAfresh = (event: ConversationEvent) => event.type === "context-cleared" || isAgentMove(event);
+/** From a /clear, or a move that starts a session of the agent's own, it works in a session, which holds nothing from before. */
+export const startsSessionAfresh = (event: ConversationEvent) => event.type === "context-cleared" || startsANewSession(event);
 
 /** The events of the session the agent works in now: those since it last started afresh. */
 export const sinceSessionStartedAfresh = (events: StoredEvent[]) => events.slice(events.findLastIndex(({ event }) => startsSessionAfresh(event)) + 1);

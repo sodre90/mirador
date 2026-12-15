@@ -25,7 +25,7 @@ export const MODE_NAME_META_KEY = "mirador/modeName";
 
 function profileChangedNotice(profileName: string | null, agent: HarnessId | undefined, handsOver: boolean) {
   if (!profileName) return "Now using the agent's own setup, without a profile";
-  if (!agent) return `Now using the profile “${profileName}”`;
+  if (!agent) return `Now using the profile “${profileName}”${handsOver ? ". It gets the conversation so far as text." : ""}`;
   const moved = `Now using ${harnessLabels[agent]}, with the profile “${profileName}”`;
   return handsOver ? `${moved}. It gets the conversation so far as text.` : moved;
 }

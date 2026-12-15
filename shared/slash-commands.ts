@@ -1,4 +1,5 @@
 import type { AvailableCommand } from "@agentclientprotocol/sdk/unstable";
+import { startsANewSession } from "./conversation-begun.ts";
 import type { StoredEvent } from "./model.ts";
 
 /** A command the agent takes as a message starting with /name, e.g. /compact; hint describes what may follow it. */
@@ -37,10 +38,10 @@ export function matchingCommands(commands: SlashCommand[], query: string): Slash
  */
 export const runsOnEnter = (command: SlashCommand, message: string) => !command.hint && message === `/${command.name}`;
 
-/** The commands the agent last said it has in this conversation, or null if it has not said yet; another agent's from before a move to this one don't count. */
+/** The commands the agent last said it has in this conversation's session, or null if it has not said yet; another session's from before a move to a fresh one don't count. */
 export function latestSlashCommands(events: StoredEvent[]): SlashCommand[] | null {
-  const sinceAgentChanged = events.slice(events.findLastIndex(({ event }) => event.type === "profile-changed" && event.agent !== undefined) + 1);
-  const latest = sinceAgentChanged.findLast(({ event }) => event.type === "acp" && event.update.sessionUpdate === "available_commands_update");
+  const sinceNewSession = events.slice(events.findLastIndex(({ event }) => startsANewSession(event)) + 1);
+  const latest = sinceNewSession.findLast(({ event }) => event.type === "acp" && event.update.sessionUpdate === "available_commands_update");
   if (latest?.event.type !== "acp" || latest.event.update.sessionUpdate !== "available_commands_update") return null;
   return latest.event.update.availableCommands.map(toSlashCommand);
 }

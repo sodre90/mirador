@@ -124,6 +124,7 @@ export const chat: Messages["chat"] = {
     agentWithProfile: (agent, profile) => `现在使用 ${agent}，配置为“${profile}”`,
     agentWithProfileHandedOver: (agent, profile) => `现在使用 ${agent}，配置为“${profile}”。它会以文本形式收到此前的对话。`,
     profile: (profile) => `现在使用配置“${profile}”`,
+    profileHandedOver: (profile) => `现在使用配置“${profile}”。它会以文本形式收到此前的对话。`,
     mode: (mode) => `模式：${mode}`,
     updateAvailable: (agent, latest, installed) => `${agent} ${latest} 已发布；你的是 ${installed}`,
     updateAgent: (agent) => `更新 ${agent}`,

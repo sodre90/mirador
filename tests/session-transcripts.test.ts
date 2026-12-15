@@ -13,6 +13,7 @@ import {
   opencodeDatabasePath,
   opencodeMessageTexts,
   queryAsWritten,
+  sessionStoreKeyFor,
   transcriptTexts,
 } from "../host/session-transcripts.ts";
 
@@ -133,6 +134,17 @@ test("opencode's database follows XDG_DATA_HOME and there is none until opencode
   expect(opencodeDatabasePath({ XDG_DATA_HOME: "/srv/data" })).toBe(join("/srv/data", "opencode", "opencode.db"));
   expect(opencodeDatabasePath({})).toBe(join(homedir(), ".local", "share", "opencode", "opencode.db"));
   expect(openOpencodeDatabase(join(mkdtempSync(join(tmpdir(), "mirador-oc-")), "absent.db"))).toBeNull();
+});
+
+test("session store keys follow where each harness keeps its sessions, from the environment its agent runs with", () => {
+  expect(sessionStoreKeyFor("claude", { HOME: "/home/me" })).toBe("claude:/home/me/.claude");
+  expect(sessionStoreKeyFor("claude", { HOME: "/home/me", CLAUDE_CONFIG_DIR: "/work/claude" })).toBe("claude:/work/claude");
+  expect(sessionStoreKeyFor("opencode", { HOME: "/home/me" })).toBe("opencode:/home/me/.local/share");
+  expect(sessionStoreKeyFor("opencode", { HOME: "/home/me", XDG_DATA_HOME: "/srv/data" })).toBe("opencode:/srv/data");
+  expect(sessionStoreKeyFor("codex", { HOME: "/home/me", CODEX_HOME: "/work/codex" })).toBe("codex:/work/codex");
+  expect(sessionStoreKeyFor("copilot", { HOME: "/home/me", COPILOT_HOME: "/work/copilot" })).toBe("copilot:/work/copilot");
+  expect(sessionStoreKeyFor("pi", { HOME: "/home/me", PI_CODING_AGENT_DIR: "/work/pi" })).toBe("pi:/work/pi");
+  expect(sessionStoreKeyFor("antigravity", { HOME: "/home/me" })).toBe("antigravity:/home/me");
 });
 
 const opencodeFixture = () => {

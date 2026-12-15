@@ -1086,7 +1086,18 @@ describe("Store", () => {
     store.close();
   });
 
-  test("conversations from before they kept their agent's commands get them from their events once, leaving out lists from before a move to another agent", () => {
+  test("a move to a profile that keeps sessions in another folder forgets the commands of the session it left", () => {
+    const { store, conversation } = seededStore();
+    store.appendEvent(conversation.id, {
+      type: "acp",
+      update: { sessionUpdate: "available_commands_update", availableCommands: [{ name: "old", description: "old" }] },
+    });
+    store.appendEvent(conversation.id, { type: "profile-changed", profileName: "elsewhere", freshSession: true });
+    expect(store.latestAvailableCommands(conversation)).toEqual([]);
+    store.close();
+  });
+
+  test("conversations from before they kept their agent's commands get them from their events once, leaving out lists from before a fresh session", () => {
     const path = join(mkdtempSync(join(tmpdir(), "mirador-store-")), "state.sqlite");
     const { conversation } = seededStore();
     const listing = (name: string) => ({
@@ -1097,11 +1108,14 @@ describe("Store", () => {
     before.insertWorkspace({ id: "w1", name: "project", path: "/tmp/project", defaultLaunch: { harness: "claude", profileId: null }, createdAt: 1 });
     before.insertConversation({ ...conversation, id: "listed" });
     before.insertConversation({ ...conversation, id: "moved", harness: "opencode" });
+    before.insertConversation({ ...conversation, id: "elsewhere", harness: "opencode" });
     before.insertConversation({ ...conversation, id: "fresh" });
     before.appendEvent("listed", listing("older"));
     before.appendEvent("listed", listing("latest"));
     before.appendEvent("moved", listing("claude-only"));
     before.appendEvent("moved", { type: "profile-changed", profileName: "local", agent: "opencode" });
+    before.appendEvent("elsewhere", listing("claude-only"));
+    before.appendEvent("elsewhere", { type: "profile-changed", profileName: "local", freshSession: true });
     before.close();
     const forgetCommands = (alsoTheFilling: boolean) => {
       const old = new Database(path);
@@ -1120,6 +1134,7 @@ describe("Store", () => {
     expect(namesAfterOpening("listed")).toEqual(["latest"]);
     expect(namesAfterOpening("fresh"), "another conversation on the agent and profile lends its list").toEqual(["latest"]);
     expect(namesAfterOpening("moved", "opencode"), "listed by the agent it left").toEqual([]);
+    expect(namesAfterOpening("elsewhere", "opencode"), "listed by the session it left").toEqual([]);
     forgetCommands(false);
     expect(namesAfterOpening("listed"), "filled once, not at every start").toEqual([]);
   });

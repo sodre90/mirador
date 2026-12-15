@@ -157,7 +157,7 @@ import { claudeConfigDir } from "./terminal-sessions.ts";
 import { TerminalWork, updatesAfter } from "./terminal-catch-up.ts";
 import { copilotHomeOf, copilotSessionCredits } from "./copilot-credits.ts";
 import { claudeTranscript, claudeTranscriptEndAt, claudeTranscriptFile, lastAnsweringModel, modelChoiceFor, recordsUserMessage, userMessageTakenInAt } from "./claude-transcript.ts";
-import { claudeTranscriptPaths, distinctSessionLaunches, messageSnippetOf, openOpencodeDatabase, opencodeDatabasePath } from "./session-transcripts.ts";
+import { claudeTranscriptPaths, distinctSessionLaunches, messageSnippetOf, openOpencodeDatabase, opencodeDatabasePath, sessionStoreKeyFor } from "./session-transcripts.ts";
 import { UserCommandRunner } from "./user-commands.ts";
 import { AgentReleases } from "./agent-updates.ts";
 import { isUpdatableHarness, type UpdatableHarness } from "../shared/agent-updates.ts";
@@ -2584,8 +2584,9 @@ export class ConversationService {
   /**
    * Moves the conversation's session to the agent process of another profile of its agent. A turn in progress
    * is stopped first and, once the session is back, continued under the new profile; queued messages follow.
-   * On another agent's profile the conversation goes on in a fresh session of that agent, which hears the
-   * conversation so far as text with its first message.
+   * On another agent's profile the conversation goes on in a fresh session of that agent, and on a profile that keeps
+   * the agent's sessions in another folder in a fresh session of its own; either hears the conversation so far as text
+   * with its next message.
    */
   setProfile(conversationId: string, profileId: string) {
     const runtime = this.runtime(conversationId);
@@ -2599,9 +2600,14 @@ export class ConversationService {
     await runtime.sessionId?.catch(() => {});
     if (this.get(conversationId).profileId === profileId) return;
     const harness = this.agentToSwitchTo(conversationId, profileId);
-    const changesAgent = harness !== this.get(conversationId).harness;
-    const handsOver = changesAgent && hasBegunSinceCleared(this.store.listOutline(conversationId));
+    const switching = this.get(conversationId);
+    const changesAgent = harness !== switching.harness;
     const profile = profileToLaunch(this.store, { harness, profileId });
+    const leftProfile = switching.profileId === null ? null : this.store.findProfile(switching.profileId);
+    const changesSessionFolder =
+      !changesAgent && this.sessionStoreOf(switching, harness, leftProfile) !== this.sessionStoreOf(switching, harness, profile);
+    const beginsANewSession = changesAgent || changesSessionFolder;
+    const handsOver = beginsANewSession && hasBegunSinceCleared(this.store.listOutline(conversationId));
     const interrupted = runtime.running;
     const restartSnapshot = this.snapshotConversationRestart(conversationId, "agent");
     runtime.holdingQueue = interrupted;
@@ -2615,7 +2621,7 @@ export class ConversationService {
     const conversation = this.get(conversationId);
     const released = this.releaseSession(conversationId, runtime, conversation.acpSessionId);
     this.stopDedicatedHarness(conversation.profileId, conversationId);
-    if (changesAgent) {
+    if (beginsANewSession) {
       this.store.setPendingAdoption(conversationId, null);
       this.forgetContextUsage(conversationId);
       this.promptCacheKeepAlive.disarm(conversationId);
@@ -2628,7 +2634,7 @@ export class ConversationService {
       askMode: profile.askMode,
       bypassPermissions: profile.bypassPermissions,
       pluginSettings: undefined,
-      acpSessionId: !changesAgent && this.agentHasRecorded(conversationId) ? conversation.acpSessionId : null,
+      acpSessionId: !beginsANewSession && this.agentHasRecorded(conversationId) ? conversation.acpSessionId : null,
       configOptions: changesAgent ? [] : conversation.configOptions.filter(({ id }) => id !== "model"),
     });
     const left = conversation.profileId === null ? null : this.store.findProfile(conversation.profileId);
@@ -2636,6 +2642,7 @@ export class ConversationService {
       type: "profile-changed",
       profileName: profile.name,
       ...(changesAgent && { agent: harness }),
+      ...(changesSessionFolder && { freshSession: true as const }),
       ...(handsOver && { handsOver: true as const }),
       from: { profileId: conversation.profileId, profileName: left?.name ?? null, harness: conversation.harness },
     });
@@ -4753,6 +4760,22 @@ export class ConversationService {
     if (sandbox) return sandboxConfigFolder(this.config.dataDir, sandbox.owner, "claude");
     const profile = conversation.profileId === null ? undefined : this.store.findProfile(conversation.profileId);
     return claudeConfigDir(profileEnvironment(profile ?? null, profile && this.environmentGivenTo(conversation, profile)));
+  }
+
+  /**
+   * Where a conversation's sessions are kept on `harness` with `profile`: in its sandbox's folder, or its agent's own
+   * with the environment that profile gives it; a profileless conversation (`null`) ran on this computer's environment,
+   * and a deleted one (`undefined`) has an unknown folder. pi keeps one store across PI_CODING_AGENT_DIR: pi-acp finds
+   * its sessions through a map of its own.
+   */
+  private sessionStoreOf(conversation: Conversation, harness: HarnessId, profile: Profile | null | undefined): string | null {
+    if (harness === "pi") return "pi";
+    if (harness === "claude") {
+      const sandbox = this.sandboxOf(conversation);
+      if (sandbox) return sessionStoreKeyFor("claude", { CLAUDE_CONFIG_DIR: sandboxConfigFolder(this.config.dataDir, sandbox.owner, "claude") });
+    }
+    if (profile === undefined) return null;
+    return sessionStoreKeyFor(harness, profileEnvironment(profile, profile ? this.environmentGivenTo(conversation, profile) : undefined));
   }
 
   /**

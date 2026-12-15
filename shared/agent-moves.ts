@@ -1,4 +1,4 @@
-import { hasBegun, isAgentMove, updatesTheAgentRecords } from "./conversation-begun.ts";
+import { hasBegun, startsANewSession, updatesTheAgentRecords } from "./conversation-begun.ts";
 import { worksForARoom, type Conversation, type StoredEvent } from "./model.ts";
 
 /**
@@ -16,12 +16,13 @@ const agentTookInAMessage = ({ event }: StoredEvent) =>
 export const hasBegunSinceCleared = (events: StoredEvent[]) => hasBegun(events.slice(events.findLastIndex(({ event }) => event.type === "context-cleared") + 1));
 
 /**
- * The events the agent a begun conversation moved to still has to hear of, as text with its next message: those before
- * the move, since the context was last cleared. Null when it owes none: the conversation never moved once begun, its
- * context was cleared since, or the agent already took in a message after the move.
+ * The events the agent a begun conversation moved to a session of its own still has to hear of, as text with its next
+ * message: those before the move, since the context was last cleared. Null when it owes none: the conversation never
+ * moved to a session of its own once begun, its context was cleared since, or the agent already took in a message after
+ * the move.
  */
 export function eventsToHandOver(events: StoredEvent[]): StoredEvent[] | null {
-  const movedAt = events.findLastIndex(({ event }) => isAgentMove(event));
+  const movedAt = events.findLastIndex(({ event }) => startsANewSession(event));
   const move = events[movedAt]?.event;
   if (move?.type !== "profile-changed" || !move.handsOver) return null;
   if (events.slice(movedAt + 1).some(agentTookInAMessage)) return null;
@@ -35,9 +36,9 @@ const HANDOVER_TAG = "mirador-handover";
 export const handoverBrief = (conversation: string) =>
   [
     `<${HANDOVER_TAG}>`,
-    "The user moved this conversation to you from another coding agent, whose session you cannot see. Here is the conversation so far, as text:",
+    "The user moved this conversation to you from another session, which you cannot see. Here is the conversation so far, as text:",
     `<conversation>\n${conversation}\n</conversation>`,
-    "What that agent changed is in the workspace's files. Carry on from here with the user's message that follows.",
+    "What was changed in that session is in the workspace's files. Carry on from here with the user's message that follows.",
     `</${HANDOVER_TAG}>`,
   ].join("\n");
 
