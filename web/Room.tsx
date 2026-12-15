@@ -3700,6 +3700,8 @@ export function RoomView({
     bumpThreadTimeline();
   }, []);
   const threadConversationsRevision = threadConversations.map(({ conversationId, loaded, events }) => `${conversationId}:${loaded ? 1 : 0}:${events.length}`).join("|");
+  const startedFromShown = room.startedFrom?.inRoom && startedFrom?.roomId === room.id ? startedFrom.opened : null;
+  const startedFromRevision = startedFromShown ? `${startedFromShown.loaded ? 1 : 0}:${startedFromShown.events.length}` : "";
   const find = useRoomFind({
     timeline,
     roomTimelineRef: roomTimeline,
@@ -3709,6 +3711,7 @@ export function RoomView({
     threadTimelineHandle,
     threadTimelineVersion,
     threadConversationsRevision,
+    startedFromRevision,
     endingOf: answerEnding,
   });
   useEffect(() => {

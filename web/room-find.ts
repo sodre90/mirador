@@ -44,6 +44,29 @@ function rangeAtInElements(elements: readonly Element[], query: string, options:
   return null;
 }
 
+/**
+ * The entries of the conversation the room began as, where the room shows it above its messages. They come before
+ * every message, whose numbers start at 1, and are keyed from the last one up, so their keys hold as earlier parts load.
+ */
+function startedFromEntries(roomElement: Element, query: string, options: MatchOptions): RoomFindEntry[] {
+  const shown = roomElement.querySelector("[data-started-from-in-room]");
+  const elements = shown ? [...shown.querySelectorAll(":scope > .timeline-entry")] : [];
+  return elements
+    .map((element, index): RoomFindEntry => {
+      const placesFromEnd = elements.length - 1 - index;
+      return {
+        key: `started-from:${placesFromEnd}`,
+        order: -1 - placesFromEnd,
+        count: countInElement(element, query, options, true),
+        location: "room",
+        threadId: null,
+        elements: [element],
+        useJsonEscapes: true,
+      };
+    })
+    .filter(({ count }) => count > 0);
+}
+
 function groupedByAttribute(container: Element, selector: string, attribute: string): Map<string, Element[]> {
   const map = new Map<string, Element[]>();
   for (const element of container.querySelectorAll(selector)) {
@@ -69,6 +92,7 @@ export function useRoomFind({
   threadTimelineHandle,
   threadTimelineVersion,
   threadConversationsRevision,
+  startedFromRevision,
   endingOf,
 }: {
   timeline: RoomTimeline | null;
@@ -79,6 +103,8 @@ export function useRoomFind({
   threadTimelineHandle: RefObject<ThreadTimelineHandle>;
   threadTimelineVersion: number;
   threadConversationsRevision: string;
+  /** Changes as the conversation the room shows above its messages loads, and as its earlier parts do. */
+  startedFromRevision: string;
   endingOf: (message: RoomMessage) => string | null;
 }): FindControls & { matches: ((text: string) => boolean) | null; open: () => void } {
   const [query, setQuery] = useState<string | null>(null);
@@ -122,7 +148,7 @@ export function useRoomFind({
     }
     const pendingTurns = threadElement ? groupedByAttribute(threadElement, ".timeline-entry[data-room-pending-turn]", "data-room-pending-turn") : new Map<string, Element[]>();
 
-    const entries: RoomFindEntry[] = [];
+    const entries: RoomFindEntry[] = startedFromEntries(roomElement, query, options);
     const seqByMessageId = new Map<string, number>();
     for (const message of timeline.messages) {
       seqByMessageId.set(message.id, message.seq);
@@ -245,7 +271,7 @@ export function useRoomFind({
       cancelAnimationFrame(frame);
       clearHighlights();
     };
-  }, [query, options, timeline, openThreadId, threadTimelineVersion, threadConversationsRevision, placeChanges]);
+  }, [query, options, timeline, openThreadId, threadTimelineVersion, threadConversationsRevision, startedFromRevision, placeChanges]);
 
   const searchAgain = () => {
     place.current = null;

@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addWorkspace, allowNotifications, clickNotification, copiedInvite, createProfile, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, notificationsShown, openSettings, reachedAtOwnPort, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, allowNotifications, clickNotification, copiedInvite, createProfile, currentMatch, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, notificationsShown, openSettings, primaryModifier, reachedAtOwnPort, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 /** The owner's machine, whose conversation is shared, which the reader's Mirador reaches at its address. */
@@ -416,6 +416,20 @@ test("shown in the room it becomes, the conversation sits read only above the ro
     await page.getByRole("textbox", { name: ROOM_COMPOSER }).press("Enter");
     await expect(page.locator(".room-timeline")).toContainText(/Before the room\.[\s\S]*The room begins here[\s\S]*Now in the room\./);
     await expect(page.locator(".room-started-from")).toHaveCount(0);
+  });
+
+  await test.step("the room's find counts the conversation's words too, older than the room's own messages", async () => {
+    const bar = page.getByRole("search");
+    const input = bar.getByLabel("Find in this room");
+    await page.keyboard.press(`${await primaryModifier(page)}+KeyF`);
+    await input.fill("the room");
+    await expect(bar.locator(".find-tally")).toHaveText("3 of 3");
+    expect(await currentMatch(page)).toMatchObject({ entry: expect.stringContaining("Now in the room.") });
+    await input.press("Enter");
+    await expect(bar.locator(".find-tally")).toHaveText("2 of 3");
+    expect(await currentMatch(page)).toMatchObject({ text: "the room", entry: expect.stringContaining("Before the room."), inView: true });
+    await input.press("Escape");
+    await expect(bar).toHaveCount(0);
   });
 
   await test.step("the reader reads it there too, and opens it whole from its title", async () => {
