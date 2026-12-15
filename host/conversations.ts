@@ -703,6 +703,7 @@ export class ConversationService {
   /** The room agents' and sandboxed workspaces' own processes that started on this computer, as they had no sandbox then. */
   private readonly startedOnThisComputer = new WeakSet<HarnessProcess>();
   private hearWorktreeRemoval: (folderId: string) => void = () => {};
+  private hearAgentUpdate: (harness: UpdatableHarness) => void = () => {};
   private deletesWithAllItHolds: (conversationId: string, options: DeleteOptions) => void = (conversationId, options) => this.delete(conversationId, options);
   /** The turns the previous host died in the middle of, whose replies, if owed, say they failed. */
   private readonly turnsCutShortByCrash: Set<string>;
@@ -1348,6 +1349,11 @@ export class ConversationService {
   /** Deletes the conversation as the user's delete does, its terminals, documents, questions and side chats with it. */
   deleteWithAllItHolds(conversationId: string) {
     this.deletesWithAllItHolds(conversationId, {});
+  }
+
+  /** The server hears of an agent update that finished, to look again at what it shows of that agent. */
+  hearAgentUpdatesWith(hearAgentUpdate: (harness: UpdatableHarness) => void) {
+    this.hearAgentUpdate = hearAgentUpdate;
   }
 
   /** What keeps documents in a worktree hears that its folder is gone, so nothing is left open or stored for it. */
@@ -4610,14 +4616,16 @@ export class ConversationService {
 
   /**
    * Refuses a second updater of an agent while one runs; the function it returns ends the claim with the updater's exit,
-   * after which a successful update starts that agent's processes again on the new program once idle.
+   * after which a successful update starts that agent's processes again on the new program once idle, and is heard of.
    */
   private claimAgentUpdate(harness: UpdatableHarness, program: string): (exitCode: number | null) => void {
     if (this.agentsBeingUpdated.has(harness)) throw new HostProblemError({ code: "agent-update-running", program });
     this.agentsBeingUpdated.add(harness);
     return (exitCode) => {
       this.agentsBeingUpdated.delete(harness);
-      if (exitCode === 0) this.restartAgentOnceIdle(harness);
+      if (exitCode !== 0) return;
+      this.restartAgentOnceIdle(harness);
+      this.hearAgentUpdate(harness);
     };
   }
 

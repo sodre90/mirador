@@ -194,6 +194,29 @@ test.skipIf(process.platform === "win32")("a second update of an agent is refuse
   expect(stopped).toEqual(["codex"]);
 });
 
+test("an update that finished is heard of, one that failed is not", async () => {
+  const { conversations } = setUp("codex");
+  const heard: UpdatableHarness[] = [];
+  conversations.hearAgentUpdatesWith((harness) => heard.push(harness));
+
+  const failing = Promise.withResolvers<number>();
+  conversations.whileUpdatingAgent("claude", program, () => ({ exited: failing.promise }));
+  failing.resolve(1);
+  const finishing = Promise.withResolvers<number>();
+  await waitFor(() => {
+    try {
+      conversations.whileUpdatingAgent("claude", program, () => ({ exited: finishing.promise }));
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  expect(heard).toEqual([]);
+  finishing.resolve(0);
+  await waitFor(() => heard.length === 1);
+  expect(heard).toEqual(["claude"]);
+});
+
 test("an agent without a notice in the conversation has no updater to run from it", async () => {
   const { conversations } = setUp("codex");
   const conversation = conversations.create("w1");

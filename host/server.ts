@@ -1974,6 +1974,9 @@ export function startServer(services: HostServices) {
     hub.broadcast({ type: "settings.claude-program", claudeProgram });
   });
   void lookUpClaudeProgram(store.claudeProgramSetting());
+  conversations.hearAgentUpdatesWith((harness) => {
+    if (harness === "claude") void lookUpClaudeProgram(store.claudeProgramSetting());
+  });
 
   /** Claude Code agents start again with the new program; turns they were running stop, as when a profile changes. */
   function setClaudeProgram(path: string) {
