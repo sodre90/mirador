@@ -31,9 +31,25 @@ function writeFakeContainer() {
     FAKE_ACP_PROMPTS: promptsFile(),
   });
   const claude = join(host.fakeProgramsDir, "claude");
-  writeFileSync(claude, `#!/bin/sh\necho "2.1.330 (Claude Code)"\n`);
+  writeFileSync(claude, fakeClaude);
   chmodSync(claude, 0o755);
 }
+
+const SETUP_TOKEN = "sk-ant-oat01-e2e-room-sandbox-sign-in-token-1357";
+
+/** Claude Code saying its version, and its `setup-token` as the browser's code pasted into it ends: a token, or none for no code. */
+const fakeClaude = `#!/bin/sh
+if [ "$1" = setup-token ]; then
+  echo "Opening https://claude.ai/oauth/authorize?code=true in your browser"
+  printf "Paste code here if prompted > "
+  read code
+  if [ -z "$code" ]; then echo "No code given"; exit 1; fi
+  printf "\\nYour OAuth token (valid for 1 year):\\n\\n%s\\n\\nPress Enter to finish.\\n" "${SETUP_TOKEN}"
+  read finished
+  exit 0
+fi
+echo "2.1.330 (Claude Code)"
+`;
 
 function makeWorktree() {
   const repository = join(host.root, "repository");
@@ -123,12 +139,42 @@ test("the sandbox switch stays off, with the reason under it, where the computer
     await expect(sandboxSwitch(dialog)).toBeDisabled();
     await dialog.getByRole("button", { name: "Close" }).click();
   });
-  await test.step("a Claude agent that signs in with a subscription", async () => {
+  await test.step("a Claude agent that signs in with a subscription, until it signs in for the sandbox from the room's settings", async () => {
     await createRoom(page, "Subscribed", ["Subscriber"]);
     const dialog = await openRoomSettings(page, "Subscribed", "Sandbox");
     await expect(reasons(dialog)).toHaveText(/^Subscriber signs in with a Claude subscription/);
     await expect(sandboxSwitch(dialog)).toBeDisabled();
     await keepScreenshot(dialog, "switch-off-with-reason");
+    const signInButton = reasons(dialog).getByRole("button", { name: "Sign in for the sandbox" });
+    const screen = dialog.locator(".sandbox-sign-in-terminal .xterm-rows");
+    const typeInTerminal = async (line: string) => {
+      await dialog.locator(".sandbox-sign-in-terminal .xterm").click();
+      await page.keyboard.type(line);
+      await page.keyboard.press("Enter");
+    };
+
+    await signInButton.click();
+    await expect(signInButton).toHaveCount(0);
+    await expect(screen).toContainText("Paste code here if prompted >");
+    await typeInTerminal("");
+    await expect(screen).toContainText("No code given");
+    await typeInTerminal("");
+    await expect(dialog.locator(".sandbox-sign-in-terminal")).toHaveCount(0);
+    await expect(dialog.locator(".sandbox-sign-in-unfinished")).toHaveText("The sandbox sign-in did not finish.");
+    await expect(sandboxSwitch(dialog)).toBeDisabled();
+
+    await signInButton.click();
+    await expect(dialog.locator(".sandbox-sign-in-unfinished")).toHaveCount(0);
+    await expect(screen).toContainText("Paste code here if prompted >");
+    await typeInTerminal("code-from-the-browser");
+    await expect(screen).toContainText("Press Enter to finish.");
+    await expect(screen).not.toContainText("sk-ant-oat01");
+    await expect(dialog.locator(".sandbox-sign-in-status")).toHaveText("Signed in for the sandbox.");
+    await typeInTerminal("");
+    await expect(dialog.locator(".sandbox-sign-in-terminal")).toHaveCount(0);
+    await expect(reasons(dialog)).toHaveCount(0);
+    await expect(sandboxSwitch(dialog)).toBeEnabled();
+    expect(await page.content()).not.toContain(SETUP_TOKEN);
     await dialog.getByRole("button", { name: "Close" }).click();
   });
   await test.step("a workspace that is a git worktree", async () => {

@@ -15982,6 +15982,10 @@ select.room-agent-choice-select:focus-visible {
   padding-left: 18px;
 }
 
+.room-sandbox-sign-in {
+  margin-block: 6px 2px;
+}
+
 .room-sandbox-base-image {
   display: grid;
   gap: 4px;

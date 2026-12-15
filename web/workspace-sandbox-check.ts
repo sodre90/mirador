@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Profile, Workspace } from "../shared/model.ts";
+import type { RoomAgent } from "../shared/rooms.ts";
 import type { SandboxBlocker, WorkspaceSandboxCheck } from "../shared/sandbox.ts";
 import { connection } from "./connection.ts";
 
@@ -43,6 +44,13 @@ export function workspaceSandboxCheckKey(workspace: Workspace, profiles: Profile
 /** A Claude subscription profile without a sandbox sign-in, which the sandbox sign-in unblocks. */
 export const isSubscriptionSandboxBlocker = (blocker: SandboxBlocker | null | undefined): boolean =>
   blocker?.kind === "agent-signs-in-elsewhere" && blocker.how === "subscription";
+
+/** The room's own Claude Code profile a subscription blocker names, by its name, which a sandbox sign-in would let into the room's sandbox. */
+export function roomProfileToSignIn(blocker: SandboxBlocker, room: { agents: Pick<RoomAgent, "profileId" | "brought">[] }, profiles: Profile[]): string | null {
+  if (blocker.kind !== "agent-signs-in-elsewhere" || blocker.how !== "subscription") return null;
+  const own = room.agents.filter(({ brought }) => !brought).map(({ profileId }) => profiles.find(({ id }) => id === profileId));
+  return own.find((profile) => profile?.harness === "claude" && profile.name === blocker.agent)?.id ?? null;
+}
 
 function askHostForSandboxCheck(workspaceId: string): Promise<WorkspaceSandboxCheck> {
   return connection.sendAndAwait(
