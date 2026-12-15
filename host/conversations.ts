@@ -91,7 +91,7 @@ import { mentionSuggestions } from "./mentions.ts";
 import { AntigravityQuotaReader, readAntigravityQuotas, type ModelIdentity } from "./antigravity-quotas.ts";
 import { PlanQuotasByProfile, reportedQuotas } from "./plan-quotas.ts";
 import { finishedReasonOf, turnEndReason, type NotificationReason, type TurnOutcome } from "../shared/system-notifications.ts";
-import { eventsToHandOver, handoverBrief, hasBegunSinceCleared, isHandoverBrief, staysOnItsAgent } from "../shared/agent-moves.ts";
+import { eventsToHandOver, handoverBrief, hasBegunSinceCleared, isHandoverBrief, staysOnItsAgent, tookInAMessageSinceItsMove } from "../shared/agent-moves.ts";
 import { hasRestartBackgroundContext, isRestartNote, mergeRestartBackgroundContext, restartBackgroundNote, type RestartBackgroundContext, type SurvivingAsyncTask } from "../shared/restart-note.ts";
 import { failedToResume, hasBegun, sessionHasRecord, startsANewSession, updatesTheAgentRecords } from "../shared/conversation-begun.ts";
 import { antigravityErrorReplyIn, isAntigravityAuthError } from "../shared/antigravity-error.ts";
@@ -2665,7 +2665,6 @@ export class ConversationService {
       this.forgetContextUsage(conversationId);
       this.promptCacheKeepAlive.disarm(conversationId);
     }
-    if (beginsANewSession && conversation.sideChatOf) runtime.sideChatHandover = this.sideChatHandoverFor(conversation);
     runtime.reportedModel = undefined;
     this.save({
       ...conversation,
@@ -4525,7 +4524,6 @@ export class ConversationService {
           ...problemEvent({ code: "could-not-resume", ...causeOf(error, errorMessage(error)) }),
           ...(handsOver && { handsOver: true as const }),
         });
-        if (conversation.sideChatOf) runtime.sideChatHandover = this.sideChatHandoverFor(conversation);
       }
     }
 
@@ -4536,6 +4534,7 @@ export class ConversationService {
     this.muteNotifier(conversation, created.sessionId);
     this.bindSession(conversationId, created.sessionId, created.configOptions);
     runtime.roomContextLost = Boolean(conversation.roomId) && (!isFirstSession || this.contextClearedBefore(conversationId) || this.startedANewSessionBefore(conversationId));
+    if (conversation.sideChatOf && this.owesSideChatBrief(conversationId)) runtime.sideChatHandover = this.sideChatHandoverFor(conversation);
     const applyingProfile = isFirstSession || applyProfile;
     const toRestore = setupKept ? conversation.configOptions : choicesBesideMode(conversation.configOptions);
     if (conversation.sideChatOf) {
@@ -5939,6 +5938,11 @@ export class ConversationService {
   /** Whether the conversation moved to a session of its own since it began, which holds nothing it was told in an earlier one. */
   private startedANewSessionBefore(conversationId: string) {
     return this.store.listEventsOfTypes(conversationId, ["profile-changed", "error"]).some(({ event }) => startsANewSession(event));
+  }
+
+  /** A side chat's agent hears what it is with its first message on a session it began, or moved to, until it took one in. */
+  private owesSideChatBrief(conversationId: string) {
+    return !tookInAMessageSinceItsMove(this.store.listEventsOfTypes(conversationId, ["profile-changed", "error", "turn-end"]));
   }
 
   private takeRoomContextLost(runtime: Runtime) {

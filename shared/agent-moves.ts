@@ -12,6 +12,9 @@ export const staysOnItsAgent = (conversation: Pick<Conversation, "roomId" | "bro
 const agentTookInAMessage = ({ event }: StoredEvent) =>
   event.type === "turn-end" || (event.type === "error" && event.continuable === true) || (event.type === "acp" && updatesTheAgentRecords.has(event.update.sessionUpdate));
 
+/** Whether the agent took in a message since the conversation last moved to a session of its own, or since it began. */
+export const tookInAMessageSinceItsMove = (events: StoredEvent[]) => events.slice(events.findLastIndex(({ event }) => startsANewSession(event)) + 1).some(agentTookInAMessage);
+
 /** Whether the conversation has anything for another agent to hear: a /clear with nothing since leaves it nothing. */
 export const hasBegunSinceCleared = (events: StoredEvent[]) => hasBegun(events.slice(events.findLastIndex(({ event }) => event.type === "context-cleared") + 1));
 
@@ -26,7 +29,7 @@ export function eventsToHandOver(events: StoredEvent[], sendingSeq = Infinity): 
   const movedAt = events.findLastIndex(({ event }) => startsANewSession(event));
   const move = events[movedAt]?.event;
   if (!handsOverOnTheMove(move)) return null;
-  if (events.slice(movedAt + 1).some(agentTookInAMessage)) return null;
+  if (tookInAMessageSinceItsMove(events)) return null;
   const clearedAt = events.findLastIndex(({ event }) => event.type === "context-cleared");
   if (clearedAt > movedAt) return null;
   const handedOver = events.slice(clearedAt + 1, movedAt).filter(({ seq }) => seq < sendingSeq);
