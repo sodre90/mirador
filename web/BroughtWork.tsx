@@ -1,4 +1,4 @@
-import { useEffect, useRef, type Dispatch, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, type CSSProperties, type Dispatch, type ReactNode, type RefObject } from "react";
 import type { BroughtAgentHere, BroughtTaskWaiting } from "../shared/brought-agents.ts";
 import type { Conversation, Profile, StoredEvent, Workspace } from "../shared/model.ts";
 import { parseBroughtTaskPrompt } from "../shared/rooms.ts";
@@ -12,6 +12,7 @@ import { FindBar, MatchesFind, useRenderedFind } from "./FindBar.tsx";
 import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
 import { LineIcon } from "./LineIcon.tsx";
+import { ProfileDot } from "./ProfileDot.tsx";
 import { asksYou } from "./brought-waiting.ts";
 import { WorkspaceScopePill } from "./RoomWorkspace.tsx";
 import { shortcutKeys } from "./shortcuts.ts";
@@ -81,40 +82,57 @@ export function useBroughtWorkKept(here: BroughtHere[], dispatch: Dispatch<AppAc
   useEffect(() => dispatch({ type: "keep-brought-work", conversationIds: conversationIds ? conversationIds.split(" ") : [] }), [conversationIds]);
 }
 
-/** In this computer's line above the room: each agent you brought, its model and the rest its agent offers, and its work. */
+/** In this computer's line above the room: a capsule for each agent you brought, which opens its work, and its settings beside. */
 export function BroughtAgentsBar({ here, workShown, profiles, dispatch }: { here: BroughtHere[]; workShown: string | null; profiles: Profile[]; dispatch: Dispatch<AppAction> }) {
   if (here.length === 0) return null;
   return (
-    <span className="brought-agents-bar" role="group" aria-label={words.yourAgentsHere}>
+    <span className="brought-agents-bar" role="group" aria-label={words.yourAgentsHere} style={{ "--brought-count": here.length } as CSSProperties}>
       {here.map((agent) => (
-        <BroughtAgentControls key={agent.conversation.id} agent={agent} shown={workShown === agent.conversation.id} profiles={profiles} dispatch={dispatch} />
+        <BroughtAgentCapsule key={agent.conversation.id} agent={agent} shown={workShown === agent.conversation.id} profiles={profiles} dispatch={dispatch} />
       ))}
     </span>
   );
 }
 
-const broughtHerePill = ({ conversation, workspaceLabel }: Pick<BroughtHere, "conversation" | "workspaceLabel">) => (
-  <WorkspaceScopePill scope={conversation.worksInRoomsWorkspace ? "room" : "own"} label={conversation.worksInRoomsWorkspace ? words.workspaceScope.room : (workspaceLabel ?? words.workspaceScope.yourOwn)} />
-);
+const workspaceScopeOf = ({ conversation }: Pick<BroughtHere, "conversation">) => (conversation.worksInRoomsWorkspace ? "room" : "own");
 
-function BroughtAgentControls({ agent, shown, profiles, dispatch }: { agent: BroughtHere; shown: boolean; profiles: Profile[]; dispatch: Dispatch<AppAction> }) {
+const workspaceLabelOf = ({ conversation, workspaceLabel }: Pick<BroughtHere, "conversation" | "workspaceLabel">) =>
+  conversation.worksInRoomsWorkspace ? words.workspaceScope.room : (workspaceLabel ?? words.workspaceScope.yourOwn);
+
+const broughtHerePill = (agent: Pick<BroughtHere, "conversation" | "workspaceLabel">) => <WorkspaceScopePill scope={workspaceScopeOf(agent)} label={workspaceLabelOf(agent)} />;
+
+function BroughtAgentCapsule({ agent, shown, profiles, dispatch }: { agent: BroughtHere; shown: boolean; profiles: Profile[]; dispatch: Dispatch<AppAction> }) {
   const settings = useConversationSettings();
   const { broughtId, conversation, name, shareSteps } = agent;
   const waits = waitsForYou(agent);
+  const scope = workspaceScopeOf(agent);
   const canToggleShareSteps = !conversation.worksInRoomsWorkspace;
+  const sharesSteps = canToggleShareSteps && shareSteps;
   return (
-    <span className="brought-agent-controls">
-      <ConversationSettingsToggle conversation={conversation} profiles={profiles} settings={settings} />
-      {conversation.bypassPermissions && (
-        <span className="yolo-on" data-hint={hints.yoloOn}>
-          YOLO
-        </span>
-      )}
-      {canToggleShareSteps && shareSteps && (
-        <span className="brought-sharing-on" data-hint={words.shareStepsHint}>
-          {words.sharingSteps}
-        </span>
-      )}
+    <span className={`brought-agent-capsule${waits ? " waits" : ""}`} data-workspace-scope={scope}>
+      <button
+        type="button"
+        className="brought-work-toggle"
+        aria-label={[words.showWorkOf(name), conversation.bypassPermissions && "YOLO", sharesSteps && words.sharingSteps].filter(Boolean).join(", ")}
+        aria-pressed={shown}
+        data-hint={`${waits ? words.waitsForYou(name) : words.showWorkOf(name)}\n${workspaceLabelOf(agent)}`}
+        onClick={() => dispatch({ type: "show-brought-work", conversationId: shown ? null : conversation.id })}
+      >
+        {waits ? <span className="brought-waiting-dot" aria-hidden="true" /> : <ProfileDot profile={profiles.find(({ id }) => id === conversation.profileId)} />}
+        <LineIcon shape={scope === "own" ? "laptop" : "home"} />
+        <span className="brought-capsule-name">{name}</span>
+        {sharesSteps && (
+          <span className="brought-sharing-on" data-hint={words.shareStepsHint}>
+            <LineIcon shape="share" />
+          </span>
+        )}
+        {conversation.bypassPermissions && (
+          <span className="yolo-on" data-hint={hints.yoloOn}>
+            YOLO
+          </span>
+        )}
+      </button>
+      <ConversationSettingsToggle conversation={conversation} profiles={profiles} settings={settings} label={words.settingsOf(name)} />
       <ConversationSettingsPopover
         conversation={conversation}
         profiles={profiles}
@@ -147,17 +165,6 @@ function BroughtAgentControls({ agent, shown, profiles, dispatch }: { agent: Bro
           </>
         }
       />
-      {broughtHerePill(agent)}
-      <button
-        type="button"
-        className={`link brought-work-toggle${waits ? " waits" : ""}`}
-        aria-label={words.showWorkOf(name)}
-        aria-pressed={shown}
-        data-hint={waits ? words.waitsForYou(name) : words.showWorkOf(name)}
-        onClick={() => dispatch({ type: "show-brought-work", conversationId: shown ? null : conversation.id })}
-      >
-        {words.itsWork}
-      </button>
     </span>
   );
 }

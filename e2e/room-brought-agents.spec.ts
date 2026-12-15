@@ -47,6 +47,23 @@ const joinedCard = (page: Page) => roomCard(page, "Garden").and(page.locator(".j
 const coderConversation = (page: Page) => page.locator(".sidebar .conversation-title", { hasText: "Garden · Ann's machine" });
 const invitedBar = (page: Page) => page.locator(".invited-room-bar");
 const workToggle = (page: Page, agent = "Coder") => invitedBar(page).getByRole("button", { name: `Show the work of ${agent}` });
+const coderCapsule = (page: Page) => invitedBar(page).locator(".brought-agent-capsule").filter({ has: page.getByRole("button", { name: "Show the work of Coder" }) });
+/** What is wrong with the capsules on the line above the room: one covering another, sticking out of the line, or cutting off its settings. */
+const capsulesClash = (page: Page) =>
+  invitedBar(page).evaluate((bar) => {
+    const lineBox = bar.getBoundingClientRect();
+    const capsules = [...bar.querySelectorAll(".brought-agent-capsule")].map((capsule) => ({
+      name: capsule.querySelector(".brought-capsule-name")?.textContent ?? "",
+      box: capsule.getBoundingClientRect(),
+      settings: capsule.querySelector(".conversation-settings-toggle")!.getBoundingClientRect(),
+    }));
+    const covers = (a: DOMRect, b: DOMRect) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+    return capsules.flatMap(({ name, box, settings }, at) => [
+      ...capsules.slice(at + 1).filter((other) => covers(box, other.box)).map((other) => `${name} covers ${other.name}`),
+      ...(box.left < lineBox.left - 0.5 || box.right > lineBox.right + 0.5 ? [`${name} sticks out of the line`] : []),
+      ...(settings.right > box.right + 0.5 || settings.width < 16 ? [`${name} cuts off its settings`] : []),
+    ]);
+  });
 const workPanel = (page: Page, agent = "Coder") => page.getByRole("complementary", { name: `Work of ${agent}` });
 const waitingStrip = (page: Page) => page.getByRole("region", { name: "What your agents wait for" });
 const okCard = (page: Page) => waitingStrip(page).locator(".brought-task");
@@ -137,7 +154,8 @@ test("Mia brings an agent of hers into Ann's room: Ann's tasks for it wait for M
     await expect(agentChip(ann)).not.toHaveClass(/\baway\b/);
     await expect(agentChip(ann)).toHaveAttribute("data-workspace-scope", "own");
     await expect(agentChip(ann)).toHaveAttribute("data-hint", "On Mia's computer · Works in Mia's workspace");
-    await expect(invitedBar(mia).locator('.workspace-scope-pill[data-workspace-scope="own"]')).toHaveText(basename(mias.projectDir));
+    await expect(coderCapsule(mia)).toHaveAttribute("data-workspace-scope", "own");
+    await expect(workToggle(mia)).toHaveAttribute("data-hint", `Show the work of Coder\n${basename(mias.projectDir)}`);
   });
 
   await test.step("Ann's list of who is here shows it as Mia's, and fits it without scrolling sideways", async () => {
@@ -155,7 +173,9 @@ test("Mia brings an agent of hers into Ann's room: Ann's tasks for it wait for M
   await test.step("Ann's task waits on Mia's Mirador as a card with who wrote it, in what role, where, and all of it", async () => {
     await tagCoder("SAY Weeded the beds");
     await expect(joinedCard(mia)).toHaveClass(/\bwaiting\b/);
-    await expect(workToggle(mia)).toHaveClass(/\bwaits\b/);
+    await expect(coderCapsule(mia)).toHaveClass(/\bwaits\b/);
+    await expect(workToggle(mia)).toHaveAttribute("data-hint", /^Coder waits for you\n/);
+    await screenshot(mia, "line-above-room-waits");
     await expect(waitingStrip(mia).locator(".brought-agent-waiting-title")).toHaveText("Coder waits for you");
     await expect(okCard(mia)).toContainText("Ann (Owner) gives this agent a task in Garden on Ann's machine");
     await expect(okCard(mia).locator(".brought-task-text")).toHaveText("@Coder (Mia) SAY Weeded the beds");
@@ -263,7 +283,7 @@ test("Mia brings an agent of hers into Ann's room: Ann's tasks for it wait for M
   });
 
   await test.step("its model and effort are chosen from the line above the room, and nothing a room's agent may not change is offered", async () => {
-    await invitedBar(mia).locator(".conversation-settings-toggle").click();
+    await invitedBar(mia).getByRole("button", { name: "Settings of Coder" }).click();
     const settings = mia.getByRole("dialog", { name: "Settings of Coder" });
     await expect(settings.getByLabel("Effort", { exact: true })).toHaveValue("low");
     await settings.getByLabel("Effort", { exact: true }).selectOption("high");
@@ -336,12 +356,12 @@ test("brought to take others' tasks any time, the agent answers without a card; 
     await workPanel(mia).getByRole("button", { name: "Close its work" }).click();
     await expect(workPanel(mia)).toHaveCount(0);
     await expect(joinedCard(mia)).toHaveClass(/\bwaiting\b/);
-    await expect(workToggle(mia)).toHaveClass(/\bwaits\b/);
+    await expect(coderCapsule(mia)).toHaveClass(/\bwaits\b/);
     await asked.getByRole("button", { name: "Allow", exact: true }).click();
     await expect(answersOfCoder(ann).locator(".room-thread-summary-preview").last()).toHaveText("Run ls: allow");
     await expect(waitingStrip(mia)).toBeHidden();
     await expect(joinedCard(mia)).not.toHaveClass(/\bwaiting\b/);
-    await expect(workToggle(mia)).not.toHaveClass(/\bwaits\b/);
+    await expect(coderCapsule(mia)).not.toHaveClass(/\bwaits\b/);
   });
 
   await test.step("its answer tagging Ann's Builder waits for Ann's OK as Mia's task, given by her agent, and reaches Builder once allowed", async () => {
@@ -516,6 +536,43 @@ test("a brought agent with a long name keeps its bringer visible when cut short 
   await expect(rowName.locator(".room-agent-bringer")).toHaveText(" (Mia)");
   await settings.getByRole("button", { name: "Close" }).click();
 
+  await test.step("on Mia's line above the room, her agents' capsules are cut short, then moved under the room's name, and never cover each other", async () => {
+    await joinedCard(mia).click();
+    const longNameOnLine = invitedBar(mia).locator(".brought-capsule-name", { hasText: longName });
+    const capsulesTop = () => invitedBar(mia).locator(".brought-agent-capsule").first().evaluate((capsule) => capsule.getBoundingClientRect().top);
+    const roomNameBottom = () => invitedBar(mia).locator(".invited-room-whose").evaluate((name) => name.getBoundingClientRect().bottom);
+    const cutShort = () => longNameOnLine.evaluate((name) => name.scrollWidth > name.clientWidth);
+    const roomNameBesideMark = () =>
+      invitedBar(mia).evaluate((bar) => {
+        const mark = bar.querySelector(".room-mark")!.getBoundingClientRect();
+        const roomName = bar.querySelector(".invited-room-whose")!.getBoundingClientRect();
+        return roomName.top < mark.bottom && mark.top < roomName.bottom;
+      });
+    const originalMiaSize = mia.viewportSize()!;
+    await expect(invitedBar(mia).locator(".brought-agent-capsule")).toHaveCount(2);
+
+    await mia.setViewportSize({ width: 1280, height: 720 });
+    await expect.poll(() => capsulesClash(mia)).toEqual([]);
+    expect(await cutShort()).toBe(false);
+    expect(await capsulesTop()).toBeLessThan(await roomNameBottom());
+    await screenshot(mia, "line-above-room-wide");
+
+    await mia.setViewportSize({ width: 760, height: 720 });
+    await expect.poll(() => capsulesClash(mia)).toEqual([]);
+    await expect.poll(cutShort).toBe(true);
+    await expect(workToggle(mia, longName)).toHaveAttribute("data-hint", new RegExp(`^Show the work of ${longName}\\n`));
+    expect(await roomNameBesideMark()).toBe(true);
+    await screenshot(mia, "line-above-room-cut-short");
+
+    await mia.setViewportSize({ width: 480, height: 720 });
+    await expect.poll(() => capsulesClash(mia)).toEqual([]);
+    await expect.poll(async () => (await capsulesTop()) >= (await roomNameBottom())).toBe(true);
+    expect(await roomNameBesideMark()).toBe(true);
+    await screenshot(mia, "line-above-room-wrapped");
+
+    await mia.setViewportSize(originalMiaSize);
+  });
+
   await ann.setViewportSize(originalSize);
   await joinedCard(mia).hover();
   await joinedCard(mia).getByRole("button", { name: "More for Garden" }).click();
@@ -603,14 +660,15 @@ test("an own-workspace brought agent shows privacy-safe live progress by default
   });
 
   await test.step("when Mia turns on live step sharing, Ann sees the live tool steps in the thread", async () => {
-    await invitedBar(mia).locator(".conversation-settings-toggle").click();
+    await invitedBar(mia).getByRole("button", { name: "Settings of Coder" }).click();
     const settings = mia.getByRole("dialog", { name: "Settings of Coder" });
     const shareCheckbox = settings.getByLabel("Share live steps in the room");
     await expect(shareCheckbox).not.toBeChecked();
     await shareCheckbox.click();
     await expect(shareCheckbox).toBeChecked();
     await mia.keyboard.press("Escape");
-    await expect(invitedBar(mia).locator(".brought-sharing-on")).toHaveText("Sharing steps");
+    await expect(invitedBar(mia).locator(".brought-sharing-on")).toBeVisible();
+    await expect(workToggle(mia)).toHaveAccessibleName("Show the work of Coder, Sharing steps");
 
     await tagCoder(`HOLDTOOL Load_cluster_data ${holdShared} SAY Shared load done`);
     const workingLine = ann.locator(".room-active-dock .room-working-line", { hasText: "Coder (Mia)" });
@@ -627,7 +685,7 @@ test("an own-workspace brought agent shows privacy-safe live progress by default
     await expect(runningStep).toHaveAttribute("data-state", "done");
     await thread.getByRole("button", { name: "Close thread" }).click();
 
-    await invitedBar(mia).locator(".conversation-settings-toggle").click();
+    await invitedBar(mia).getByRole("button", { name: "Settings of Coder" }).click();
     const shareCheckboxAgain = mia.getByRole("dialog", { name: "Settings of Coder" }).getByLabel("Share live steps in the room");
     await shareCheckboxAgain.click();
     await expect(shareCheckboxAgain).not.toBeChecked();

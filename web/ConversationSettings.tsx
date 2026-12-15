@@ -479,7 +479,18 @@ function SettingsIcon() {
 }
 
 /** The conversation's profile, its agent where the name doesn't say it, and its model: what opens its settings. */
-export function ConversationSettingsToggle({ conversation, profiles, settings }: { conversation: Conversation; profiles: Profile[]; settings: SettingsState }) {
+export function ConversationSettingsToggle({
+  conversation,
+  profiles,
+  settings,
+  label,
+}: {
+  conversation: Conversation;
+  profiles: Profile[];
+  settings: SettingsState;
+  /** Names the button where it shows its icon alone. */
+  label?: string;
+}) {
   const profile = profiles.find(({ id }) => id === conversation.profileId);
   const agent = agentBesideProfile(profile?.name ?? null, conversation.harness);
   const model = chosenModel(conversation.configOptions);
@@ -489,6 +500,7 @@ export function ConversationSettingsToggle({ conversation, profiles, settings }:
       ref={settings.toggle}
       type="button"
       className={`conversation-settings-toggle ${settings.placement ? "on" : ""}`}
+      aria-label={label}
       aria-haspopup="dialog"
       aria-expanded={settings.placement !== null}
       data-agent={harnessLabels[conversation.harness]}

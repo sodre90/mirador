@@ -395,39 +395,133 @@ button.icon.layout-toggle svg {
   background: linear-gradient(var(--accent), var(--accent)) center / 3px 100% no-repeat;
 }
 
+/*
+ * Like the room's own agent chips, the capsules share the line out equally and cut their names short, the longest
+ * first, before the whole group moves down to a line of its own; a capsule never takes more than its whole name.
+ */
 .brought-agents-bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  margin-left: auto;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, max-content);
+  justify-content: end;
+  gap: 6px;
+  flex: 1 1 0;
+  min-width: min(100%, calc(var(--brought-count) * 120px * var(--font-scale)));
 }
 
 .brought-agents-bar + .invited-room-actions {
   margin-left: 0;
 }
 
-.brought-agent-controls {
+.brought-agent-capsule {
   display: flex;
-  align-items: center;
-  gap: 4px;
+  align-items: stretch;
   min-width: 0;
+  height: calc(24px * var(--font-scale));
+  border-radius: 7px;
+  overflow: hidden;
+  font-size: calc(12px * var(--font-scale));
+}
+
+.brought-agent-capsule[data-workspace-scope="room"] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
+  color: var(--accent-on-soft);
+}
+
+.brought-agent-capsule[data-workspace-scope="own"] {
+  background: var(--warn-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 58%, transparent);
+  color: var(--warn-on-soft);
+}
+
+.brought-agent-capsule.waits {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.brought-agent-capsule button {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+}
+
+/* Inside the button, as the capsule cuts off what is drawn outside it. */
+.brought-agent-capsule button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.brought-agent-capsule button:hover,
+.brought-agent-capsule button[aria-pressed="true"],
+.brought-agent-capsule button[aria-expanded="true"] {
+  background: color-mix(in srgb, currentColor 12%, transparent);
 }
 
 .brought-work-toggle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 6px 0 8px;
+  overflow: hidden;
+  font-weight: 600;
+}
+
+.brought-work-toggle > * {
   flex: none;
+}
+
+.brought-work-toggle .profile-dot {
+  margin: 0;
+}
+
+.brought-work-toggle .line-icon {
+  width: calc(12px * var(--font-scale));
+  height: calc(12px * var(--font-scale));
+}
+
+.brought-work-toggle > .brought-capsule-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.brought-work-toggle.waits::before {
-  content: "";
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 5px;
-  border-radius: 50%;
+/* Solid, as the capsule of an agent in your own workspace already wears the soft warning tint. */
+.brought-work-toggle .yolo-on {
+  margin: 0;
+  padding: 0 6px;
+  line-height: 1.5;
   background: var(--warn);
-  vertical-align: 1px;
+  color: var(--panel);
+}
+
+.brought-sharing-on {
+  display: inline-flex;
+}
+
+.brought-agent-capsule button.conversation-settings-toggle {
+  flex: none;
+  min-width: 0;
+  height: auto;
+  margin: 0;
+  padding: 0 7px;
+  border: 0;
+  border-left: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  border-radius: 0;
+  color: inherit;
+}
+
+.brought-agent-capsule .conversation-settings-toggle > :not(.settings-icon) {
+  display: none;
+}
+
+.brought-agent-capsule .conversation-settings-toggle .settings-icon {
+  display: block;
 }
 
 @keyframes brought-waiting-in {
@@ -543,8 +637,9 @@ button.icon.layout-toggle svg {
 
 .invited-room-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
   padding: 4px 16px;
   border-bottom: 1px solid var(--border);
   background: var(--panel);
@@ -564,7 +659,11 @@ button.icon.layout-toggle svg {
   height: 11px;
 }
 
+/* Stays on the first line, cut short down to a few words, and takes no more than its whole text, so the agents beside it get the rest. */
 .invited-room-whose {
+  flex: 1000 1 0;
+  min-width: 6em;
+  max-width: max-content;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -14527,16 +14626,6 @@ button.link.room-reply-in-thread:hover:not(:disabled) {
 .room-inline-thread.is-open {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 11%, var(--panel));
-}
-
-.brought-sharing-on {
-  font-size: calc(11px * var(--font-scale));
-  padding: 1px 8px;
-  border-radius: 10px;
-  white-space: nowrap;
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent-on-soft);
-  font-weight: 500;
 }
 
 .workspace-access-note {

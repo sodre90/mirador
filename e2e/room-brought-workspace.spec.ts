@@ -171,7 +171,7 @@ test("Ann lets it in, and it reads the room's workspace, changes a file and runs
     await openThreadOf(ann, "COUNT THE BEDS");
     await expect(thread(ann).locator('.room-entry .author .workspace-scope-pill[data-workspace-scope="pending"]')).toHaveText("Waiting for room workspace");
     await thread(ann).getByRole("button", { name: "Close thread" }).click();
-    await expect(mia.locator('.invited-room-bar .workspace-scope-pill[data-workspace-scope="room"]')).toHaveText("Room workspace");
+    await expect(mia.locator('.invited-room-bar .brought-agent-capsule[data-workspace-scope="room"] .brought-work-toggle')).toHaveAttribute("data-hint", /\nRoom workspace$/);
   });
 
   await test.step("the model is offered the canvas and the room's workspace, and nothing else", async () => {
@@ -442,7 +442,7 @@ test("nothing of Mia's computer went to the model, and once she takes it out it 
 
 test("brought to work in a workspace of hers, she can switch its mode to bypass and toggle YOLO; in the room's workspace it stays on default without YOLO", async ({ browser }) => {
   await joinedCard().click();
-  await mia.locator(".invited-room-bar .conversation-settings-toggle").click();
+  await mia.locator(".invited-room-bar").getByRole("button", { name: "Settings of Coder" }).click();
   const inRoomsDialog = mia.getByRole("dialog", { name: "Settings of Coder" });
   const inRoomsMode = inRoomsDialog.getByLabel("Mode", { exact: true });
   await expect(inRoomsMode).toHaveValue("default", { timeout: 60_000 });
@@ -464,7 +464,7 @@ test("brought to work in a workspace of hers, she can switch its mode to bypass 
   const hers = mia.getByRole("region", { name: basename(mias.projectDir), exact: true });
   await expect(hers.locator(".conversation-title", { hasText: "Garden · Ann's machine" })).toHaveCount(0);
   await joinedCard().click();
-  await mia.locator(".invited-room-bar .conversation-settings-toggle").click();
+  await mia.locator(".invited-room-bar").getByRole("button", { name: "Settings of Coder" }).click();
   const ownDialog = mia.getByRole("dialog", { name: "Settings of Coder" });
   const mode = ownDialog.getByLabel("Mode", { exact: true });
   await expect(mode).toBeVisible({ timeout: 60_000 });
@@ -478,6 +478,8 @@ test("brought to work in a workspace of hers, she can switch its mode to bypass 
   await expect(yolo).toBeChecked();
   await expect(mia.locator(".invited-room-bar .yolo-on")).toHaveText("YOLO");
   await mia.keyboard.press("Escape");
+  await expect(mia.locator(".invited-room-bar").getByRole("button", { name: "Show the work of Coder, YOLO" })).toBeVisible();
+  await screenshot(mia, "line-above-room-yolo");
 
   await test.step("a joined device of Mia's sees neither the brought-agent conversation nor any synthetic room workspace", async () => {
     const settings = await openSettings(mia, "Devices");
