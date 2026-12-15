@@ -19,6 +19,7 @@ import {
   CANVAS_SHELL_PATH,
   canvasShellUrl,
   DIAGRAM_ERRORS_SCRIPT,
+  engineScrollsCanvasFrames,
   HIDDEN_ERROR_SCRIPT,
   LAYOUT_SPILLS_SCRIPT,
   pageSpillsOf,
@@ -142,6 +143,37 @@ describe("buildCanvasDocument", () => {
     expect(buildCanvasDocument("<p>plan</p>", "item", assetsOrigin, "light", { panelFinds: true })).toContain(cancelsFind);
     expect(buildCanvasDocument("<p>plan</p>", "item", assetsOrigin, "light", { markable: true })).not.toContain(cancelsFind);
     expect(buildCanvasDocument("<p>plan</p>", "item", assetsOrigin, "light")).not.toContain(cancelsFind);
+  });
+
+  test("a page finds out whether the engine scrolls it, and scrolls where it does not, unless the engine is known to scroll it", () => {
+    expect(buildCanvasDocument("<p>", "item", assetsOrigin, "light")).toContain("const engineScrollsItself = false");
+    expect(buildCanvasDocument("<p>", "item", assetsOrigin, "light", { engineScrollsItself: true })).toContain("const engineScrollsItself = true");
+  });
+});
+
+describe("engineScrollsCanvasFrames", () => {
+  test("Blink and Gecko scroll a canvas page's frame by themselves, in every browser built on them", () => {
+    for (const userAgent of [
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36",
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36 Edg/135.0.0.0",
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chromium/135.0.0.0 Safari/537.36",
+      "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Mobile Safari/537.36",
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:136.0) Gecko/20100101 Firefox/136.0",
+      "Mozilla/5.0 (Android 14; Mobile; rv:136.0) Gecko/136.0 Firefox/136.0",
+    ]) expect(engineScrollsCanvasFrames(userAgent), userAgent).toBe(true);
+  });
+
+  test("WebKit may not, in Safari, the desktop app, Linux browsers and every iPhone or iPad browser alike, nor may an engine the user agent does not name", () => {
+    for (const userAgent of [
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Safari/605.1.15",
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1",
+      "Mozilla/5.0 (iPad; CPU OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/135.0.7049.83 Mobile/15E148 Safari/604.1",
+      "Mozilla/5.0 (iPad; CPU OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/136.0 Mobile/15E148 Safari/605.1.15",
+      "Mozilla/5.0 (iPad; CPU OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 EdgiOS/135.0.3179.85 Mobile/15E148 Safari/605.1.15",
+      "",
+    ]) expect(engineScrollsCanvasFrames(userAgent), userAgent).toBe(false);
   });
 });
 

@@ -1612,6 +1612,9 @@ const STYLE_VIEWPORT_UNITS = `
   };
 `;
 
+/** Blink and Gecko scroll a canvas page's frame by themselves; WebKit, in whichever browser, may not, nor may an engine the user agent does not name. */
+export const engineScrollsCanvasFrames = (userAgent: string) => /Chrome\/|Chromium\/|Firefox\//.test(userAgent);
+
 interface FrameReporting {
   textScale: number;
   measuresNaturalWidth: boolean;
@@ -1620,9 +1623,10 @@ interface FrameReporting {
   findsOnPage: boolean;
   followsTextSize: boolean;
   fitsContent: boolean;
+  engineScrollsItself: boolean;
 }
 
-function frameReporter(itemId: string, theme: CanvasTheme, assetsOrigin: string, { textScale, measuresNaturalWidth, findsSpills, findsOnPage, followsTextSize, fitsContent }: FrameReporting) {
+function frameReporter(itemId: string, theme: CanvasTheme, assetsOrigin: string, { textScale, measuresNaturalWidth, findsSpills, findsOnPage, followsTextSize, fitsContent, engineScrollsItself }: FrameReporting) {
   // Any frame sized to its content can have content sized in viewport units chase it, zoomed by the text size or not.
   const pinsWindowSize = fitsContent;
   return `(() => {
@@ -1968,7 +1972,9 @@ ${HIDDEN_ERROR_SCRIPT}
   });
   // WebKit may not natively scroll these sandboxed frames. The first turns on a node show whether the engine
   // scrolls it; where it does not, those turns are made up for and every later one scrolls here at once, so a
-  // touchpad's stream of small turns neither lags nor gets lost.
+  // touchpad's stream of small turns neither lags nor gets lost. An engine known to scroll them is left to it:
+  // finding out races it, and its own scroll coming after the deadline would scroll each turn twice.
+  const engineScrollsItself = ${engineScrollsItself};
   const engineScrolls = new WeakMap();
   const turnsWhileFindingOut = new WeakMap();
   const scrollWhereTheEngineDoesNot = (node, event) => {
@@ -2022,7 +2028,7 @@ ${HIDDEN_ERROR_SCRIPT}
       post({ kind: "wheel", deltaX: event.deltaX, deltaY: event.deltaY, deltaMode: event.deltaMode });
       return;
     }
-    scrollWhereTheEngineDoesNot(node, event);
+    if (!engineScrollsItself) scrollWhereTheEngineDoesNot(node, event);
   }, { passive: false });
   // The browser's own step would move the window Mirador is in, or leave it.
   // Listened to after the page's own handlers, so a view with its own back/forward history takes it first.
@@ -2094,6 +2100,7 @@ export function buildCanvasDocument(
     followsTextSize = false,
     fitsContent = false,
     textScale = 1,
+    engineScrollsItself = false,
   }: {
     padded?: boolean;
     policy?: CanvasPagePolicy;
@@ -2105,6 +2112,8 @@ export function buildCanvasDocument(
     followsTextSize?: boolean;
     fitsContent?: boolean;
     textScale?: number;
+    /** Whether the browser's engine scrolls the page's frame by itself (engineScrollsCanvasFrames), so the page leaves every wheel turn to it. */
+    engineScrollsItself?: boolean;
   } = {},
 ) {
   const withoutDoctype = html.replace(/^\s*<!doctype[^>]*>/i, "");
@@ -2114,7 +2123,7 @@ export function buildCanvasDocument(
     '<meta charset="utf-8">',
     `<script type="importmap">${JSON.stringify(canvasImportMap(assetsOrigin))}</script>`,
     ...(markable ? [`<script>${pageMarking(itemId, assetsOrigin)}</script>`] : []),
-    `<script>${frameReporter(itemId, theme, assetsOrigin, { textScale, measuresNaturalWidth, findsSpills, findsOnPage: panelFinds, followsTextSize, fitsContent })}</script>`,
+    `<script>${frameReporter(itemId, theme, assetsOrigin, { textScale, measuresNaturalWidth, findsSpills, findsOnPage: panelFinds, followsTextSize, fitsContent, engineScrollsItself })}</script>`,
     "<style>html{background:light-dark(#fff,#111);color:light-dark(#171717,#ececec);font-family:system-ui,sans-serif;overflow-wrap:break-word}</style>",
     DIAGRAM_SOURCE_HIDDEN_STYLE,
     ...(padded ? [PADDED_PAGE_STYLE] : []),
