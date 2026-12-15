@@ -1330,4 +1330,90 @@ describe("Store", () => {
     expect(reopened.listBroughtSteps("r1").map(({ threadId }) => threadId)).toEqual([buildersThread.id]);
     reopened.close();
   });
+
+  test("configures SQLite cache, in-memory temp store and indexes so hot reads avoid temp sorts and full scans", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "mirador-store-")), "state.sqlite");
+    const store = new Store(path);
+    const db = (store as unknown as { db: Database }).db;
+    expect((db.query("PRAGMA cache_size").get() as { cache_size: number }).cache_size).toBe(-65536);
+    expect((db.query("PRAGMA temp_store").get() as { temp_store: number }).temp_store).toBe(2);
+    if (process.platform !== "win32") {
+      expect((db.query("PRAGMA mmap_size").get() as { mmap_size: number }).mmap_size).toBeGreaterThanOrEqual(268435456);
+    }
+
+    const planOf = (sql: string, ...params: (string | number)[]) =>
+      (db.query(`EXPLAIN QUERY PLAN ${sql}`).all(...params) as { detail: string }[]).map(({ detail }) => detail).join("\n");
+
+    const listConversationsPlan = planOf("SELECT id FROM conversations ORDER BY created_at");
+    expect(listConversationsPlan).toContain("conversations_by_created_at");
+    expect(listConversationsPlan).not.toContain("TEMP B-TREE");
+
+    const canvasPlan = planOf("SELECT item FROM canvas_items WHERE conversation_id = ? ORDER BY created_at", "c1");
+    expect(canvasPlan).toContain("canvas_items_by_conversation");
+    expect(canvasPlan).not.toContain("TEMP B-TREE");
+
+    const configPlan = planOf("SELECT config_options FROM conversations WHERE profile_id = ? AND config_options != '[]' ORDER BY updated_at DESC, rowid DESC LIMIT 1", "p1");
+    expect(configPlan).toContain("conversations_by_profile_updated");
+    expect(configPlan).not.toContain("TEMP B-TREE");
+
+    const roomPlan = planOf("SELECT id FROM conversations WHERE room_id = ? ORDER BY created_at", "r1");
+    expect(roomPlan).toContain("conversations_by_room");
+    expect(roomPlan).not.toContain("TEMP B-TREE");
+
+    const turnEndsPlan = planOf(
+      `SELECT events.conversation_id FROM events INDEXED BY host_events_by_type_at
+       JOIN conversations ON conversations.id = events.conversation_id
+       WHERE json_extract(event, '$.type') <> 'acp' AND json_extract(event, '$.type') IN ('turn-end', 'error') AND at >= ?`,
+      0,
+    );
+    expect(turnEndsPlan).toContain("host_events_by_type_at");
+
+    const typedPlan = planOf(
+      `SELECT e.event FROM conversations c
+       JOIN events e INDEXED BY host_events_by_conversation ON e.conversation_id = c.id
+       WHERE c.workspace_id = ? AND c.id != ? AND json_extract(e.event, '$.type') <> 'acp'
+         AND json_extract(e.event, '$.type') IN ('user-message', 'user-command')
+       ORDER BY e.at DESC, e.seq DESC LIMIT 10`,
+      "w1",
+      "c1",
+    );
+    expect(typedPlan).toContain("conversations_by_workspace");
+    expect(typedPlan).toContain("host_events_by_conversation");
+    store.close();
+  });
+
+  test("lists Claude sessions and sandboxed workspaces directly without reading full conversation rows", () => {
+    const { store, conversation } = seededStore();
+    store.insertWorkspace({ id: "w2", name: "other", path: "/tmp/other", defaultLaunch: { harness: "claude", profileId: null }, createdAt: 2 });
+    store.insertRoom({
+      id: "r1",
+      name: "Launch",
+      workspaceId: "w2",
+      agents: [],
+      permissions: "read-freely",
+      people: [],
+      peoplesTasksWait: true,
+      claudeSetup: ALL_OF_CLAUDE_SETUP,
+      agentsReadGuests: true,
+      membersBringAgents: true,
+      broughtAgentsFollowPermissions: false,
+      sandbox: NO_SANDBOX,
+      plugins: [],
+      createdAt: 1,
+    });
+    store.updateConversation({ ...conversation, acpSessionId: "s-plain" });
+    store.insertConversation({ ...conversation, id: "c-no-session", acpSessionId: null, inSandbox: true });
+    store.insertConversation({ ...conversation, id: "c-opencode", harness: "opencode", acpSessionId: "s-open" });
+    store.insertConversation({ ...conversation, id: "c-room", workspaceId: "w2", roomId: "r1", acpSessionId: "s-room", inSandbox: true });
+    store.appendEvent("c1", { type: "acp", update: { sessionUpdate: "available_commands_update", availableCommands: [{ name: "review", description: "Review" }] } });
+
+    expect(store.listClaudeSessions()).toEqual([
+      { id: "c1", workspaceId: "w1", profileId: null, acpSessionId: "s-plain" },
+      { id: "c-room", workspaceId: "w2", profileId: null, acpSessionId: "s-room", roomId: "r1", inSandbox: true },
+    ]);
+    expect(store.hasSandboxedConversationInWorkspace("w1")).toBe(true);
+    expect(store.hasSandboxedConversationInWorkspace("w2")).toBe(false);
+    expect(store.workspacesWithSandboxedConversations()).toEqual(["w1"]);
+    expect(store.latestAvailableCommands(store.findConversation("c1")!).map(({ name }) => name)).toEqual(["review"]);
+  });
 });

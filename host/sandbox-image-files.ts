@@ -5,7 +5,7 @@ import type { Hub } from "./hub.ts";
 import { workspaceSandboxActive } from "./sandbox/sandboxes.ts";
 import type { Store } from "./store.ts";
 
-type ImageFileStore = Pick<Store, "findWorkspace" | "findRoom" | "listWorkspaces" | "listRooms" | "listConversations" | "sandboxFileAnswersOf" | "setSandboxFileAnswers">;
+type ImageFileStore = Pick<Store, "findWorkspace" | "findRoom" | "listWorkspaces" | "listRooms" | "hasSandboxedConversationInWorkspace" | "sandboxFileAnswersOf" | "setSandboxFileAnswers">;
 
 /**
  * The mirador-sandbox.json of each workspace with a sandbox, its own or a room's, which describes the image they run on

@@ -43,6 +43,10 @@ export class TerminalWork {
     return this.worked.has(conversationId);
   }
 
+  pendingIds(): Iterable<string> {
+    return this.worked;
+  }
+
   caughtUp(conversationId: string) {
     this.worked.delete(conversationId);
   }

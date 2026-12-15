@@ -113,14 +113,14 @@ export const belongsToSandbox = ({ roomId, workspaceId, inSandbox }: Pick<Conver
   owner.kind === "room" ? roomId === owner.id : workspaceId === owner.id && roomId === undefined && inSandbox === true;
 
 /** Whether a workspace's sandbox is in use: turned on for new conversations, or still holding at least one conversation. */
-export function workspaceSandboxActive(store: Pick<Store, "findWorkspace" | "listConversations">, workspaceId: string) {
+export function workspaceSandboxActive(store: Pick<Store, "findWorkspace" | "hasSandboxedConversationInWorkspace">, workspaceId: string) {
   const workspace = store.findWorkspace(workspaceId);
   if (!workspace) return false;
-  return workspace.sandbox.on || store.listConversations().some((conversation) => belongsToSandbox(conversation, workspaceSandbox(workspaceId)));
+  return workspace.sandbox.on || store.hasSandboxedConversationInWorkspace(workspaceId);
 }
 
 /** Whether a room's or workspace's sandbox is in use now. */
-export function sandboxActive(store: Pick<Store, "findRoom" | "findWorkspace" | "listConversations">, owner: SandboxOwner) {
+export function sandboxActive(store: Pick<Store, "findRoom" | "findWorkspace" | "hasSandboxedConversationInWorkspace">, owner: SandboxOwner) {
   return owner.kind === "room" ? store.findRoom(owner.id)?.sandbox.on === true : workspaceSandboxActive(store, owner.id);
 }
 

@@ -16,15 +16,16 @@ export interface FolderConversations {
 
 /** What the rooms' and workspaces' sandboxes other than this one work in, as a folder read and write of this one keeps clear of. */
 /** Every room and workspace whose sandbox is active: turned on, or holding at least one conversation. */
-export function sandboxesOnOf(store: Pick<Store, "listRooms" | "listWorkspaces" | "listConversations">): SandboxOwner[] {
-  const withSandboxedConversation = new Set(
-    store.listConversations().flatMap(({ workspaceId, roomId, inSandbox }) => (roomId === undefined && inSandbox ? [workspaceId] : [])),
-  );
+export function sandboxesOnOf(store: Pick<Store, "listRooms" | "listWorkspaces" | "workspacesWithSandboxedConversations">): SandboxOwner[] {
+  const withSandboxedConversation = new Set(store.workspacesWithSandboxedConversations());
   const rooms = store.listRooms().filter(({ sandbox }) => sandbox.on).map(({ id }) => roomSandbox(id));
   return [...rooms, ...store.listWorkspaces().filter(({ id, sandbox }) => sandbox.on || withSandboxedConversation.has(id)).map(({ id }) => workspaceSandbox(id))];
 }
 
-export function otherSandboxesOf(store: Pick<Store, "listRooms" | "listWorkspaces" | "listConversations" | "writableSandboxFolders" | "foldersSandboxesLeft">, owner: SandboxOwner): OtherSandboxes {
+export function otherSandboxesOf(
+  store: Pick<Store, "listRooms" | "listWorkspaces" | "workspacesWithSandboxedConversations" | "writableSandboxFolders" | "foldersSandboxesLeft">,
+  owner: SandboxOwner,
+): OtherSandboxes {
   const isOther = (other: SandboxOwner) => !sameOwner(other, owner);
   const workspaces = store.listWorkspaces();
   const pathOf = new Map(workspaces.map(({ id, path }) => [id, path]));

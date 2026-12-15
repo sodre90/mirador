@@ -3985,22 +3985,35 @@ export class ConversationService {
 
   /** Where the conversations' Claude Code sessions are registered; a profile may set its own config directory. */
   claudeConfigDirs(): string[] {
-    return this.store
-      .listConversations()
-      .filter(({ harness, acpSessionId }) => harness === "claude" && acpSessionId !== null)
-      .map((conversation) => this.claudeConfigDirOf(conversation));
+    const seen = new Set<string>();
+    const dirs: string[] = [];
+    for (const session of this.store.listClaudeSessions()) {
+      const key = `${session.roomId ?? ""}\0${session.inSandbox ? session.workspaceId : ""}\0${session.profileId ?? ""}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      dirs.push(this.claudeConfigDirOfStored(session));
+    }
+    return dirs;
   }
 
   /** Marks conversations whose Claude Code session is also open in a terminal, e.g. one continued from there. */
   showTerminalActivity(activityBySession: Map<string, TerminalActivity>) {
-    this.store.listConversations().forEach((conversation) => {
-      const activity = (conversation.harness === "claude" && conversation.acpSessionId && activityBySession.get(conversation.acpSessionId)) || null;
-      if (this.terminalWork.seen(conversation.id, activity)) void this.catchUpWithTerminal(conversation.id);
-      if ((this.terminalActivity.get(conversation.id) ?? null) === activity) return;
-      if (activity) this.terminalActivity.set(conversation.id, activity);
-      else this.terminalActivity.delete(conversation.id);
-      this.publish(conversation);
-    });
+    const sessions = new Map(this.store.listClaudeSessions().map(({ id, acpSessionId }) => [id, acpSessionId]));
+    const ids = new Set([...sessions.keys(), ...this.terminalActivity.keys(), ...this.terminalWork.pendingIds()]);
+    for (const id of ids) {
+      const acpSessionId = sessions.get(id) ?? null;
+      const activity = (acpSessionId && activityBySession.get(acpSessionId)) || null;
+      if (sessions.has(id)) {
+        if (this.terminalWork.seen(id, activity)) void this.catchUpWithTerminal(id);
+      } else {
+        this.terminalWork.caughtUp(id);
+      }
+      if ((this.terminalActivity.get(id) ?? null) === activity) continue;
+      if (activity) this.terminalActivity.set(id, activity);
+      else this.terminalActivity.delete(id);
+      const conversation = this.store.findConversation(id);
+      if (conversation) this.publish(conversation);
+    }
   }
 
   /**
@@ -4776,10 +4789,20 @@ export class ConversationService {
 
   /** A sandbox's agents keep their Claude Code config in a folder of their room's or workspace's, which their VM is given. */
   private claudeConfigDirOf(conversation: Conversation) {
-    const sandbox = this.sandboxOf(conversation);
+    const stored = this.store.findConversation(conversation.id);
+    return this.claudeConfigDirOfStored({ ...(stored ?? conversation), profileId: conversation.profileId });
+  }
+
+  private claudeConfigDirOfStored(conversation: { workspaceId: string; profileId: string | null; roomId?: string; inSandbox?: true }) {
+    const sandbox = sandboxOfConversation(this.store, conversation);
     if (sandbox) return sandboxConfigFolder(this.config.dataDir, sandbox.owner, "claude");
     const profile = conversation.profileId === null ? undefined : this.store.findProfile(conversation.profileId);
-    return claudeConfigDir(profileEnvironment(profile ?? null, profile && this.environmentGivenTo(conversation, profile)));
+    const choices = conversation.roomId && profile ? this.environmentChoicesOf(conversation.roomId, profile.id) : null;
+    const given: EnvironmentGiven | undefined =
+      choices && profile
+        ? (host, environment) => environmentInRoom(this.roomAgentKindIn(conversation.roomId, profile), host, environment, choices)
+        : undefined;
+    return claudeConfigDir(profileEnvironment(profile ?? null, given));
   }
 
   /**

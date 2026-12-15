@@ -108,7 +108,7 @@ const TOOL_CALL_EVENT = `json_extract(event, '$.type') = 'acp' AND json_extract(
 const SUBAGENT_TASK_EVENT = `json_extract(event, '$.update._meta.claudeCode.subagentTaskStatus') IS NOT NULL`;
 
 /** The indexes of the events table, which take a while to build over a long history. */
-const EVENT_INDEXES = ["events_by_type", "events_by_tool_call", "host_events_by_conversation", "tool_call_events", "subagent_task_events"];
+const EVENT_INDEXES = ["events_by_type", "events_by_tool_call", "host_events_by_conversation", "host_events_by_type_at", "tool_call_events", "subagent_task_events"];
 
 const schema = `
   CREATE TABLE IF NOT EXISTS workspaces (
@@ -117,6 +117,8 @@ const schema = `
     id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
     harness TEXT NOT NULL, title TEXT NOT NULL, acp_session_id TEXT, ask_mode TEXT NOT NULL,
     config_options TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS conversations_by_created_at ON conversations (created_at);
+  CREATE INDEX IF NOT EXISTS conversations_by_workspace ON conversations (workspace_id);
   CREATE TABLE IF NOT EXISTS events (
     conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
     seq INTEGER NOT NULL, at INTEGER NOT NULL, event TEXT NOT NULL, PRIMARY KEY (conversation_id, seq));
@@ -124,11 +126,13 @@ const schema = `
   CREATE INDEX IF NOT EXISTS events_by_tool_call ON events (conversation_id, json_extract(event, '$.update.toolCallId'))
     WHERE json_extract(event, '$.update.toolCallId') IS NOT NULL;
   CREATE INDEX IF NOT EXISTS host_events_by_conversation ON events (conversation_id, json_extract(event, '$.type'), seq) WHERE ${HOST_EVENT};
+  CREATE INDEX IF NOT EXISTS host_events_by_type_at ON events (json_extract(event, '$.type'), at, seq) WHERE ${HOST_EVENT};
   CREATE INDEX IF NOT EXISTS tool_call_events ON events (conversation_id, seq) WHERE ${TOOL_CALL_EVENT};
   CREATE INDEX IF NOT EXISTS subagent_task_events ON events (conversation_id, seq) WHERE ${SUBAGENT_TASK_EVENT};
   CREATE TABLE IF NOT EXISTS canvas_items (
     id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
     created_at INTEGER NOT NULL, item TEXT NOT NULL);
+  CREATE INDEX IF NOT EXISTS canvas_items_by_conversation ON canvas_items (conversation_id, created_at);
   CREATE TABLE IF NOT EXISTS deleted_canvases (
     harness TEXT NOT NULL, session_id TEXT NOT NULL, deleted_at INTEGER NOT NULL, items TEXT NOT NULL,
     PRIMARY KEY (harness, session_id));
@@ -602,7 +606,6 @@ type ConversationRow = {
   room_id: string | null;
   brought_into_room: number;
   works_in_rooms_workspace: number;
-  outside_sandbox: number;
   in_sandbox: number;
   plugin_settings: string | null;
   reminder: string | null;
@@ -615,6 +618,10 @@ type ConversationRow = {
   created_at: number;
   updated_at: number;
 };
+
+/** Columns read by `toConversation`, leaving out `agent_commands` and other internal blobs that would bloat reads and sorts. */
+const CONVERSATION_COLUMNS =
+  "id, workspace_id, harness, profile_id, title, title_set_by_user, acp_session_id, ask_mode, bypass_permissions, config_options, queued_messages, context_usage, position, started_by, started_by_plugin, delegated_reply, delegation_dismissed, side_chat_of, side_chat_may_change_files, side_chat_access, fork_of, room_id, brought_into_room, works_in_rooms_workspace, in_sandbox, plugin_settings, reminder, favourite, last_message_at, last_reply_at, worktree, plugin_fold, owned_by_plugin, created_at, updated_at";
 
 const ownerOfRow = (kind: string, id: string): SandboxOwner[] => (kind === "room" ? [roomSandbox(id)] : kind === "workspace" ? [workspaceSandbox(id)] : []);
 
@@ -1084,6 +1091,10 @@ export class Store {
     this.db.run("PRAGMA foreign_keys = ON");
     // mirador invite writes here while the host runs.
     this.db.run("PRAGMA busy_timeout = 5000");
+    // Keep hot pages and sorts out of disk I/O when the machine is under memory pressure.
+    this.db.run("PRAGMA cache_size = -65536");
+    this.db.run("PRAGMA temp_store = MEMORY");
+    if (path !== ":memory:" && process.platform !== "win32") this.db.run("PRAGMA mmap_size = 268435456");
     this.db.transaction(() => this.bringUpToDate()).immediate();
     if (path !== ":memory:") {
       for (const file of [path, `${path}-wal`, `${path}-shm`]) {
@@ -1109,6 +1120,8 @@ export class Store {
     const peopleHadAvatar = this.hasColumn("people", "avatar");
     const hadInSandbox = this.hasColumn("conversations", "in_sandbox");
     this.addMissingColumns();
+    this.db.run("CREATE INDEX IF NOT EXISTS conversations_by_room ON conversations (room_id, created_at) WHERE room_id IS NOT NULL");
+    this.db.run("CREATE INDEX IF NOT EXISTS conversations_by_profile_updated ON conversations (profile_id, updated_at)");
     if (!hadInSandbox) this.fillInSandboxFromWorkspaces();
     if (!this.hasPeople()) this.addOwner();
     this.numberPeople();
@@ -1756,9 +1769,33 @@ export class Store {
 
   listConversations(): Conversation[] {
     return this.db
-      .query("SELECT * FROM conversations ORDER BY created_at")
+      .query(`SELECT ${CONVERSATION_COLUMNS} FROM conversations ORDER BY created_at`)
       .all()
       .map((row) => toConversation(row as ConversationRow));
+  }
+
+  /** Claude Code conversations that hold a session: enough to find their config folders and spot them in terminals without reading every conversation's full row. */
+  listClaudeSessions(): { id: string; workspaceId: string; profileId: string | null; acpSessionId: string; roomId?: string; inSandbox?: true }[] {
+    const rows = this.db
+      .query("SELECT id, workspace_id, profile_id, acp_session_id, room_id, in_sandbox FROM conversations WHERE harness = 'claude' AND acp_session_id IS NOT NULL")
+      .all() as { id: string; workspace_id: string; profile_id: string | null; acp_session_id: string; room_id: string | null; in_sandbox: number }[];
+    return rows.map((row) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      profileId: row.profile_id,
+      acpSessionId: row.acp_session_id,
+      ...(row.room_id && { roomId: row.room_id }),
+      ...(row.in_sandbox === 1 && { inSandbox: true as const }),
+    }));
+  }
+
+  hasSandboxedConversationInWorkspace(workspaceId: string): boolean {
+    return this.db.query("SELECT 1 FROM conversations WHERE workspace_id = ? AND room_id IS NULL AND in_sandbox = 1 LIMIT 1").get(workspaceId) !== null;
+  }
+
+  workspacesWithSandboxedConversations(): string[] {
+    const rows = this.db.query("SELECT DISTINCT workspace_id FROM conversations WHERE room_id IS NULL AND in_sandbox = 1").all() as { workspace_id: string }[];
+    return rows.map(({ workspace_id }) => workspace_id);
   }
 
   hasConversation(id: string): boolean {
@@ -1774,7 +1811,7 @@ export class Store {
   }
 
   findConversation(id: string): Conversation | undefined {
-    const row = this.db.query("SELECT * FROM conversations WHERE id = ?").get(id) as ConversationRow | null;
+    const row = this.db.query(`SELECT ${CONVERSATION_COLUMNS} FROM conversations WHERE id = ?`).get(id) as ConversationRow | null;
     return row ? toConversation(row) : undefined;
   }
 
@@ -2458,7 +2495,7 @@ export class Store {
   /** Every conversation created for this room, including those of agents since removed whose history is kept. */
   listRoomConversations(roomId: string): Conversation[] {
     return this.db
-      .query("SELECT * FROM conversations WHERE room_id = ? ORDER BY created_at")
+      .query(`SELECT ${CONVERSATION_COLUMNS} FROM conversations WHERE room_id = ? ORDER BY created_at`)
       .all(roomId)
       .map((row) => toConversation(row as ConversationRow));
   }
@@ -4175,13 +4212,14 @@ export class Store {
         `SELECT events.conversation_id AS conversationId, seq, at, event,
            conversations.profile_id AS profileId, conversations.workspace_id AS workspaceId,
            conversations.room_id AS roomId, conversations.started_by_plugin AS startedByPlugin, conversations.side_chat_of AS sideChatOf
-         FROM events INDEXED BY events_by_type
+         FROM events INDEXED BY host_events_by_conversation
          JOIN conversations ON conversations.id = events.conversation_id
-         WHERE json_extract(event, '$.type') IN ('turn-end', 'error') AND (json_extract(event, '$.type') = 'turn-end' OR json_extract(event, '$.endsTurn') = 1)
-           AND at >= ? AND events.conversation_id = ?
+         WHERE events.conversation_id = ? AND ${HOST_EVENT}
+           AND json_extract(event, '$.type') IN ('turn-end', 'error') AND (json_extract(event, '$.type') = 'turn-end' OR json_extract(event, '$.endsTurn') = 1)
+           AND at >= ?
          ORDER BY at, seq`,
       )
-      .all(since, of.conversationId) as any[];
+      .all(of.conversationId, since) as any[];
     const ends = rows.map((row) => ({
       conversationId: row.conversationId,
       profileId: row.profileId ?? null,
@@ -4209,9 +4247,10 @@ export class Store {
         `SELECT events.conversation_id AS conversationId, seq, at, event,
            conversations.profile_id AS profileId, conversations.harness AS harness, conversations.workspace_id AS workspaceId,
            conversations.room_id AS roomId, conversations.started_by_plugin AS startedByPlugin, conversations.side_chat_of AS sideChatOf
-         FROM events INDEXED BY events_by_type
+         FROM events INDEXED BY host_events_by_type_at
          JOIN conversations ON conversations.id = events.conversation_id
-         WHERE json_extract(event, '$.type') IN ('turn-end', 'error') AND (json_extract(event, '$.type') = 'turn-end' OR json_extract(event, '$.endsTurn') = 1)
+         WHERE ${HOST_EVENT}
+           AND json_extract(event, '$.type') IN ('turn-end', 'error') AND (json_extract(event, '$.type') = 'turn-end' OR json_extract(event, '$.endsTurn') = 1)
            AND at >= ?
          ORDER BY at, seq`,
       )
@@ -4229,8 +4268,8 @@ export class Store {
     if (ends.length === 0) return ends;
     const changeRows = this.db
       .query(
-        `SELECT conversation_id AS conversationId, seq, event FROM events INDEXED BY events_by_type
-         WHERE json_extract(event, '$.type') = 'profile-changed'
+        `SELECT conversation_id AS conversationId, seq, event FROM events INDEXED BY host_events_by_type_at
+         WHERE ${HOST_EVENT} AND json_extract(event, '$.type') = 'profile-changed'
          ORDER BY conversation_id, seq`,
       )
       .all() as { conversationId: string; seq: number; event: string }[];
@@ -4589,8 +4628,10 @@ export class Store {
   typedInWorkspace(workspaceId: string, exceptConversationId: string, limit = TYPED_IN_WORKSPACE_LIMIT): ConversationEvent[] {
     const rows = this.db
       .query(
-        `SELECT e.event FROM events e JOIN conversations c ON c.id = e.conversation_id
-         WHERE c.workspace_id = ? AND c.id != ? AND json_extract(e.event, '$.type') IN ('user-message', 'user-command')
+        `SELECT e.event FROM conversations c
+         JOIN events e INDEXED BY host_events_by_conversation ON e.conversation_id = c.id
+         WHERE c.workspace_id = ? AND c.id != ? AND ${hostEvent("e.event")}
+           AND json_extract(e.event, '$.type') IN ('user-message', 'user-command')
          ORDER BY e.at DESC, e.seq DESC LIMIT ?`,
       )
       .all(workspaceId, exceptConversationId, limit) as { event: string }[];
