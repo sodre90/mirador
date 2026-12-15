@@ -14,7 +14,7 @@ import { de } from "../web/i18n/de/index.ts";
 import { es } from "../web/i18n/es/index.ts";
 import { hu } from "../web/i18n/hu/index.ts";
 import { zh } from "../web/i18n/zh/index.ts";
-import { isSubscriptionSandboxBlocker, workspaceSandboxCheckKey } from "../web/workspace-sandbox-check.ts";
+import { isSubscriptionSandboxBlocker, roomProfileToSignIn, workspaceSandboxCheckKey } from "../web/workspace-sandbox-check.ts";
 import { NO_SANDBOX } from "../shared/sandbox.ts";
 import { messageLeftForSandboxSignIn } from "../shared/try-again.ts";
 
@@ -286,6 +286,16 @@ describe("pre-start sandbox checks and reworded subscription message", () => {
     expect(isSubscriptionSandboxBlocker({ kind: "agent-signs-in-elsewhere", agent: "Bedrock", how: "bedrock" })).toBe(false);
     expect(isSubscriptionSandboxBlocker({ kind: "agent-kind-coming", agent: "Coder", harness: "codex" })).toBe(false);
     expect(isSubscriptionSandboxBlocker(null)).toBe(false);
+  });
+
+  test("a room's subscription blocker signs in the room's own Claude Code profile it names, not one brought or of another kind", () => {
+    const pi: Profile = { ...claude, id: "p2", name: "Claude Personal", harness: "pi" };
+    const subscription = signsInElsewhere("subscription");
+    expect(roomProfileToSignIn(subscription, { agents: [{ profileId: "p2" }, { profileId: "p1" }] }, [claude, pi])).toBe("p1");
+    expect(roomProfileToSignIn(subscription, { agents: [{ profileId: "p1", brought: { personId: "mia", name: "Claude Personal", harness: "claude", here: false } }] }, [claude])).toBeNull();
+    expect(roomProfileToSignIn(subscription, { agents: [{ profileId: "p2" }] }, [claude, pi])).toBeNull();
+    expect(roomProfileToSignIn(signsInElsewhere("bedrock"), { agents: [{ profileId: "p1" }] }, [claude])).toBeNull();
+    expect(roomProfileToSignIn({ kind: "workspace-is-home" }, { agents: [{ profileId: "p1" }] }, [claude])).toBeNull();
   });
 
   test("sandboxAgentSignsInElsewhere.subscription points at the sandbox sign-in rather than CLAUDE_CODE_OAUTH_TOKEN in every language", () => {

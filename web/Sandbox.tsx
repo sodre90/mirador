@@ -22,6 +22,7 @@ import {
   type HeldChange,
   type HeldChangeAnswer,
   type HeldChangeText,
+  type SandboxBlocker,
   type SandboxCheck,
   type SandboxFolders,
   type SandboxKind,
@@ -35,6 +36,7 @@ import { CopyButton } from "./CopyButton.tsx";
 import { MeaningMark, RoomSection } from "./RoomSection.tsx";
 import { SetupSteps } from "./SandboxSetupSteps.tsx";
 import { connection } from "./connection.ts";
+import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
 import { choseToOpen, OPEN_TAKES_PRESSES_AFTER_MS } from "./outside-links.ts";
 import {
@@ -46,12 +48,14 @@ import { SandboxFolderList } from "./SandboxFolders.tsx";
 import { sandboxPageBadges, sandboxPendingBanners } from "./sandbox-badges.ts";
 import { roomAskerOf } from "./sandbox-connection-text.ts";
 import { SandboxNetworkActivityPage } from "./SandboxNetworkActivity.tsx";
+import { SandboxSignInPanel } from "./SandboxSignInPanel.tsx";
 import { ImageFileField, type ImageFileOfSandbox } from "./SandboxImageFile.tsx";
 import { settingsPanel, SettingsPageList } from "./SettingsPages.tsx";
 import type { SandboxPage } from "./i18n/en/shell.ts";
 import { withHomeAsTilde } from "./workspace-folder.ts";
 import { useSentChoice } from "./sent-choice.ts";
 import { useTypingAidAttributes } from "./typing-aids.ts";
+import { roomProfileToSignIn } from "./workspace-sandbox-check.ts";
 import {
   nameOf,
   roomStartsAfreshText,
@@ -75,6 +79,7 @@ function checkedAgainst(room: Room, profiles: Profile[]) {
         wholeHostEnvironment,
         profile?.harness,
         profile?.environment,
+        profile?.sandboxSignedIn === true,
       ];
     },
   );
@@ -579,6 +584,7 @@ export function SandboxSwitchHeader({
   active = control.shown.on,
   whileOff = null,
   whileOn = null,
+  reasonAction,
 }: {
   id: string;
   control: SandboxSwitchControl;
@@ -590,7 +596,10 @@ export function SandboxSwitchHeader({
   whileOff?: ReactNode;
   /** What to choose before turning it off, shown under the switch while it is saved on and not confirming a change. */
   whileOn?: ReactNode;
+  /** What the owner can do about a reason, shown with it. */
+  reasonAction?: (blocker: SandboxBlocker) => ReactNode;
 }) {
+  const reasonBlockers = control.check?.availability.available ? control.check.blockers : [];
   const { shown, saved, pending, choose, turn, reasons, turnsOn, reasonsId, kind, kernelShared, withoutSelinux, askingToShareKernel, setAskingToShareKernel, turnOnSharingKernel } = control;
   return (
     <>
@@ -635,8 +644,11 @@ export function SandboxSwitchHeader({
         <div className="room-sandbox-reasons" id={reasonsId}>
           {active && <p>{words.turnsFailUntil}</p>}
           <ul>
-            {reasons.map((reason) => (
-              <li key={reason}>{reason}</li>
+            {reasons.map((reason, index) => (
+              <li key={reason}>
+                {reason}
+                {reasonBlockers[index] && reasonAction?.(reasonBlockers[index])}
+              </li>
             ))}
           </ul>
         </div>
@@ -727,6 +739,8 @@ export function SandboxField({
   imageFile: ImageFileOfSandbox | null;
 }) {
   const [page, setPage] = useState<SandboxPage>("general");
+  const [signingInProfileId, setSigningInProfileId] = useState<string | null>(null);
+  const [signInUnfinished, setSignInUnfinished] = useState(false);
   const check = useRoomSandboxCheck(room, profiles);
   const id = `room-${room.id}`;
   const owner = roomSandbox(room.id);
@@ -810,10 +824,49 @@ export function SandboxField({
     ),
   };
 
+  const signInButton = (blocker: SandboxBlocker) => {
+    const profileId = signingInProfileId === null ? roomProfileToSignIn(blocker, room, profiles) : null;
+    return (
+      profileId && (
+        <div className="room-sandbox-sign-in">
+          <button
+            type="button"
+            className="primary"
+            data-hint={hints.signInForSandboxDialog}
+            onClick={() => {
+              setSignInUnfinished(false);
+              setSigningInProfileId(profileId);
+            }}
+          >
+            {t.chat.entry.signInForSandbox}
+          </button>
+        </div>
+      )
+    );
+  };
+
   return (
     <div className="room-sandbox-tab">
       <div className="room-sandbox-switch">
-        <SandboxSwitchHeader id={id} control={control} switchWords={roomSwitchWords} setup={setup} />
+        <SandboxSwitchHeader id={id} control={control} switchWords={roomSwitchWords} setup={setup} reasonAction={signInButton} />
+        {signInUnfinished && (
+          <p className="sandbox-sign-in-unfinished" role="status">
+            {t.chat.notice.sandboxSignInUnfinished}
+          </p>
+        )}
+        {signingInProfileId && (
+          <SandboxSignInPanel
+            profileId={signingInProfileId}
+            workspaceId={room.workspaceId}
+            primaryDoneLabel={t.shell.workspaceSandbox.done}
+            onComplete={() => setSigningInProfileId(null)}
+            onUnfinished={() => {
+              setSignInUnfinished(true);
+              setSigningInProfileId(null);
+            }}
+            onCancel={() => setSigningInProfileId(null)}
+          />
+        )}
         {!warningInPage && warning}
         {pendingBanners.map((banner) => (
           <div key={banner.page} className={`sandbox-pending-banner ${banner.tone}`} role="status">
