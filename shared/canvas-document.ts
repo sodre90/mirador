@@ -1839,6 +1839,8 @@ ${PAGE_FIND_SCRIPT}
   const messageOf = (error) => String((error && error.message) || error);
   // An inline image carries all of its data in its address, which would fill the page's errors and the agent's context.
   const inShort = (url) => (url.startsWith("data:") ? (url.slice(0, url.indexOf(",") + 1) || "data:") + "\\u2026 (" + url.length + " characters)" : url);
+  // An SVG element's href is an SVGAnimatedString, whose address is its baseVal.
+  const addressOf = (element) => String(element.src || (typeof element.href === "object" ? element.href.baseVal : element.href));
 ${DIAGRAM_ERRORS_SCRIPT}
 ${LAYOUT_SPILLS_SCRIPT}
   const record = (message) => {
@@ -1864,7 +1866,7 @@ ${LAYOUT_SPILLS_SCRIPT}
 ${HIDDEN_ERROR_SCRIPT}
   addEventListener("error", (event) => {
     const element = event.target;
-    if (element && element !== window && (element.src || element.href)) record("Failed to load " + inShort(element.src || element.href));
+    if (element && element !== window && (element.src || element.href)) record("Failed to load " + inShort(addressOf(element)));
     else if (isHidden(event)) record(hiddenErrorMessage(pageScripts(), scriptsNotAccountedFor()));
     else {
       scriptsNotAccountedFor();

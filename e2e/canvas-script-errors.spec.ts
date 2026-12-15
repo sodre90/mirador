@@ -124,6 +124,16 @@ test("a page's script errors reach the agent: one the browser hides says so, non
     await expect(pageErrors(page)).toHaveText([failed]);
   });
 
+  await test.step("an SVG image that fails to load is named the same way", async () => {
+    const source = `data:image/png;base64,${"B".repeat(2000)}`;
+    const failed = `Failed to load data:image/png;base64,… (${source.length} characters)`;
+
+    const result = await callCanvasTool(host, conversationId, "show", { title: "Diagram", html: `<p>Diagram</p><svg width="40" height="40"><image href="${source}" width="40" height="40"/></svg>` });
+
+    expect(reportedErrors(result)).toEqual([`- ${failed}`]);
+    await expect(pageErrors(page)).toHaveText([failed]);
+  });
+
   await test.step("a page shown while nobody was viewing tells the agent what its first view found, once, with the next message", async () => {
     await startConversationWithoutModel(page);
     const html = `<p>Charts</p>\n<script>draw("c1", [[[1, 2]]]], 200);</script>`;
