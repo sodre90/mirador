@@ -461,6 +461,8 @@ export const problems: Messages["problems"] = {
   pluginRequiredSettingNeedsNewerApi: (brought, named) => `plugin.json hace obligatorio un ajuste de perfil, que llegó con la API de plugins ${brought}; indica la API ${named}`,
   pluginProfileSettingGroupsNeedNewerApi: (brought, named) =>
     `plugin.json usa ajustes de perfil agrupados, all-profiles, opciones de esfuerzo o legacyId, que llegaron con la API de plugins ${brought}; indica la API ${named}`,
+  pluginSettingLayoutNeedsNewerApi: (brought, named) =>
+    `plugin.json muestra un ajuste de perfil según el valor de una opción o presenta una opción como interruptor, algo que llegó con la API de plugins ${brought}; indica la API ${named}`,
   pluginGuideNeedsNewerApi: (brought, named) => `plugin.json indica una guía, que llegó con la API de plugins ${brought}; indica la API ${named}`,
   pluginScopeNeedsNewerApi: (brought, named) => `plugin.json indica scope o defaultWorkspaces, que llegó con la API de plugins ${brought}; indica la API ${named}`,
   pluginStatuslineNeedsNewerApi: (brought, named) =>

@@ -93,9 +93,18 @@ export const hasOwnSettings = (row: PluginRow) => row.settings.some((setting) =>
 /** Whether the row has anything to show when opened: settings of its own, or tools to list. */
 export const opens = (row: PluginRow) => hasOwnSettings(row) || row.tools.length > 0;
 
-/** The settings shown under the row: those that hang off no toggle, and those whose toggle is on; never the plugin's switch, which is the row's. */
+/** Whether what a setting's `shownWhen` names holds: the toggle on, or the choice at its value; a setting nothing shows always shows. */
+function isShownBy(setting: PluginProfileSetting, settings: readonly PluginProfileSetting[], valueOf: (setting: PluginProfileSetting) => string) {
+  const { shownWhen } = setting;
+  if (shownWhen === undefined) return true;
+  const [id, value] = typeof shownWhen === "string" ? [shownWhen, "on"] : [shownWhen.setting, shownWhen.is];
+  const named = settings.find((each) => each.id === id);
+  return named !== undefined && valueOf(named) === value;
+}
+
+/** The settings shown under the row: those their `shownWhen` shows; never the plugin's switch, which is the row's. */
 export const shownSettings = (settings: PluginProfileSetting[], valueOf: (setting: PluginProfileSetting) => string) =>
-  settings.filter(({ shownWhen }) => shownWhen === undefined || settings.some((each) => each.id === shownWhen && valueOf(each) === "on")).filter((setting) => !isSwitch(setting));
+  settings.filter((setting) => isShownBy(setting, settings, valueOf) && !isSwitch(setting));
 
 /** Whether every setting but the plugin's switch is shown, no toggle hiding any. */
 export const showsEverySetting = (settings: PluginProfileSetting[], valueOf: (setting: PluginProfileSetting) => string) =>
@@ -139,12 +148,43 @@ export function settingBlocks<S extends PluginProfileSetting>(settings: S[], gro
   return blocks;
 }
 
-/** Progressive disclosure inside a group: hides `{ modelsOf }` / `{ effortsOf }` settings while their parent profile is None. */
+/** The profile setting a group opens with, if it opens with one: a role, which needs a profile before anything else in it matters. */
+const profileLeading = <S extends PluginProfileSetting>(groupSettings: S[]) => {
+  const [first] = groupSettings;
+  return first !== undefined && isProfileSetting(first) ? first : null;
+};
+
+/** The profile setting a group opens with while it reads None: the group then shows just that, folded to one line. */
+export function foldedGroupLead<S extends PluginProfileSetting>(groupSettings: S[], valueOf: (setting: PluginProfileSetting) => string) {
+  const lead = profileLeading(groupSettings);
+  return lead !== null && valueOf(lead) === "" ? lead : null;
+}
+
+/** The blocks in their declared order, with settings outside groups that follow each other gathered into one run. */
+export type SettingPart<S extends PluginProfileSetting = PluginProfileSetting> =
+  | { kind: "group"; group: PluginProfileSettingGroup; settings: S[] }
+  | { kind: "ungrouped"; settings: S[] };
+
+export function settingParts<S extends PluginProfileSetting>(blocks: SettingBlock<S>[]): SettingPart<S>[] {
+  return blocks.reduce<SettingPart<S>[]>((parts, block) => {
+    if (block.kind === "group") return [...parts, block];
+    const settings = block.kind === "toggles" ? block.settings : [block.setting];
+    const last = parts.at(-1);
+    return last?.kind === "ungrouped" ? [...parts.slice(0, -1), { kind: "ungrouped", settings: [...last.settings, ...settings] }] : [...parts, { kind: "ungrouped", settings }];
+  }, []);
+}
+
+/** A choice drawn as a switch: its fixed choices, or null for one drawn as a menu. */
+export const segmentedOptionsOf = (setting: PluginChoiceProfileSetting) => (setting.display === "segmented" && Array.isArray(setting.choices) ? setting.choices : null);
+
+/** Progressive disclosure inside a group: a group whose profile is None shows only that, and `{ modelsOf }` / `{ effortsOf }` settings hide while their parent profile is None. */
 export function visibleGroupSettings<S extends PluginProfileSetting>(
   groupSettings: S[],
   allSettings: readonly PluginProfileSetting[],
   valueOf: (setting: PluginProfileSetting) => string,
 ): S[] {
+  const lead = foldedGroupLead(groupSettings, valueOf);
+  if (lead) return [lead];
   return groupSettings.filter((setting) => {
     const parentId = parentProfileSettingOf(setting);
     if (parentId === null) return true;
@@ -181,7 +221,7 @@ export function launchVariableOf(setting: PluginTextProfileSetting, value: strin
 export function missingSettings(row: PluginRow, profile: ProfilePlugins & { environment: string }): PluginTextProfileSetting[] {
   if (!isOn(row, profile)) return [];
   const valueOf = (setting: PluginProfileSetting) => profileSettingValue(profile.pluginSettings, row.plugin, setting);
-  return shownSettings(row.settings, valueOf)
+  return visibleSettings(row.settings, row.groups, valueOf)
     .filter(isTextSetting)
     .filter(({ required }) => required === true)
     .filter((setting) => readsEmpty(setting, valueOf(setting), profile.environment));
@@ -222,6 +262,17 @@ export function pluginProfilesSummaryText(row: PluginRow, on: number, total: num
   return t.plugins.profilesOnSome(on, total);
 }
 
+/** The settings that show for these values, in their declared order: those their `shownWhen` shows, less what a group's disclosure hides. */
+export function visibleSettings(settings: PluginProfileSetting[], groups: readonly PluginProfileSettingGroup[], valueOf: (setting: PluginProfileSetting) => string) {
+  const shown = shownSettings(settings, valueOf);
+  const visible = new Set(
+    settingBlocks(shown, groups).flatMap((block) =>
+      block.kind === "group" ? visibleGroupSettings(block.settings, settings, valueOf) : block.kind === "toggles" ? block.settings : [block.setting],
+    ),
+  );
+  return shown.filter((setting) => visible.has(setting));
+}
+
 /** A choice as its menu names it, without asking an agent for its models: a model or effort the profile chose shows by its id. */
 export function choiceLabelOf(setting: PluginChoiceProfileSetting, value: string, profiles: NamedProfile[]) {
   if (isProfileChoices(setting.choices)) return profiles.find(({ id }) => id === value)?.name ?? t.plugins.none;
@@ -229,7 +280,7 @@ export function choiceLabelOf(setting: PluginChoiceProfileSetting, value: string
   return value || t.profiles.agentsDefault;
 }
 
-/** Summarizes one declared setting group into a compact line (skipping unconfigured profile-led groups, e.g. `Scout: Local (haiku · high)`). */
+/** A group without a profile setting in one line, e.g. `Limits: 20 · Strict`. */
 function groupSummaryPart(
   group: PluginProfileSettingGroup,
   groupSettings: PluginProfileSetting[],
@@ -238,25 +289,6 @@ function groupSummaryPart(
   profiles: NamedProfile[],
   environment: string,
 ): string | null {
-  const profileSetting = groupSettings.find(isProfileSetting);
-  if (profileSetting) {
-    const profileId = valueOf(profileSetting);
-    if (!profileId) return null;
-    const profileName = choiceLabelOf(profileSetting, profileId, profiles);
-    const details = groupSettings
-      .filter((setting) => setting.id !== profileSetting.id && setting.kind !== "secret" && setting.kind !== "toggle")
-      .flatMap((setting) => {
-        const value = valueOf(setting);
-        if (!value) return [];
-        if (isChoiceSetting(setting)) return [choiceLabelOf(setting, value, profiles)];
-        if (!isTextSetting(setting)) return [];
-        const variable = launchVariableOf(setting, value, environment);
-        const text = variable ? variable.value : value.trim();
-        return text ? [text] : [];
-      });
-    const combined = details.length > 0 ? `${profileName} (${details.join(" · ")})` : profileName;
-    return words.settingIs(group.label, combined);
-  }
   const visible = visibleGroupSettings(groupSettings, allSettings, valueOf);
   const items = visible.flatMap((setting) => {
     if (setting.kind === "secret" || setting.kind === "toggle") return [];
@@ -267,7 +299,10 @@ function groupSummaryPart(
   return items.length > 0 ? words.settingIs(group.label, items.join(" · ")) : null;
 }
 
-/** Summarizes a plugin's visible settings, collapsing declared groups into compact role entries and falling back to flat key/value lines for ungrouped plugins. */
+/**
+ * A plugin's shown settings in a few parts: the settings outside groups first, then the names of the groups whose
+ * profile is set (None configured while none is), then any group without a profile setting as label and values.
+ */
 function summarizeSettings(
   shown: PluginProfileSetting[],
   allSettings: readonly PluginProfileSetting[],
@@ -275,16 +310,20 @@ function summarizeSettings(
   valueOf: (setting: PluginProfileSetting) => string,
   profiles: NamedProfile[],
   environment: string,
-) {
+): string[] {
   const blocks = settingBlocks(shown, groups);
   const valued: string[] = [];
   const ungroupedToggles: PluginToggleProfileSetting[] = [];
-  let hadGroups = false;
+  const profileLedGroups: { group: PluginProfileSettingGroup; set: boolean }[] = [];
+  const otherGroups: string[] = [];
   for (const block of blocks) {
     if (block.kind === "group") {
-      hadGroups = true;
+      if (profileLeading(block.settings) !== null) {
+        profileLedGroups.push({ group: block.group, set: foldedGroupLead(block.settings, valueOf) === null });
+        continue;
+      }
       const part = groupSummaryPart(block.group, block.settings, allSettings, valueOf, profiles, environment);
-      if (part) valued.push(part);
+      if (part) otherGroups.push(part);
       continue;
     }
     if (block.kind === "toggles") {
@@ -307,7 +346,9 @@ function summarizeSettings(
       : ungroupedToggles.length > 1
         ? [words.togglesOn(togglesOn, ungroupedToggles.length)]
         : [];
-  return { parts: [...valued, ...toggled], hadGroups };
+  const setGroups = profileLedGroups.filter(({ set }) => set).map(({ group }) => group.label);
+  const roles = profileLedGroups.length === 0 ? [] : [setGroups.length > 0 ? formatList(setGroups) : words.nothingConfigured];
+  return [...valued, ...toggled, ...roles, ...otherGroups];
 }
 
 /** One-line summary of a plugin's effective choice settings in a conversation, for the Conversation Settings popover's Plugins section. */
@@ -321,9 +362,7 @@ export function conversationPluginSummary(
   profiles: NamedProfile[],
 ) {
   const valueOf = (setting: PluginProfileSetting) => conversationSettingValue(conversation, profile, plugin, setting, allSettings);
-  const { parts, hadGroups } = summarizeSettings(settings, allSettings, groups, valueOf, profiles, "");
-  if (parts.length > 0) return parts.join(" · ");
-  return hadGroups ? t.chat.header.nothingConfigured : "";
+  return summarizeSettings(settings, allSettings, groups, valueOf, profiles, "").join(" · ");
 }
 
 /** How many choice settings of `plugin` the conversation explicitly overrides over its profile. */
@@ -358,10 +397,8 @@ export function summaryOf(row: PluginRow, profile: ProfilePlugins & { environmen
   const missing = missingSettings(row, profile);
   if (missing.length > 0) return words.fillIn(formatList(missing.map(({ label }) => label)));
   const valueOf = (setting: PluginProfileSetting) => profileSettingValue(profile.pluginSettings, row.plugin, setting);
-  const shown = shownSettings(row.settings, valueOf);
-  const { parts, hadGroups } = summarizeSettings(shown, row.settings, row.groups, valueOf, profiles, profile.environment);
+  const parts = summarizeSettings(shownSettings(row.settings, valueOf), row.settings, row.groups, valueOf, profiles, profile.environment);
   if (parts.length > 0) return parts.join(" · ");
-  if (hadGroups) return words.nothingConfigured;
   return row.tagline ?? (row.tools.length > 0 ? words.tools(row.tools.length) : words.nothingToSet);
 }
 

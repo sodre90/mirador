@@ -18,6 +18,7 @@ import { hints } from "./hints.ts";
 import { formatList, t } from "./i18n/index.ts";
 import { conversationPlugins, looksOfPlugins, titlesOfPlugins, useChoicesOf, usePluginSettings } from "./plugin-settings.ts";
 import {
+  foldedGroupLead,
   hasOwnSettings,
   isOn,
   launchVariableOf,
@@ -28,6 +29,7 @@ import {
   pluginRows,
   readsEmpty,
   rowDiffers,
+  segmentedOptionsOf,
   settingBlocks,
   shownSettings,
   showsEverySetting,
@@ -38,6 +40,7 @@ import {
   type ProfilePlugins,
 } from "./plugin-rows.ts";
 import { PluginIcon } from "./PluginIcon.tsx";
+import { SegmentedChoice } from "./SegmentedChoice.tsx";
 import { UnsavedMark } from "./UnsavedMark.tsx";
 import { randomId } from "../shared/random-id.ts";
 
@@ -190,7 +193,19 @@ function PluginChoiceField({ setting, fullLabel, settingsOfPlugin, profileId, pr
   const value = valueOf(setting);
   const choices = useChoicesOf(setting, settingsOfPlugin, profiles, profileId, valueOf, value);
   const selectId = useId();
+  const segmented = segmentedOptionsOf(setting);
   if (profileSettingWhoseEffortsItLists(setting) !== null && choices.length <= 1) return null;
+  if (segmented) {
+    return (
+      <div className="plugin-field">
+        <span className="plugin-field-label" aria-hidden="true">
+          {setting.label}
+        </span>
+        <SegmentedChoice label={words.pluginSetting(fullLabel)} options={segmented} value={value} onChoose={onChoose} />
+        {setting.hint && <p className="plugin-hint">{setting.hint}</p>}
+      </div>
+    );
+  }
   return (
     <div className="plugin-field">
       <label className="plugin-field-label" htmlFor={selectId}>
@@ -324,7 +339,7 @@ function PluginRowView({ row, open, onToggleOpen, form, saved, profileId, profil
                 if (block.kind === "group") {
                   const visible = visibleGroupSettings(block.settings, row.settings, valueOf);
                   return (
-                    <ProfileSettingGroup key={block.group.id} group={block.group}>
+                    <ProfileSettingGroup key={block.group.id} group={block.group} folded={foldedGroupLead(block.settings, valueOf) !== null}>
                       {visible.map(fieldOf)}
                     </ProfileSettingGroup>
                   );
@@ -355,14 +370,14 @@ function PluginRowView({ row, open, onToggleOpen, form, saved, profileId, profil
   );
 }
 
-function ProfileSettingGroup({ group, children }: { group: PluginProfileSettingGroup; children: ReactNode }) {
+function ProfileSettingGroup({ group, folded, children }: { group: PluginProfileSettingGroup; folded: boolean; children: ReactNode }) {
   const headId = useId();
   return (
-    <section className={`plugin-setting-group${group.layout === "inline" ? " inline" : ""}`} role="group" aria-labelledby={headId} data-group={group.id}>
+    <section className={`plugin-setting-group${group.layout === "inline" ? " inline" : ""}${folded ? " folded" : ""}`} role="group" aria-labelledby={headId} data-group={group.id}>
       <div className="plugin-setting-group-head" id={headId}>
         {group.label}
       </div>
-      {group.hint && <p className="plugin-hint">{group.hint}</p>}
+      {group.hint && !folded && <p className="plugin-hint">{group.hint}</p>}
       <div className="plugin-setting-group-fields">{children}</div>
     </section>
   );

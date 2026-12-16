@@ -49,9 +49,14 @@ import { quoted } from "./quoted.ts";
  * whose turn ends stay quiet, and bring one up into the workspace's list when it is worth the user's look; API 36 lets
  * a plugin.json declare `scope` (`"workspace"`, `"profile"`, or `"both"`) and `defaultWorkspaces` (`"every"` or `"chosen"`);
  * API 37 lets `guidanceFor` put tools of the plugin's straight into a conversation's tool list (`directTools`) and give a
- * line the agent hears with each message the user sends (`reminder`).
+ * line the agent hears with each message the user sends (`reminder`); API 38 lets a profile setting's `shownWhen` name a
+ * choice and the value it must hold (`{ setting, is }`), and a choice of two or three values ask to be drawn as a switch
+ * (`display: "segmented"`).
  */
-export const APP_PLUGIN_API = 37;
+export const APP_PLUGIN_API = 38;
+
+/** The first plugin API whose profile settings may be shown by a choice's value, and drawn as a switch. */
+export const PROFILE_SETTING_LAYOUT_API = 38;
 
 /** The first plugin API whose plugin.json may declare `scope` and `defaultWorkspaces`. */
 export const PLUGIN_SCOPE_API = 36;
@@ -786,13 +791,23 @@ export interface PluginProfileSettingGroup {
   layout?: PluginProfileSettingGroupLayout;
 }
 
+/** A choice of the plugin's with fixed choices, and the value it must hold for a setting to show. Plugin API 38 brought it. */
+export interface ShownWhenChoice {
+  setting: string;
+  is: string;
+}
+
 interface ProfileSettingBasics {
   id: string;
   label: string;
   /** A sentence on what it does, shown under the setting in the Profiles dialog. */
   hint?: string;
-  /** The id of one of the plugin's toggles: the Profiles dialog shows this setting only while that toggle is on. Plugin API 14 brought it. */
-  shownWhen?: string;
+  /**
+   * The id of one of the plugin's toggles: the setting shows only while that toggle is on (plugin API 14); or a choice
+   * with fixed choices and one of its values, as `{ setting, is }`: the setting shows only while that choice holds it
+   * (plugin API 38).
+   */
+  shownWhen?: string | ShownWhenChoice;
   /** The id of one of the plugin's `profileSettingGroups`: settings sharing a group render together. Plugin API 31 brought it. */
   group?: string;
   /** An earlier setting id this setting replaced: saved values under `legacyId` still read until overwritten. Plugin API 31 brought it. */
@@ -811,6 +826,8 @@ export interface PluginChoiceProfileSetting extends ProfileSettingBasics {
   kind?: undefined;
   choices: { value: string; label: string }[] | "profiles" | "all-profiles" | ModelsOfProfileSetting | EffortsOfProfileSetting;
   default: string;
+  /** Two or three fixed choices drawn side by side as a switch, in place of a menu. Plugin API 38 brought it. */
+  display?: "segmented";
 }
 
 /**
@@ -1197,8 +1214,9 @@ const asChoiceSetting = (value: object, fallback = "") => ({ ...value, choices: 
 function isPluginProfileSetting(value: unknown): value is PluginProfileSetting {
   if (typeof value !== "object" || value === null) return false;
   const setting = value as Partial<Record<keyof PluginTextProfileSetting | keyof PluginChoiceProfileSetting, unknown>>;
-  const { kind, choices, default: fallback, shownWhen, group, legacyId } = setting;
-  if (shownWhen !== undefined && !isText(shownWhen)) return false;
+  const { kind, choices, default: fallback, shownWhen, group, legacyId, display } = setting;
+  if (shownWhen !== undefined && !isText(shownWhen) && !isShownWhenChoice(shownWhen)) return false;
+  if (display !== undefined && !(display === "segmented" && kind === undefined && Array.isArray(choices) && choices.length >= 2 && choices.length <= 3)) return false;
   if (group !== undefined && !isText(group)) return false;
   if (legacyId !== undefined && !(isText(legacyId) && SLUG.test(legacyId))) return false;
   const { switchesPlugin } = value as Partial<PluginToggleProfileSetting>;
@@ -1230,8 +1248,25 @@ const dependentSettingsNameProfileSettings = (settings: PluginProfileSetting[]) 
     return modelOf === null || settings.some((each) => each.id === modelOf && profileSettingWhoseModelsItLists(each) === parentId);
   });
 
-const shownWhenNamesToggles = (settings: PluginProfileSetting[]) =>
-  settings.every(({ shownWhen }) => shownWhen === undefined || settings.some(({ id, kind }) => id === shownWhen && kind === "toggle"));
+const isShownWhenChoice = (value: unknown): value is ShownWhenChoice =>
+  typeof value === "object" && value !== null && isText((value as Partial<ShownWhenChoice>).setting) && typeof (value as Partial<ShownWhenChoice>).is === "string";
+
+/** A toggle's id names a toggle; `{ setting, is }` names another fixed choice, shown by nothing itself, that offers `is`. */
+const shownWhenNamesWhatShowsIt = (settings: PluginProfileSetting[]) =>
+  settings.every((setting) => {
+    const { shownWhen } = setting;
+    if (shownWhen === undefined) return true;
+    if (typeof shownWhen === "string") return settings.some(({ id, kind }) => id === shownWhen && kind === "toggle");
+    const named = settings.find(({ id }) => id === shownWhen.setting);
+    return (
+      named !== undefined &&
+      named !== setting &&
+      named.shownWhen === undefined &&
+      isChoiceSetting(named) &&
+      Array.isArray(named.choices) &&
+      named.choices.some(({ value }) => value === shownWhen.is)
+    );
+  });
 
 const groupsMatchDeclared = (settings: PluginProfileSetting[], groups: PluginProfileSettingGroup[] = []) =>
   settings.every(({ group }) => group === undefined || groups.some(({ id }) => id === group));
@@ -1246,7 +1281,11 @@ const legacyIdsAreDistinct = (settings: PluginProfileSetting[]) => {
 export const hasRequiredSetting = (settings: PluginProfileSetting[] = []) => settings.some((setting) => isTextSetting(setting) && setting.required === true);
 
 /** Whether the plugin's profile settings use what plugin API 14 brought: typed and toggled settings, or settings shown by a toggle. */
-export const usesTypedProfileSettings = (settings: PluginProfileSetting[] = []) => settings.some(({ kind, shownWhen }) => kind !== undefined || shownWhen !== undefined);
+export const usesTypedProfileSettings = (settings: PluginProfileSetting[] = []) => settings.some(({ kind, shownWhen }) => kind !== undefined || typeof shownWhen === "string");
+
+/** Whether the plugin's profile settings use what plugin API 38 brought: a setting shown by a choice's value, or one drawn as a switch. */
+export const usesProfileSettingLayoutApi = (settings: PluginProfileSetting[] = []) =>
+  settings.some((setting) => typeof setting.shownWhen === "object" || (isChoiceSetting(setting) && setting.display !== undefined));
 
 /** Whether the manifest uses what plugin API 31 brought: profile setting groups, `"all-profiles"`, `{ effortsOf }`, or `legacyId`. */
 export const usesProfileSettingGroupsApi = ({ profileSettingGroups, profileSettings = [] }: Pick<PluginManifest, "profileSettingGroups" | "profileSettings">) =>
@@ -1285,7 +1324,7 @@ export function isPluginManifest(value: unknown): value is PluginManifest {
         haveDistinctIds(profileSettings) &&
         legacyIdsAreDistinct(profileSettings) &&
         dependentSettingsNameProfileSettings(profileSettings) &&
-        shownWhenNamesToggles(profileSettings) &&
+        shownWhenNamesWhatShowsIt(profileSettings) &&
         groupsMatchDeclared(profileSettings, profileSettingGroups) &&
         profileSettings.filter((setting) => setting.kind === "toggle" && setting.switchesPlugin === true).length <= 1)) &&
     (tellsCaller === undefined || typeof tellsCaller === "boolean") &&

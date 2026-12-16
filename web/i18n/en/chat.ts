@@ -44,7 +44,6 @@ export const chat = {
     overriddenCount: (count: number) => plural(count, "1 overridden", `${count} overridden`),
     closePluginSettings: "Close plugin settings",
     pluginSettingsOf: (plugin: string) => `${plugin} settings`,
-    nothingConfigured: "None configured",
   },
   tool: {
     input: "input",

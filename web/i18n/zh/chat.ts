@@ -37,7 +37,6 @@ export const chat: Messages["chat"] = {
     overriddenCount: (count) => `已覆盖 ${count} 项`,
     closePluginSettings: "关闭插件设置",
     pluginSettingsOf: (plugin) => `${plugin} 设置`,
-    nothingConfigured: "未配置",
   },
   tool: {
     input: "输入",

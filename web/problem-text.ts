@@ -542,6 +542,8 @@ export function problemText(problem: HostProblem, words: ProblemWords): string {
       return words.pluginRequiredSettingNeedsNewerApi(problem.brought, problem.named);
     case "plugin-profile-setting-groups-need-newer-api":
       return words.pluginProfileSettingGroupsNeedNewerApi(problem.brought, problem.named);
+    case "plugin-setting-layout-needs-newer-api":
+      return words.pluginSettingLayoutNeedsNewerApi(problem.brought, problem.named);
     case "plugin-guide-needs-newer-api":
       return words.pluginGuideNeedsNewerApi(problem.brought, problem.named);
     case "plugin-scope-needs-newer-api":

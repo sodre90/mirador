@@ -52,6 +52,7 @@ export const hints: Messages["hints"] = {
     "Agent 在画布上向你提问时会怎样。\n\nAgent 等待：Agent 的 ask 调用保持打开，直到你点击提交，你的回答会作为结果在轮次中途返回。\n\n下一条消息：ask 调用立即返回，Agent 结束它的轮次，你的回答稍后作为你的下一条消息发出。适合需要你好好想想的问题。",
   pluginTextSetting: "写 $NAME 即可使用此配置环境中的变量，例如 $LLM_GATEWAY_KEY。",
   conversationPluginSetting: "仅对这个对话生效。“来自配置”沿用配置在“配置”中的设置。“仅这个对话”下的选择会一直保留，直到你切换配置或按下 ×。",
+  conversationPluginSwitch: "仅对这个对话生效。选择配置在“配置”中的设置，就会重新沿用配置。其他选择会一直保留，直到你切换配置或按下 ×。",
   configOption:
     "Agent 为这个会话提供的设置。更改它会把新值发送给 Agent（ACP session/set_config_option），由 Agent 应用到这个对话。",
   dismissNewerVersion: "隐藏此提示，直到出现更新的版本。设置 › 关于 仍会继续显示它。",

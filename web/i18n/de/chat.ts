@@ -40,7 +40,6 @@ export const chat: Messages["chat"] = {
     overriddenCount: (count) => plural(count, "1 überschrieben", `${count} überschrieben`),
     closePluginSettings: "Plugin-Einstellungen schließen",
     pluginSettingsOf: (plugin) => `Einstellungen: ${plugin}`,
-    nothingConfigured: "Nichts eingerichtet",
   },
   tool: {
     input: "Eingabe",

@@ -40,7 +40,6 @@ export const chat: Messages["chat"] = {
     overriddenCount: (count) => plural(count, "1 modificado", `${count} modificados`),
     closePluginSettings: "Cerrar configuración del plugin",
     pluginSettingsOf: (plugin) => `Configuración de ${plugin}`,
-    nothingConfigured: "Nada configurado",
   },
   tool: {
     input: "entrada",

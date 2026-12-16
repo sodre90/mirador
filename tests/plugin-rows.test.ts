@@ -4,6 +4,7 @@ import type { Profile } from "../shared/model.ts";
 import {
   conversationPluginOverrideCount,
   conversationPluginSummary,
+  foldedGroupLead,
   groupedToggles,
   hasOwnSettings,
   hidesEffortMenu,
@@ -19,11 +20,14 @@ import {
   pluginRows,
   pluginSettingsDiffer,
   rowDiffers,
+  segmentedOptionsOf,
   settingBlocks,
+  settingParts,
   shownSettings,
   showsEverySetting,
   summaryOf,
   visibleGroupSettings,
+  visibleSettings,
   type PluginRow,
 } from "../web/plugin-rows.ts";
 
@@ -321,12 +325,14 @@ describe("grouped profile settings (API 31)", () => {
   test("hides modelsOf and effortsOf inside a group while its parent profile is None", () => {
     const empty = visibleGroupSettings([scoutProfile, scoutModel, scoutEffort], delegateRow.settings, () => "");
     expect(empty.map(({ id }) => id)).toEqual(["scout-profile"]);
+    expect(foldedGroupLead([scoutProfile, scoutModel, scoutEffort], () => "")?.id).toBe("scout-profile");
+    expect(foldedGroupLead([scoutProfile, scoutModel, scoutEffort], (setting) => (setting.id === "scout-profile" ? deepseek.id : ""))).toBeNull();
 
     const chosen = visibleGroupSettings([scoutProfile, scoutModel, scoutEffort], delegateRow.settings, (setting) => (setting.id === "scout-profile" ? deepseek.id : ""));
     expect(chosen.map(({ id }) => id)).toEqual(["scout-profile", "scout-model", "scout-effort"]);
   });
 
-  test("summarizes configured groups concisely, reads legacyId values, and reports None configured when all are empty", () => {
+  test("names the groups whose profile is set, reads legacyId values, and reports None configured when none is", () => {
     expect(summaryOf(delegateRow, profile(), [deepseek, codex])).toBe("None configured");
     expect(
       summaryOf(
@@ -334,7 +340,7 @@ describe("grouped profile settings (API 31)", () => {
         profile({ pluginSettings: { delegate: { "delegate-to": deepseek.id, "delegate-model": "haiku" } } }),
         [deepseek, codex],
       ),
-    ).toBe("Scout: Local DeepSeek (haiku)");
+    ).toBe("Scout");
     expect(
       summaryOf(
         delegateRow,
@@ -350,20 +356,18 @@ describe("grouped profile settings (API 31)", () => {
         }),
         [deepseek, codex],
       ),
-    ).toBe("Scout: Local DeepSeek · Advisor: Codex (gpt-5.4 · xhigh)");
+    ).toBe("Scout and Advisor");
   });
 
   test("summarizes conversation overrides and counts overridden settings accurately", () => {
     const choiceSettings = [scoutProfile, scoutModel, scoutEffort, advisorProfile, advisorModel, advisorEffort];
     const baseProfile = { pluginSettings: { delegate: { "scout-profile": deepseek.id } } };
     expect(conversationPluginOverrideCount(choiceSettings, {}, "delegate")).toBe(0);
-    expect(conversationPluginSummary(choiceSettings, delegateRow.settings, groups, {}, baseProfile, "delegate", [deepseek, codex])).toBe("Scout: Local DeepSeek");
+    expect(conversationPluginSummary(choiceSettings, delegateRow.settings, groups, {}, baseProfile, "delegate", [deepseek, codex])).toBe("Scout");
 
     const overridden = { pluginSettings: { delegate: { "advisor-profile": codex.id, "advisor-effort": "high" } } };
     expect(conversationPluginOverrideCount(choiceSettings, overridden, "delegate")).toBe(2);
-    expect(conversationPluginSummary(choiceSettings, delegateRow.settings, groups, overridden, baseProfile, "delegate", [deepseek, codex])).toBe(
-      "Scout: Local DeepSeek · Advisor: Codex (high)",
-    );
+    expect(conversationPluginSummary(choiceSettings, delegateRow.settings, groups, overridden, baseProfile, "delegate", [deepseek, codex])).toBe("Scout and Advisor");
   });
 
   test("a conversation's own choice that is no longer offered stays in its menu under a readable name", () => {
@@ -385,5 +389,109 @@ describe("grouped profile settings (API 31)", () => {
     expect(hidesEffortMenu(effort, oneEffort, "high")).toBe(false);
     expect(hidesEffortMenu(effort, [...oneEffort, { value: "high", label: "High" }], undefined)).toBe(false);
     expect(hidesEffortMenu(scoutModel as PluginChoiceProfileSetting, oneEffort, undefined)).toBe(false);
+  });
+});
+
+describe("settings shown by a choice, folded roles and the switch (API 38)", () => {
+  const delegation: PluginProfileSetting = {
+    id: "delegation",
+    label: "Delegation",
+    display: "segmented",
+    choices: [
+      { value: "when-it-helps", label: "When it helps" },
+      { value: "lead", label: "Lead and delegate" },
+    ],
+    default: "when-it-helps",
+  };
+  const scoutProfile: PluginProfileSetting = { id: "scout-profile", group: "scout", label: "Profile", choices: "all-profiles", default: "" };
+  const scoutModel: PluginProfileSetting = { id: "scout-model", group: "scout", label: "Model", choices: { modelsOf: "scout-profile" }, default: "" };
+  const scoutTakes: PluginProfileSetting = {
+    id: "scout-takes",
+    group: "scout",
+    label: "Takes",
+    shownWhen: { setting: "delegation", is: "lead" },
+    choices: [
+      { value: "wide", label: "Wide searches" },
+      { value: "any", label: "Any lookup" },
+    ],
+    default: "wide",
+  };
+  const advisorProfile: PluginProfileSetting = { id: "advisor-profile", group: "advisor", label: "Profile", choices: "all-profiles", default: "" };
+  const settings = [delegation, scoutProfile, scoutModel, scoutTakes, advisorProfile];
+  const groups = [
+    { id: "scout", label: "Scout" },
+    { id: "advisor", label: "Advisor" },
+  ];
+  const row: PluginRow = {
+    plugin: "delegate",
+    title: "Delegate",
+    icon: null,
+    tagline: null,
+    tools: ["delegate"],
+    switchable: true,
+    settings,
+    groups,
+    pluginSwitch: null,
+    checksProfile: false,
+  };
+  const deepseek = { id: "p-deep", name: "Local DeepSeek" } as Profile;
+  const valuesOf = (values: Record<string, string>) => (setting: PluginProfileSetting) => values[setting.id] ?? (setting.kind === undefined ? setting.default : "");
+  const ids = (shown: PluginProfileSetting[]) => shown.map(({ id }) => id);
+
+  test("a setting shown by a choice shows only while that choice holds its value", () => {
+    expect(ids(shownSettings(settings, valuesOf({})))).toEqual(["delegation", "scout-profile", "scout-model", "advisor-profile"]);
+    expect(ids(shownSettings(settings, valuesOf({ delegation: "lead" })))).toEqual(["delegation", "scout-profile", "scout-model", "scout-takes", "advisor-profile"]);
+  });
+
+  test("a role whose profile is None shows only its profile, whatever else would show", () => {
+    expect(ids(visibleSettings(settings, groups, valuesOf({ delegation: "lead" })))).toEqual(["delegation", "scout-profile", "advisor-profile"]);
+    expect(ids(visibleSettings(settings, groups, valuesOf({ delegation: "lead", "scout-profile": deepseek.id })))).toEqual([
+      "delegation",
+      "scout-profile",
+      "scout-model",
+      "scout-takes",
+      "advisor-profile",
+    ]);
+  });
+
+  test("the summary puts settings outside groups first, then the roles that are set", () => {
+    expect(summaryOf(row, profile(), [deepseek])).toBe("Delegation: When it helps · None configured");
+    expect(summaryOf(row, profile({ pluginSettings: { delegate: { delegation: "lead", "scout-profile": deepseek.id } } }), [deepseek])).toBe("Delegation: Lead and delegate · Scout");
+  });
+
+  test("a conversation counts and summarizes only what shows for its own values", () => {
+    const shownFor = (conversation: { pluginSettings?: Record<string, Record<string, string>> }) =>
+      visibleSettings(settings, groups, (setting) => conversation.pluginSettings?.delegate?.[setting.id] ?? (setting.kind === undefined ? setting.default : "")).filter(
+        (setting): setting is PluginChoiceProfileSetting => setting.kind === undefined,
+      );
+    const hiddenTakes = { pluginSettings: { delegate: { "scout-profile": deepseek.id, "scout-takes": "any" } } };
+    expect(conversationPluginOverrideCount(shownFor(hiddenTakes), hiddenTakes, "delegate")).toBe(1);
+    const leading = { pluginSettings: { delegate: { delegation: "lead", "scout-profile": deepseek.id, "scout-takes": "any" } } };
+    expect(conversationPluginOverrideCount(shownFor(leading), leading, "delegate")).toBe(3);
+    expect(conversationPluginSummary(shownFor(leading), settings, groups, leading, undefined, "delegate", [deepseek])).toBe("Delegation: Lead and delegate · Scout");
+  });
+
+  test("a group without a profile setting keeps its label and values in the summary, after the roles", () => {
+    const limit: PluginProfileSetting = { id: "limit", group: "limits", label: "Turns", choices: [{ value: "20", label: "20" }], default: "20" };
+    const withLimits: PluginRow = { ...row, settings: [...settings, limit], groups: [...groups, { id: "limits", label: "Limits" }] };
+    expect(summaryOf(withLimits, profile({ pluginSettings: { delegate: { "advisor-profile": deepseek.id } } }), [deepseek])).toBe("Delegation: When it helps · Advisor · Limits: 20");
+  });
+
+  test("a required field inside a role whose profile is None doesn't ask to be filled in", () => {
+    const scoutKey: PluginProfileSetting = { id: "scout-key", group: "scout", label: "Key", kind: "secret", required: true };
+    const withKey: PluginRow = { ...row, settings: [...settings, scoutKey] };
+    expect(missingSettings(withKey, profile()).map(({ id }) => id)).toEqual([]);
+    expect(missingSettings(withKey, profile({ pluginSettings: { delegate: { "scout-profile": deepseek.id } } })).map(({ id }) => id)).toEqual(["scout-key"]);
+  });
+
+  test("blocks keep their declared order, with settings outside groups that follow each other in one run", () => {
+    const after: PluginProfileSetting = { id: "after", label: "After", choices: [{ value: "a", label: "A" }], default: "a" };
+    const parts = settingParts(settingBlocks([delegation, after, scoutProfile, advisorProfile, after], groups));
+    expect(parts.map((part) => (part.kind === "group" ? part.group.id : ids(part.settings).join("+")))).toEqual(["delegation+after", "scout", "advisor", "after"]);
+  });
+
+  test("only a choice the plugin asks to draw as a switch gets one", () => {
+    expect(segmentedOptionsOf(delegation as PluginChoiceProfileSetting)?.map(({ value }) => value)).toEqual(["when-it-helps", "lead"]);
+    expect(segmentedOptionsOf(scoutTakes as PluginChoiceProfileSetting)).toBeNull();
   });
 });

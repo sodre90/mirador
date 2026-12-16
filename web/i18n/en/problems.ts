@@ -469,6 +469,8 @@ export const problems = {
   pluginRequiredSettingNeedsNewerApi: (brought: number, named: number) => `plugin.json makes a profile setting required, which plugin API ${brought} brought; it names API ${named}`,
   pluginProfileSettingGroupsNeedNewerApi: (brought: number, named: number) =>
     `plugin.json uses grouped profile settings, all-profiles, effort choices or legacyId, which plugin API ${brought} brought; it names API ${named}`,
+  pluginSettingLayoutNeedsNewerApi: (brought: number, named: number) =>
+    `plugin.json shows a profile setting by a choice's value or draws a choice as a switch, which plugin API ${brought} brought; it names API ${named}`,
   pluginGuideNeedsNewerApi: (brought: number, named: number) => `plugin.json names a guide, which plugin API ${brought} brought; it names API ${named}`,
   pluginScopeNeedsNewerApi: (brought: number, named: number) => `plugin.json sets scope or defaultWorkspaces, which plugin API ${brought} brought; it names API ${named}`,
   pluginStatuslineNeedsNewerApi: (brought: number, named: number) =>

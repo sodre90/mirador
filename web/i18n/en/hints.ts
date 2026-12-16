@@ -52,6 +52,8 @@ export const hints = {
   pluginTextSetting: "Write $NAME to use a variable of this profile's environment, e.g. $LLM_GATEWAY_KEY.",
   conversationPluginSetting:
     "For this conversation only. “From the profile” follows what the profile sets in Profiles. A choice under “This conversation only” holds until you switch profile or press ×.",
+  conversationPluginSwitch:
+    "For this conversation only. Picking what the profile sets in Profiles follows the profile again. Another choice holds until you switch profile or press ×.",
   configOption:
     "The agent offers this setting for the session. Changing it sends the new value to the agent (ACP session/set_config_option), which applies it to this conversation.",
   dismissNewerVersion: "Hides this until there is something newer still. Settings › About keeps showing it.",

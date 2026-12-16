@@ -37,7 +37,6 @@ export const chat: Messages["chat"] = {
     overriddenCount: (count) => `${count} felülírva`,
     closePluginSettings: "Bővítmény beállításainak bezárása",
     pluginSettingsOf: (plugin) => `Bővítmény beállításai: ${plugin}`,
-    nothingConfigured: "Nincs beállítva",
   },
   tool: {
     input: "bemenet",

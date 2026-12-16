@@ -110,7 +110,7 @@ test("grouped profile settings support all-profiles, effort choices, progressive
     await advisorGroup.getByLabel("Profile Advisor · Profile").selectOption({ label: "AdvisorBot" });
     await main.getByRole("button", { name: "Save" }).click();
     await expect(main.locator(".saved")).toHaveText("Saved");
-    await expect(rolesRow.locator(".plugin-summary")).toHaveText("Scout: Main (opus · high) · Advisor: AdvisorBot");
+    await expect(rolesRow.locator(".plugin-summary")).toHaveText("Scout and Advisor");
     await main.getByRole("button", { name: "Close" }).click();
   });
 
@@ -126,7 +126,7 @@ test("grouped profile settings support all-profiles, effort choices, progressive
     const settings = await conversationSettings(page);
     await expect(settings.getByLabel("Scout · Profile", { exact: true })).toHaveCount(0);
     const rolesPluginRow = settings.locator('.conversation-plugin-row[data-plugin="roles"]');
-    await expect(rolesPluginRow.locator(".conversation-plugin-summary")).toHaveText("Scout: Main (opus · high) · Advisor: AdvisorBot");
+    await expect(rolesPluginRow.locator(".conversation-plugin-summary")).toHaveText("Scout and Advisor");
 
     const panel = await conversationPluginSettings(page, "Roles");
     await expect(choiceFromTheProfile(panel.getByLabel("Scout · Profile", { exact: true }))).toHaveText("Main (this profile)");

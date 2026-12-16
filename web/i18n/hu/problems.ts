@@ -461,6 +461,8 @@ export const problems: Messages["problems"] = {
   pluginRequiredSettingNeedsNewerApi: (brought, named) => `a plugin.json kötelezővé tesz egy profilbeállítást, ami a bővítmény-API ${brought}. változatával jelent meg; a megadott API: ${named}`,
   pluginProfileSettingGroupsNeedNewerApi: (brought, named) =>
     `a plugin.json csoportosított profilbeállításokat, all-profiles, erőfeszítés-választást vagy legacyId-t használ, ami a bővítmény-API ${brought}. változatával jelent meg; a megadott API: ${named}`,
+  pluginSettingLayoutNeedsNewerApi: (brought, named) =>
+    `a plugin.json egy választás értékétől teszi függővé egy profilbeállítás megjelenését, vagy kapcsolóként rajzol egy választást, ami a bővítmény-API ${brought}. változatával jelent meg; a megadott API: ${named}`,
   pluginGuideNeedsNewerApi: (brought, named) => `a plugin.json útmutatót nevez meg, ami a bővítmény-API ${brought}. változatával jelent meg; a megadott API: ${named}`,
   pluginScopeNeedsNewerApi: (brought, named) => `a plugin.json scope vagy defaultWorkspaces mezőt ad meg, ami a bővítmény-API ${brought}. változatával jelent meg; a megadott API: ${named}`,
   pluginStatuslineNeedsNewerApi: (brought, named) =>

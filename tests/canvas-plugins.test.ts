@@ -1282,6 +1282,43 @@ describe("loading canvas plugins", () => {
     expect(collidingLegacy.problems).toHaveLength(1);
   });
 
+  test("a profile setting may show for a choice's value, and a choice of two or three may be drawn as a switch, from plugin API 38", async () => {
+    const delegation = {
+      id: "delegation",
+      label: "Delegation",
+      display: "segmented",
+      choices: [
+        { value: "helps", label: "When it helps" },
+        { value: "lead", label: "Lead and delegate" },
+      ],
+      default: "helps",
+    };
+    const takes = { id: "takes", label: "Takes", shownWhen: { setting: "delegation", is: "lead" }, choices: [{ value: "wide", label: "Wide" }], default: "wide" };
+    const withSettings = (profileSettings: unknown[], api = 38) => boardCopy((manifest) => ({ ...manifest, api, profileSettings }));
+    expect((await loadPlugins(withSettings([delegation, takes]))).problems).toEqual([]);
+    expect((await loadPlugins(withSettings([delegation, takes], 37))).problems[0]!.message).toBe(
+      "plugin.json shows a profile setting by a choice's value or draws a choice as a switch, which plugin API 38 brought; it names API 37",
+    );
+    expect((await loadPlugins(withSettings([{ ...delegation, display: undefined }, takes], 37))).problems[0]!.message).toContain("which plugin API 38 brought");
+    expect((await loadPlugins(withSettings([delegation], 37))).problems[0]!.message).toContain("which plugin API 38 brought");
+    expect((await loadPlugins(withSettings([{ ...delegation, choices: [...delegation.choices, { value: "solo", label: "Alone" }] }]))).problems).toEqual([]);
+    expect((await loadPlugins(withSettings([{ ...delegation, display: undefined }, { ...takes, shownWhen: undefined }], 37))).problems).toEqual([]);
+
+    const refused = [
+      [delegation, { ...takes, shownWhen: { setting: "delegation", is: "never" } }],
+      [delegation, { ...takes, shownWhen: { setting: "takes", is: "wide" } }],
+      [delegation, { ...takes, shownWhen: { setting: "missing", is: "lead" } }],
+      [{ ...delegation, shownWhen: { setting: "takes", is: "wide" } }, takes],
+      [{ id: "who", label: "Who", choices: "all-profiles", default: "" }, { ...takes, shownWhen: { setting: "who", is: "" } }],
+      [{ ...delegation, choices: [...delegation.choices, { value: "c", label: "C" }, { value: "d", label: "D" }] }, takes],
+      [{ ...delegation, choices: [delegation.choices[0]], default: "helps" }, { ...takes, shownWhen: undefined }],
+      [{ ...delegation, display: "tabs" }, takes],
+      [{ id: "who", label: "Who", choices: "all-profiles", default: "", display: "segmented" }],
+      [{ id: "on", label: "On", kind: "toggle", default: "on", display: "segmented" }],
+    ];
+    for (const profileSettings of refused) expect((await loadPlugins(withSettings(profileSettings))).problems).toHaveLength(1);
+  });
+
   test("an item opens with the room a setting of its plugin says only if that setting's choices are the rooms", async () => {
     const elsewhere = boardCopy((manifest) => ({ ...manifest, settings: [{ ...roomSetting, choices: [...roomSetting.choices, { value: "elsewhere", label: "Elsewhere" }] }] }), reportOpeningWith('{ setting: "open-reports" }'));
     expect((await loadPlugins(elsewhere)).problems.map(({ message }) => message)).toEqual([

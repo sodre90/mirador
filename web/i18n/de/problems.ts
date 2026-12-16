@@ -466,6 +466,8 @@ export const problems: Messages["problems"] = {
   pluginRequiredSettingNeedsNewerApi: (brought, named) => `plugin.json macht eine Profileinstellung zur Pflicht, was Plugin-API ${brought} eingeführt hat; sie nennt API ${named}`,
   pluginProfileSettingGroupsNeedNewerApi: (brought, named) =>
     `plugin.json nutzt gruppierte Profileinstellungen, all-profiles, Denkaufwand-Optionen oder legacyId, was Plugin-API ${brought} eingeführt hat; sie nennt API ${named}`,
+  pluginSettingLayoutNeedsNewerApi: (brought, named) =>
+    `plugin.json zeigt eine Profileinstellung abhängig vom Wert einer Auswahl oder stellt eine Auswahl als Schalter dar, was Plugin-API ${brought} eingeführt hat; sie nennt API ${named}`,
   pluginGuideNeedsNewerApi: (brought, named) => `plugin.json nennt eine Anleitung, was Plugin-API ${brought} eingeführt hat; sie nennt API ${named}`,
   pluginScopeNeedsNewerApi: (brought, named) => `plugin.json setzt scope oder defaultWorkspaces, was Plugin-API ${brought} eingeführt hat; sie nennt API ${named}`,
   pluginStatuslineNeedsNewerApi: (brought, named) =>
