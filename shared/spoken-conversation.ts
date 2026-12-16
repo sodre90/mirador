@@ -1,4 +1,4 @@
-import { answerPicking, answersSummary, questionsOf } from "./ask.ts";
+import { answerPicking, answersSummary, asksSecret, questionsOf } from "./ask.ts";
 import type { AskAnswerEntry, AskItem, AskQuestion, StoredEvent } from "./model.ts";
 import { heardChoice, heardSeveral, otherOptionsSentences, questionSentences, spokenLabel, type OfferedOptions } from "./spoken-asks.ts";
 import { inEnglish, nothingToSend, spokenCommand } from "./spoken-commands.ts";
@@ -13,9 +13,9 @@ export type ReadingOutcome = { kind: "heard" } | { kind: "stopped" } | { kind: "
 
 /**
  * Where a spoken conversation is: waiting to be taken up, listening, waiting on the agent, speaking, or waiting for an
- * approval that has to be given on the screen.
+ * approval that has to be given on the screen, or for a secret the agent asked for to be typed there.
  */
-export type SpokenPhase = "idle" | "listening" | "working" | "speaking" | "waiting-for-approval";
+export type SpokenPhase = "idle" | "listening" | "working" | "speaking" | "waiting-for-approval" | "waiting-for-a-typed-answer";
 
 export interface SpokenState {
   phase: SpokenPhase;
@@ -67,8 +67,10 @@ const SEVERAL_HELP = [
 ];
 export const NO_REPLY = ["The agent stopped without a reply."];
 export const APPROVAL_NEEDED = ["The agent is waiting for your approval on the screen."];
+export const TYPED_ANSWER_NEEDED = ["The agent is asking for a secret. Type your answer on the screen."];
 const NOTHING_TO_REPEAT = ["There is no reply to repeat yet."];
 export const NOT_CONNECTED = "Not sent: the machine is not connected.";
+const WAITING_ON_THE_TURN = new Set<SpokenPhase>(["working", "waiting-for-approval", "waiting-for-a-typed-answer"]);
 
 /** What the conversation follows of what is shown: its events and timeline, the question waiting, and approvals. */
 export interface ConversationView {
@@ -118,11 +120,12 @@ export class SpokenConversation {
     return this.state.phase;
   }
 
-  /** The big button: talk, finish talking, or cut a reading short to talk. */
+  /** The big button: talk, finish talking, or cut a reading short to talk; never while a secret waits to be typed. */
   tap() {
     if (this.state.phase === "listening") return this.effects.stopListening();
     if (this.state.phase === "speaking") this.effects.stopSpeaking();
     if (this.state.phase === "working") return;
+    if (this.state.phase === "waiting-for-a-typed-answer") return void this.effects.say("typed-answer", TYPED_ANSWER_NEEDED);
     void this.listen(this.effects.now() + KEEP_LISTENING_MS);
   }
 
@@ -217,24 +220,29 @@ export class SpokenConversation {
   /** The turn the message started ended: its last reply, if it has one, is read, then the microphone opens again. */
   turnEnded(reply: { key: string; text: string } | null) {
     this.effects.ticking(false);
-    if (this.state.phase !== "working" && this.state.phase !== "waiting-for-approval") return;
+    if (!WAITING_ON_THE_TURN.has(this.state.phase)) return;
     this.answering = null;
     if (!reply) return void this.sayThenListen("no-reply", NO_REPLY);
     this.lastReply = reply;
     void this.readThenListen(reply);
   }
 
-  /** The agent asks something while it works: asked aloud, a question at a time, and answered by voice. */
+  /**
+   * The agent asks something while it works: asked aloud, a question at a time, and answered by voice. A secret is never
+   * said: the conversation points to the screen once, and waits for it to be typed there.
+   */
   asked(item: AskItem) {
     if (this.state.phase !== "working" || this.answering || this.takenUp.has(item.id) || questionsOf(item).length === 0) return;
     this.takenUp.add(item.id);
     this.effects.ticking(false);
+    if (asksSecret(item)) return this.waitForATypedAnswer();
     this.answering = { item, position: 0, answers: [], offered: "all", said: [] };
     this.askAloud(this.answering);
   }
 
   /** The question was answered or withdrawn some other way, as on the screen. */
   askGone(itemId: string) {
+    if (this.state.phase === "waiting-for-a-typed-answer") return this.working();
     if (this.answering?.item.id !== itemId) return;
     this.answering = null;
     this.round++;
@@ -249,6 +257,11 @@ export class SpokenConversation {
     this.effects.ticking(false);
     this.set({ phase: "waiting-for-approval" });
     void this.effects.say("approval", APPROVAL_NEEDED);
+  }
+
+  private waitForATypedAnswer() {
+    this.set({ phase: "waiting-for-a-typed-answer" });
+    void this.effects.say("typed-answer", TYPED_ANSWER_NEEDED);
   }
 
   private working() {
