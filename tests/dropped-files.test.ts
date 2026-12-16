@@ -3,7 +3,7 @@ import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { copyNameOf, DroppedFiles, MAX_DROPPED_FILE_BYTES } from "../host/dropped-files.ts";
-import { copyingPlaceholder, nonImagesDropped, pathToInsert, withPathOfCopy } from "../web/dropped-files.ts";
+import { copyingPlaceholder, goesInAsImage, nonImagesDropped, pathToInsert, withPathOfCopy } from "../web/dropped-files.ts";
 
 const conversationId = "0b6f2c1e-58d4-4a8e-9a43-4d2b8c6f0e11";
 let directory: string;
@@ -72,6 +72,19 @@ const dropped = (file: File, isDirectory = false) => ({ kind: "file", webkitGetA
 
 test("of a drop, images are left to go in as images, other files are copied, and folders are named as ones that can't go in", () => {
   const log = new File(["a line"], "server.log", { type: "text/plain" });
-  const items = [dropped(new File(["png"], "shot.png", { type: "image/png" })), dropped(log), dropped(new File([], "logs"), true), { kind: "string", webkitGetAsEntry: () => null, getAsFile: () => null }];
-  expect(nonImagesDropped({ items } as unknown as DataTransfer)).toEqual({ files: [log], folders: ["logs"] });
+  const svg = new File(["<svg/>"], "logo.svg", { type: "image/svg+xml" });
+  const items = [
+    dropped(new File(["png"], "shot.png", { type: "image/png" })),
+    dropped(log),
+    dropped(svg),
+    dropped(new File([], "logs"), true),
+    { kind: "string", webkitGetAsEntry: () => null, getAsFile: () => null },
+  ];
+  expect(nonImagesDropped({ items } as unknown as DataTransfer)).toEqual({ files: [log, svg], folders: ["logs"] });
+});
+
+test("only images of the types the agent takes go in as images, and any other image as the path of a copy", () => {
+  const ofType = (type: string) => new File(["x"], "file", { type });
+  expect(["image/png", "image/jpeg", "image/gif", "image/webp"].map(ofType).every(goesInAsImage)).toBe(true);
+  expect(["image/svg+xml", "image/bmp", "image/heic", "image/tiff", "text/plain", ""].map(ofType).filter(goesInAsImage)).toEqual([]);
 });

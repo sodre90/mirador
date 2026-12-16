@@ -9,6 +9,7 @@ const host = new TestHost();
 const model = new ScriptedModel();
 const PROFILE = "scripted opencode";
 const LOG = "first line\nsecond line, with ő\n";
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16"/></svg>';
 
 // The second test uses the workspace and the profile the first one adds.
 test.describe.configure({ mode: "serial" });
@@ -25,7 +26,7 @@ test.afterAll(async () => {
 const composer = (page: Page) => page.locator(".composer:visible textarea");
 const literally = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-test("a file dropped on the message box goes in as the path of a copy on the host, and an image dropped with it as an image", async ({ page }) => {
+test("a file dropped on the message box goes in as the path of a copy on the host, an SVG too, and a PNG dropped with it as an image", async ({ page }) => {
   await signIn(page, host);
   await addWorkspace(page, host.projectDir);
   const dialog = await createProfile(page, PROFILE, scriptedOpencodeEnvironment(model, host.root), "", "opencode");
@@ -41,10 +42,15 @@ test("a file dropped on the message box goes in as the path of a copy on the hos
   });
 
   await composer(page).fill("Look at ");
-  await dropFiles(composer(page), [{ name: "screenshot.png" }, { name: "server.log", text: LOG }, { name: "build output.log", text: "built\n" }]);
+  await dropFiles(composer(page), [
+    { name: "screenshot.png" },
+    { name: "server.log", text: LOG },
+    { name: "build output.log", text: "built\n" },
+    { name: "logo.svg", text: SVG, type: "image/svg+xml" },
+  ]);
 
   await test.step("while the files are copied, placeholders hold their places and the message can't go yet", async () => {
-    await expect(composer(page)).toHaveValue("Look at [Image #1] [Copying #1: server.log…] [Copying #2: build output.log…] ");
+    await expect(composer(page)).toHaveValue("Look at [Image #1] [Copying #1: server.log…] [Copying #2: build output.log…] [Copying #3: logo.svg…] ");
     await expect(page.locator(".composer:visible .send")).toBeDisabled();
     await expect(page.locator(".pasted-images .thumbnail"), "the image goes in as a pasted one does").toHaveCount(1);
     await expect(page.locator(".composer-problem")).toHaveCount(0);
@@ -53,16 +59,17 @@ test("a file dropped on the message box goes in as the path of a copy on the hos
   const copyOf = (name: string) => `${literally(copies)}${literally(sep)}[^${literally(sep)}]+${literally(sep)}${literally(name)}`;
   const serverLog = copyOf("server.log");
   const buildLog = copyOf("build output.log");
+  const logoSvg = copyOf("logo.svg");
   await test.step("then each placeholder becomes the path of the file's copy, quoted when it has a space", async () => {
     release();
-    await expect(composer(page)).toHaveValue(new RegExp(`^Look at \\[Image #1\\] ${serverLog} "${buildLog}" $`));
+    await expect(composer(page)).toHaveValue(new RegExp(`^Look at \\[Image #1\\] ${serverLog} "${buildLog}" ${logoSvg} $`));
     const [, serverLogCopy] = /\] (\S+) "/.exec(await composer(page).inputValue())!;
     expect(readFileSync(serverLogCopy!, "utf8")).toBe(LOG);
   });
 
   await test.step("the agent gets the paths with the message", async () => {
     await composer(page).press("Enter");
-    await expect.poll(() => model.userMessagesInContext().at(-1) ?? "", { timeout: 120_000 }).toMatch(new RegExp(`${serverLog} "${buildLog}"`));
+    await expect.poll(() => model.userMessagesInContext().at(-1) ?? "", { timeout: 120_000 }).toMatch(new RegExp(`${serverLog} "${buildLog}" ${logoSvg}`));
     await waitForTurnToEnd(page);
   });
 });

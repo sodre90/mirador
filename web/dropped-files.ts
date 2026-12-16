@@ -1,17 +1,19 @@
 import { useRef, useState, type Dispatch, type DragEvent, type RefObject, type SetStateAction } from "react";
+import { extensionFor } from "../shared/images.ts";
 import { refusalText } from "./host-error.ts";
 import { insertAtCaret } from "./insert-at-caret.ts";
 
-const isImage = (file: File) => file.type.startsWith("image/");
+/** Only the image types the agent takes; an SVG, a BMP or a HEIC goes in as the path of a copy, as any other file does. */
+export const goesInAsImage = (file: File) => extensionFor(file.type) !== undefined;
 
 /**
- * What a drop carries besides images: files to copy, and folders, which can't be. Read while the drop is handled: its
- * items are gone after that.
+ * What a drop carries besides images that go in as images: files to copy, and folders, which can't be. Read while the
+ * drop is handled: its items are gone after that.
  */
 export function nonImagesDropped(transfer: DataTransfer): { files: File[]; folders: string[] } {
   const dropped = [...transfer.items].filter(({ kind }) => kind === "file").map((item) => ({ entry: item.webkitGetAsEntry(), file: item.getAsFile() }));
   return {
-    files: dropped.flatMap(({ entry, file }) => (file && !entry?.isDirectory && !isImage(file) ? [file] : [])),
+    files: dropped.flatMap(({ entry, file }) => (file && !entry?.isDirectory && !goesInAsImage(file) ? [file] : [])),
     folders: dropped.flatMap(({ entry }) => (entry?.isDirectory ? [entry.name] : [])),
   };
 }
