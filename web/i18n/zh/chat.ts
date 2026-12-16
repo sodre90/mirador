@@ -255,6 +255,7 @@ export const chat: Messages["chat"] = {
     show: (number) => `显示图片 #${number}`,
     remove: (number) => `移除图片 #${number}`,
     uploading: "正在上传…",
+    attachFiles: "附加文件",
     couldNotAttach: (name, problem) => `无法附加 ${name}：${problem}`,
     theImage: "这张图片",
   },

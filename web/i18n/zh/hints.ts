@@ -469,6 +469,7 @@ export const hints: Messages["hints"] = {
   gifProvider: "打开 GIF 选择器或输入 /gif 时，房间搜索哪个 GIF 图库。",
   gifFilter: "GIF 搜索的分级上限。“不过滤”包含所有分级，而不是像 Slack 那样只显示 G 级。",
   gifApiKey: "所选 GIF 服务的 API 密钥。保存在这台机器上且不会再次显示；也可以在 host 环境中设置 KLIPY_API_KEY 或 GIPHY_API_KEY。",
+  attachFiles: "附加文件：图片按粘贴的图片加入，其他文件以其在本机副本的路径加入",
   emojiPicker: "插入表情（或输入 :短代码:）",
   roomReact: "添加回应",
   roomEditMessage: "编辑消息",

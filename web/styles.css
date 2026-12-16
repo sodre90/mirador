@@ -17912,7 +17912,8 @@ input[type="checkbox"][role="switch"]:not(:has(+ .plugin-switch-track)):disabled
 
 /* Emojis: composer picker, :shortcode: suggestions, inline custom emojis, room reactions */
 
-.emoji-button {
+.emoji-button,
+.attach-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -17921,7 +17922,8 @@ input[type="checkbox"][role="switch"]:not(:has(+ .plugin-switch-track)):disabled
   padding: 4px 6px;
 }
 
-.emoji-button .line-icon {
+.emoji-button .line-icon,
+.attach-button .line-icon {
   width: calc(16px * var(--font-scale));
   height: calc(16px * var(--font-scale));
   flex: none;

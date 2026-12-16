@@ -2,7 +2,7 @@ import { useRef, useState, type Dispatch, type DragEvent, type RefObject, type S
 import { refusalText } from "./host-error.ts";
 import { insertAtCaret } from "./insert-at-caret.ts";
 
-const isImage = (file: File) => file.type.startsWith("image/");
+export const isImage = (file: File) => file.type.startsWith("image/");
 
 /**
  * What a drop carries besides images: files to copy, and folders, which can't be. Read while the drop is handled: its
@@ -59,17 +59,26 @@ export function useDroppedFiles(conversationId: string, setText: Dispatch<SetSta
     }
   };
 
+  const add = (files: File[]) => {
+    if (files.length === 0) return;
+    const copies = files.map((file) => ({ file, placeholder: copyingPlaceholder(++filesDropped.current, file.name) }));
+    insertAtCaret(textarea.current, setText, copies.map(({ placeholder }) => `${placeholder} `).join(""));
+    setCopyingCount((count) => count + copies.length);
+    copies.forEach(({ file, placeholder }) => void copy(file, placeholder));
+  };
+
   return {
     copying: copyingCount > 0,
     problem,
     onDrop(event: DragEvent) {
       const { files, folders } = nonImagesDropped(event.dataTransfer);
       setProblem(folders.length > 0 ? `Folders can't go into a message: ${folders.join(", ")}.` : null);
-      if (files.length === 0) return;
-      const copies = files.map((file) => ({ file, placeholder: copyingPlaceholder(++filesDropped.current, file.name) }));
-      insertAtCaret(textarea.current, setText, copies.map(({ placeholder }) => `${placeholder} `).join(""));
-      setCopyingCount((count) => count + copies.length);
-      copies.forEach(({ file, placeholder }) => void copy(file, placeholder));
+      add(files);
+    },
+    /** Files picked with the attach button, which never include folders. */
+    onPicked(files: File[]) {
+      setProblem(null);
+      add(files);
     },
   };
 }

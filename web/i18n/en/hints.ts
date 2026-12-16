@@ -475,6 +475,7 @@ export const hints = {
   gifProvider: "Which GIF library rooms search when you open the GIF picker or run /gif.",
   gifFilter: "Content rating cap for GIF search. Unfiltered includes all ratings rather than Slack's G-only filter.",
   gifApiKey: "Your API key for the chosen GIF provider. Kept on this machine and never shown again; you can also set KLIPY_API_KEY or GIPHY_API_KEY in the host's environment.",
+  attachFiles: "Attach files: images go in as pasted ones, other files as the path of a copy on this machine",
   emojiPicker: "Insert an emoji (or type :shortcode:)",
   roomReact: "Add a reaction",
   roomEditMessage: "Edit message",
