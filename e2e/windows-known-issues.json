@@ -1,1 +1,9 @@
-[]
+[
+  {
+    "file": "advisor-without-result.spec.ts",
+    "title": "an advisor call Claude makes after another tool call in the same reply, left without its result, leaves the turn ending as usual",
+    "failure": "This app must approve shell commands",
+    "reason": "With Claude Code 2.1.348, which the Windows runner installs, the scripted echo ran-$((40+2)) fails with \"This app must approve shell commands that use $ …\", so ran-42 is never printed; on the Mac 2.1.348 leaves the same turn running instead, and 2.1.335 passes it there.",
+    "bead": "vcs-1gumf"
+  }
+]
