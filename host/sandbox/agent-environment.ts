@@ -1,3 +1,4 @@
+import { gzipSync } from "node:zlib";
 import { isModelProviderVariable } from "../../shared/room-agent-setup.ts";
 import { loadsCode, MODEL_KEY_VARIABLES, type ModelKeyVariable } from "../../shared/sandbox.ts";
 import { CANVAS_SERVER_NAME } from "../acp/harnesses.ts";
@@ -114,6 +115,12 @@ export const OPENCODE_CANVAS_PLUGIN_IN_VM = "/mirador/opencode-canvas-plugin";
 
 /** What pi-acp starts for pi in the VM: pi from the tools folder, on the tools folder's Node.js and the model setup Mirador gives it. */
 export const PI_IN_VM = `${SCRIPTS_IN_VM}/pi.sh`;
+
+/**
+ * A Codex model catalog as gzip in base64, which codex.sh unpacks: Linux takes no variable over 128 KiB, and a catalog,
+ * which holds each model's instructions, can be larger.
+ */
+const packedCatalog = (catalogJson: string) => gzipSync(catalogJson).toString("base64");
 
 /** What codex-acp starts for Codex in the VM: writes CODEX_HOME config/auth/catalog as agent user and execs Codex. */
 export const CODEX_IN_VM = `${SCRIPTS_IN_VM}/codex.sh`;
@@ -286,7 +293,7 @@ function ownValuesInVm(kind: SandboxedKind, version: string, { modelBaseUrl, con
       OPENAI_API_KEY: KEY_PLACEHOLDER,
       MIRADOR_CODEX_CONFIG: codexConfigTomlInVm(kind.model, modelBaseUrl, configFolder),
       MIRADOR_CODEX_AUTH: JSON.stringify({ auth_mode: "apikey", OPENAI_API_KEY: KEY_PLACEHOLDER }),
-      ...(kind.model.catalogJson ? { MIRADOR_CODEX_CATALOG: kind.model.catalogJson } : {}),
+      ...(kind.model.catalogJson ? { MIRADOR_CODEX_CATALOG: packedCatalog(kind.model.catalogJson) } : {}),
       MIRADOR_CODEX_NODE: NODE_IN_VM,
     };
   }

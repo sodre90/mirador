@@ -1,6 +1,7 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
+import { linkSignIn } from "./sign-in-link.ts";
 
 export const CODEX_ROOMS_WORKSPACE_SYSTEM_PROMPT =
   "You are an assistant brought into a shared room to work in the room's workspace. Use only the tools offered to you: room_read, room_edit, and room_run act on the room's workspace, and show and ask draw on the canvas. You have no access to the computer you run on.";
@@ -114,21 +115,6 @@ export function formatCodexConfigToml(config: {
     }
   }
   return `${lines.join("\n")}\n`;
-}
-
-/**
- * Links the sign-in rather than copying it: a ChatGPT sign-in's refresh token works once, so a copy that refreshed would
- * leave the user's own Codex signed out. Codex writes the file through the link. Copied where no link can be made.
- */
-function linkSignIn(source: string, destination: string) {
-  rmSync(destination, { force: true });
-  if (!existsSync(source)) return;
-  try {
-    symlinkSync(source, destination);
-  } catch {
-    copyFileSync(source, destination);
-    if (process.platform !== "win32") chmodSync(destination, 0o600);
-  }
 }
 
 function carriedModelProviders(raw: unknown): Record<string, PlainObject> {

@@ -91,7 +91,7 @@ import { mentionSuggestions } from "./mentions.ts";
 import { AntigravityQuotaReader, readAntigravityQuotas, type ModelIdentity } from "./antigravity-quotas.ts";
 import { PlanQuotasByProfile, reportedQuotas } from "./plan-quotas.ts";
 import { finishedReasonOf, turnEndReason, type NotificationReason, type TurnOutcome } from "../shared/system-notifications.ts";
-import { eventsToHandOver, handoverBrief, hasBegunSinceCleared, isHandoverBrief, staysOnItsAgent } from "../shared/agent-moves.ts";
+import { eventsToHandOver, handoverBrief, hasBegunSinceCleared, isHandoverBrief, staysOnItsAgent, tookInAMessageSinceItsMove } from "../shared/agent-moves.ts";
 import { hasRestartBackgroundContext, isRestartNote, mergeRestartBackgroundContext, restartBackgroundNote, type RestartBackgroundContext, type SurvivingAsyncTask } from "../shared/restart-note.ts";
 import { failedToResume, hasBegun, sessionHasRecord, startsANewSession, updatesTheAgentRecords } from "../shared/conversation-begun.ts";
 import { antigravityErrorReplyIn, isAntigravityAuthError } from "../shared/antigravity-error.ts";
@@ -703,6 +703,7 @@ export class ConversationService {
   /** The room agents' and sandboxed workspaces' own processes that started on this computer, as they had no sandbox then. */
   private readonly startedOnThisComputer = new WeakSet<HarnessProcess>();
   private hearWorktreeRemoval: (folderId: string) => void = () => {};
+  private hearAgentUpdate: (harness: UpdatableHarness) => void = () => {};
   private deletesWithAllItHolds: (conversationId: string, options: DeleteOptions) => void = (conversationId, options) => this.delete(conversationId, options);
   /** The turns the previous host died in the middle of, whose replies, if owed, say they failed. */
   private readonly turnsCutShortByCrash: Set<string>;
@@ -1348,6 +1349,11 @@ export class ConversationService {
   /** Deletes the conversation as the user's delete does, its terminals, documents, questions and side chats with it. */
   deleteWithAllItHolds(conversationId: string) {
     this.deletesWithAllItHolds(conversationId, {});
+  }
+
+  /** The server hears of an agent update that finished, to look again at what it shows of that agent. */
+  hearAgentUpdatesWith(hearAgentUpdate: (harness: UpdatableHarness) => void) {
+    this.hearAgentUpdate = hearAgentUpdate;
   }
 
   /** What keeps documents in a worktree hears that its folder is gone, so nothing is left open or stored for it. */
@@ -2659,7 +2665,6 @@ export class ConversationService {
       this.forgetContextUsage(conversationId);
       this.promptCacheKeepAlive.disarm(conversationId);
     }
-    if (beginsANewSession && conversation.sideChatOf) runtime.sideChatHandover = this.sideChatHandoverFor(conversation);
     runtime.reportedModel = undefined;
     this.save({
       ...conversation,
@@ -4519,7 +4524,6 @@ export class ConversationService {
           ...problemEvent({ code: "could-not-resume", ...causeOf(error, errorMessage(error)) }),
           ...(handsOver && { handsOver: true as const }),
         });
-        if (conversation.sideChatOf) runtime.sideChatHandover = this.sideChatHandoverFor(conversation);
       }
     }
 
@@ -4530,6 +4534,7 @@ export class ConversationService {
     this.muteNotifier(conversation, created.sessionId);
     this.bindSession(conversationId, created.sessionId, created.configOptions);
     runtime.roomContextLost = Boolean(conversation.roomId) && (!isFirstSession || this.contextClearedBefore(conversationId) || this.startedANewSessionBefore(conversationId));
+    if (conversation.sideChatOf && this.owesSideChatBrief(conversationId)) runtime.sideChatHandover = this.sideChatHandoverFor(conversation);
     const applyingProfile = isFirstSession || applyProfile;
     const toRestore = setupKept ? conversation.configOptions : choicesBesideMode(conversation.configOptions);
     if (conversation.sideChatOf) {
@@ -4610,14 +4615,16 @@ export class ConversationService {
 
   /**
    * Refuses a second updater of an agent while one runs; the function it returns ends the claim with the updater's exit,
-   * after which a successful update starts that agent's processes again on the new program once idle.
+   * after which a successful update starts that agent's processes again on the new program once idle, and is heard of.
    */
   private claimAgentUpdate(harness: UpdatableHarness, program: string): (exitCode: number | null) => void {
     if (this.agentsBeingUpdated.has(harness)) throw new HostProblemError({ code: "agent-update-running", program });
     this.agentsBeingUpdated.add(harness);
     return (exitCode) => {
       this.agentsBeingUpdated.delete(harness);
-      if (exitCode === 0) this.restartAgentOnceIdle(harness);
+      if (exitCode !== 0) return;
+      this.restartAgentOnceIdle(harness);
+      this.hearAgentUpdate(harness);
     };
   }
 
@@ -5931,6 +5938,11 @@ export class ConversationService {
   /** Whether the conversation moved to a session of its own since it began, which holds nothing it was told in an earlier one. */
   private startedANewSessionBefore(conversationId: string) {
     return this.store.listEventsOfTypes(conversationId, ["profile-changed", "error"]).some(({ event }) => startsANewSession(event));
+  }
+
+  /** A side chat's agent hears what it is with its first message on a session it began, or moved to, until it took one in. */
+  private owesSideChatBrief(conversationId: string) {
+    return !tookInAMessageSinceItsMove(this.store.listEventsOfTypes(conversationId, ["profile-changed", "error", "turn-end"]));
   }
 
   private takeRoomContextLost(runtime: Runtime) {

@@ -427,6 +427,34 @@ test("a side chat whose profile switch cannot resume its session is told again w
   expect(first!.prompts).toHaveLength(2);
 });
 
+test("a side chat whose profile switch starts a fresh session is told again what it is after a restart before its next message", async () => {
+  const { store, conversations, conversation, agents } = serviceOn([
+    { id: "p1", name: "Claude A", harness: "claude", environment: `CLAUDE_CONFIG_DIR=${join(scratch, "claude-side-restart-a")}` },
+    { id: "p2", name: "Claude B", harness: "claude", environment: `CLAUDE_CONFIG_DIR=${join(scratch, "claude-side-restart-b")}` },
+  ]);
+  const [first] = agents;
+  await conversations.send(conversation.id, "plan the parser", []);
+  await until(() => first!.prompts.length === 1 && conversations.get(conversation.id).status === "idle");
+  const sideChat = conversations.startSideChat(conversation.id, "What does this do");
+  await until(() => first!.prompts.length === 2 && conversations.get(sideChat.id).status === "idle");
+  await conversations.setProfile(sideChat.id, "p2");
+  await until(() => conversations.get(sideChat.id).status === "idle");
+
+  const restarted = new ConversationService(store, new Hub(), loadConfig({ MIRADOR_DATA_DIR: join(scratch, `data-${crypto.randomUUID()}`) }), { mute() {}, unmute() {} } as never, {} as never, {} as never, new SystemNotifications(store, new Hub()));
+  const second = agentOf("claude", "p2-after-restart");
+  (restarted as unknown as { agentProcesses: Map<string, unknown> }).agentProcesses.set("p2", second.agent);
+  await restarted.send(sideChat.id, "and now", []);
+  await until(() => second.prompts.length === 1 && restarted.get(sideChat.id).status === "idle");
+  const prompt = second.prompts[0]!;
+  expect(prompt.some((text) => text.includes("<mirador-side-chat>") && text.includes("User: plan the parser"))).toBe(true);
+  expect(prompt.some((text) => text.includes("<mirador-handover>") && text.includes("User: What does this do"))).toBe(true);
+  expect(prompt.at(-1)).toBe("and now");
+
+  await restarted.send(sideChat.id, "and then", []);
+  await until(() => second.prompts.length === 2 && restarted.get(sideChat.id).status === "idle");
+  expect(second.prompts[1]).toEqual(["and then"]);
+});
+
 test("a session whose resume fails as the next message opens it, after a restart, hears the conversation before that message, and the message once", async () => {
   const { store, conversations, conversation, agents } = serviceOn([{ id: "p1", name: "Claude", harness: "claude" }]);
   const [first] = agents;

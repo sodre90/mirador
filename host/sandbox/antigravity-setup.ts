@@ -94,15 +94,15 @@ function parseModelList(raw: string | undefined): string[] {
     .filter(Boolean);
 }
 
+/** agy sends a `gemini-api://` address whole as the model's name, so only a plain model name reaches the proxy as one. */
+const plainModelName = (modelName: unknown) => (typeof modelName === "string" && !modelName.includes("://") ? modelName.trim() : "");
+
+/** agy's custom models by the names they go by: their keys in `customModelsConfig.customModels`, and the models they name. */
 function customModelIdsOf(customModelsConfig: unknown): string[] {
-  if (!isJsonObject(customModelsConfig)) return [];
-  const models = customModelsConfig.models;
-  if (!Array.isArray(models)) return [];
-  return models.flatMap((entry) => {
-    if (!isJsonObject(entry)) return [];
-    const id = typeof entry.modelId === "string" ? entry.modelId : typeof entry.id === "string" ? entry.id : null;
-    return id?.trim() ? [id.trim()] : [];
-  });
+  if (!isJsonObject(customModelsConfig) || !isJsonObject(customModelsConfig.customModels)) return [];
+  return Object.entries(customModelsConfig.customModels)
+    .flatMap(([id, entry]) => [id.trim(), isJsonObject(entry) ? plainModelName(entry.modelName) : ""])
+    .filter(Boolean);
 }
 
 function safeBaseSettings(userSettings: JsonObject | null, inRoom: boolean): JsonObject {

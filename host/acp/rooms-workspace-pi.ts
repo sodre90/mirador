@@ -2,6 +2,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, w
 import { join } from "node:path";
 import { ROOMS_WORKSPACE_CANVAS_TOOLS } from "../canvas/tool-names.ts";
 import { piAgentFolderOf } from "../sandbox/pi-setup.ts";
+import { linkSignIn } from "./sign-in-link.ts";
 
 /** The settings that choose pi's model and how it asks for it; everything else stays out of a brought pi session. */
 const KEPT_SETTINGS = ["defaultProvider", "defaultModel", "defaultThinkingLevel", "enabledModels", "compaction", "httpIdleTimeoutMs", "retry"];
@@ -37,7 +38,7 @@ function mirrorSecretFile(source: string, destination: string) {
 
 /**
  * Prepares an isolated PI_CODING_AGENT_DIR for a brought pi agent working in a room's workspace, carrying over only
- * provider/model config (models.json, auth.json, and model-selection keys of settings.json) with no user mcp.json,
+ * provider/model config (models.json, the auth.json sign-in, linked, and model-selection keys of settings.json) with no user mcp.json,
  * extensions, skills, prompts or instruction files, and sets the pi-acp lockdown environment variables.
  */
 export function piRoomsWorkspaceEnvironment(
@@ -48,7 +49,7 @@ export function piRoomsWorkspaceEnvironment(
   const sourceDir = piAgentFolderOf(environment);
   mkdirSync(isolatedDir, { recursive: true, mode: 0o700 });
   mirrorSecretFile(join(sourceDir, "models.json"), join(isolatedDir, "models.json"));
-  mirrorSecretFile(join(sourceDir, "auth.json"), join(isolatedDir, "auth.json"));
+  linkSignIn(join(sourceDir, "auth.json"), join(isolatedDir, "auth.json"));
   const userSettings = readJsonObject(join(sourceDir, "settings.json"));
   const keptSettings: JsonObject = { quietStartup: true };
   if (userSettings) {
