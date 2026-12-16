@@ -1,4 +1,5 @@
-import { mkdirSync, realpathSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { addWorkspace, clickWorkspaceButton, createProfile, sendMessage, signIn, signInWithWorkspace, startConversation, waitForTurnToEnd, conversationSettings } from "./helpers.ts";
@@ -93,6 +94,10 @@ test("a begun conversation moves to another opencode profile in another session 
   });
 });
 
+/** A running opencode keeps its database open, which Windows won't let a test delete, so the sessions go from it instead. */
+const forgetOpencodeSessions = (root: string) =>
+  execFileSync("bun", [join(import.meta.dirname, "forget-opencode-sessions.ts"), join(root, "opencode-data", "opencode", "opencode.db")]);
+
 test("a profile switch in the same session folder whose agent cannot resume starts a fresh session that gets the conversation so far as text", async ({ page }) => {
   await signInWithWorkspace(page, host);
   const root = join(host.root, "opencode-lost");
@@ -109,7 +114,7 @@ test("a profile switch in the same session folder whose agent cannot resume star
   await waitForTurnToEnd(page);
 
   await test.step("the session is gone from the profile's store, so the switch starts fresh", async () => {
-    rmSync(join(root, "opencode-data"), { recursive: true, force: true });
+    forgetOpencodeSessions(root);
     await (await profile()).selectOption({ label: "Larch" });
     await expect(agent).toHaveAttribute("data-agent", "opencode");
     await expect(page.locator(".timeline:visible")).toContainText("Could not resume the previous agent session");
