@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -250,6 +251,30 @@ test("a switch away from a deleted codex profile resumes its session where the n
   await until(() => conversations.get(conversation.id).status === "idle");
   const moved = store.listEvents(conversation.id).findLast(({ event }) => event.type === "profile-changed")?.event;
   expect(moved).toMatchObject({ profileName: "Codex B" });
+  expect(moved).not.toHaveProperty("freshSession");
+  expect(second!.resumed).toEqual(["p1-session-1"]);
+});
+
+test("a switch away from a deleted opencode profile resumes its session where opencode 2.x keeps it in the new profile's store", async () => {
+  const dataHome = join(scratch, `opencode-shared-${crypto.randomUUID()}`);
+  const { store, conversations, conversation, agents } = serviceOn([
+    { id: "p1", name: "opencode A", harness: "opencode", environment: `XDG_DATA_HOME=${dataHome}` },
+    { id: "p2", name: "opencode B", harness: "opencode", environment: `XDG_DATA_HOME=${dataHome}` },
+  ]);
+  const [first, second] = agents;
+  await conversations.send(conversation.id, "plan the parser", []);
+  await until(() => first!.prompts.length === 1 && conversations.get(conversation.id).status === "idle");
+  mkdirSync(join(dataHome, "opencode"), { recursive: true });
+  const database = new Database(join(dataHome, "opencode", "opencode.db"));
+  database.run("CREATE TABLE session_v2 (id TEXT PRIMARY KEY)");
+  database.run("INSERT INTO session_v2 (id) VALUES ('p1-session-1')");
+  database.close();
+  store.deleteProfile("p1");
+
+  await conversations.setProfile(conversation.id, "p2");
+  await until(() => conversations.get(conversation.id).status === "idle");
+  const moved = store.listEvents(conversation.id).findLast(({ event }) => event.type === "profile-changed")?.event;
+  expect(moved).toMatchObject({ profileName: "opencode B" });
   expect(moved).not.toHaveProperty("freshSession");
   expect(second!.resumed).toEqual(["p1-session-1"]);
 });

@@ -7,7 +7,6 @@ import { COMPACT_COMMAND } from "../shared/slash-commands.ts";
 import { harnessLabels, type Conversation, type ContextUsage, type KeptWarm, type PlanQuotas, type PluginContextHint, type PluginStatuslineChips, type PromptCacheStats, type QuotaWindow, type StatuslineRender } from "../shared/model.ts";
 import type { CanvasPlugins } from "./canvas/plugins.ts";
 import { AntigravityCacheReader, cacheStatsFromTurnEvents } from "./antigravity-cache.ts";
-import { antigravityAppDataDir } from "./antigravity-subagents.ts";
 import { claudeTranscriptEnd, promptCacheOf } from "./claude-transcript.ts";
 import { profileEnvironment } from "./acp/harnesses.ts";
 import type { ConversationService } from "./conversations.ts";
@@ -217,7 +216,7 @@ export class StatuslineService {
       currentGitBranch(directory),
       configDir && this.runsUserCommands && runsClaudeCode && !this.inSandbox(conversation) ? statusLineCommandIn(configDir) : null,
       configDir && runsClaudeCode && conversation.acpSessionId ? claudeTranscriptEnd(configDir, conversation.acpSessionId).then(promptCacheOf) : null,
-      this.antigravityCacheStats(conversation, environment, keptWarm),
+      this.antigravityCacheStats(conversation, keptWarm),
       this.plugins.contextHints(conversationId),
     ]);
     const contextHints = offeringCompactWhereItCan(pluginHints, () => this.conversations.agentHasCommand(conversationId, COMPACT_COMMAND));
@@ -234,14 +233,21 @@ export class StatuslineService {
     return "output" in result ? { ...facts, output: result.output, error: null } : { ...facts, output: null, error: result.error, errorAbout: result.errorAbout };
   }
 
-  private async antigravityCacheStats(conversation: Conversation, environment: Record<string, string> | null, keptWarm: KeptWarm | null): Promise<PromptCacheStats | null> {
+  private async antigravityCacheStats(conversation: Conversation, keptWarm: KeptWarm | null): Promise<PromptCacheStats | null> {
     if (conversation.harness !== "antigravity") return null;
-    const fromTranscript =
-      environment && conversation.acpSessionId
-        ? await this.antigravityCache.statsOf(antigravityAppDataDir(environment), conversation.acpSessionId, keptWarm)
-        : null;
+    const appDataDir = conversation.acpSessionId ? this.antigravityAppDataDirOf(conversation) : null;
+    const fromTranscript = appDataDir && conversation.acpSessionId ? await this.antigravityCache.statsOf(appDataDir, conversation.acpSessionId, keptWarm) : null;
     if (fromTranscript) return fromTranscript;
     return cacheStatsFromTurnEvents(this.store.listEventsOfTypes(conversation.id, ["turn-end", "context-cleared", "profile-changed"]), keptWarm);
+  }
+
+  /** None where the profile's environment no longer parses, as its folder then can't be told. */
+  private antigravityAppDataDirOf(conversation: Conversation) {
+    try {
+      return this.conversations.antigravityAppDataDirOf(conversation);
+    } catch {
+      return null;
+    }
   }
 
   /** The owner's statusline command would run on this computer in a workspace that a sandboxed room's or workspace's agents write. */

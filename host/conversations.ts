@@ -163,7 +163,7 @@ import { claudeConfigDir } from "./terminal-sessions.ts";
 import { TerminalWork, updatesAfter } from "./terminal-catch-up.ts";
 import { copilotHomeOf, copilotSessionCredits } from "./copilot-credits.ts";
 import { claudeTranscript, claudeTranscriptEndAt, claudeTranscriptFile, lastAnsweringModel, modelChoiceFor, recordsUserMessage, userMessageTakenInAt } from "./claude-transcript.ts";
-import { claudeTranscriptPaths, codexSessionFile, distinctSessionLaunches, messageSnippetOf, openOpencodeDatabase, opencodeDatabasePath, sessionStoreKeyFor } from "./session-transcripts.ts";
+import { claudeTranscriptPaths, codexSessionFile, distinctSessionLaunches, messageSnippetOf, openOpencodeDatabase, opencodeDatabasePath, opencodeHoldsSession, sessionStoreKeyFor } from "./session-transcripts.ts";
 import { UserCommandRunner } from "./user-commands.ts";
 import { AgentReleases } from "./agent-updates.ts";
 import { isUpdatableHarness, type UpdatableHarness } from "../shared/agent-updates.ts";
@@ -4924,7 +4924,7 @@ export class ConversationService {
       const db = openOpencodeDatabase(opencodeDatabasePath(environment));
       if (!db) return false;
       try {
-        return db.query("SELECT id FROM session WHERE id = ?").get(sessionId) !== null;
+        return opencodeHoldsSession(db, sessionId);
       } catch {
         return false;
       } finally {
@@ -5642,7 +5642,8 @@ export class ConversationService {
     return links.annotate(update, conversation.acpSessionId);
   }
 
-  private antigravityAppDataDirOf(conversation: Conversation) {
+  /** Where a conversation's Antigravity writes its brain folders: the folder Mirador gives it in a sandbox, a room or a room's workspace, else its profile's. */
+  antigravityAppDataDirOf(conversation: Conversation) {
     const sandbox = this.sandboxOf(conversation);
     if (sandbox) {
       return join(sandboxConfigFolder(this.config.dataDir, sandbox.owner, "antigravity", conversation.profileId ?? undefined), "antigravity-cli");

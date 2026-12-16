@@ -135,6 +135,15 @@ export function openOpencodeDatabase(path: string): Database | null {
   }
 }
 
+/** opencode 2.x keeps its sessions in session_v2 and earlier versions in session; a database it migrated holds both. */
+const OPENCODE_SESSION_TABLES = ["session_v2", "session"];
+
+/** Whether opencode's database holds the session, in whichever of its session tables it has. */
+export function opencodeHoldsSession(db: Database, sessionId: string): boolean {
+  const tables = new Set((db.query("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map(({ name }) => name));
+  return OPENCODE_SESSION_TABLES.filter((table) => tables.has(table)).some((table) => db.query(`SELECT 1 FROM ${table} WHERE id = ?`).get(sessionId) !== null);
+}
+
 /** The first message of a session holding the lower-cased query, as a snippet; null when none does. */
 export async function messageSnippetOf(
   sessionId: string,
