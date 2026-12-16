@@ -330,6 +330,57 @@ describe("Antigravity sandbox setup", () => {
       elsewhere: "unsupported-provider",
     });
   });
+
+  test("lets the custom models of agy's settings through the proxy, by their names and the plain models they name", async () => {
+    const received: string[] = [];
+    const upstream = createServer((request, answer) => {
+      received.push(request.url ?? "");
+      request.resume();
+      request.on("end", () => answer.writeHead(200, { "content-type": "application/json" }).end("{}"));
+    });
+    await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+    try {
+      const customModelsConfig = {
+        customModels: {
+          tuned: { modelName: "my-tuned-flash", label: "Tuned" },
+          "  spaced  ": {},
+          addressed: { modelName: "gemini-api://generativelanguage.googleapis.com/v1beta/models/addressed-upstream" },
+        },
+      };
+      const gemini = antigravitySandboxSetupOf(
+        { modelProvider: "gemini", customModelsConfig },
+        { GEMINI_API_KEY: "gem-secret-9999", GOOGLE_GEMINI_BASE_URL: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}` },
+      );
+      if ("elsewhere" in gemini) throw new Error(`no gemini route: ${gemini.elsewhere}`);
+      expect(gemini.routes[0]?.models.ids).toEqual(["tuned", "my-tuned-flash", "spaced", "addressed"]);
+      expect(gemini.inVm.settings.customModelsConfig).toEqual(customModelsConfig);
+
+      const asAgySendsIt = (model: string) =>
+        proxiedModelRequest(
+          new Request(`http://127.0.0.1:7702/p/agy/v1beta/models/${model}:streamGenerateContent?alt=sse`, {
+            method: "POST",
+            headers: { host: "127.0.0.1:7702", "content-type": "application/json" },
+            body: JSON.stringify({ contents: [] }),
+          }),
+          7702,
+          () => gemini.routes[0]!,
+          () => "closed",
+        );
+      expect((await asAgySendsIt("my-tuned-flash")).status).toBe(200);
+      expect((await asAgySendsIt("not-in-the-settings")).status).toBe(403);
+      expect(received).toEqual(["/v1beta/models/my-tuned-flash:streamGenerateContent?alt=sse"]);
+    } finally {
+      upstream.close();
+    }
+
+    const gateway = antigravitySandboxSetupOf({ customModelsConfig: { customModels: { tuned: { modelName: "my-tuned-flash" } } } }, { AGY_LLM_GATEWAY_URL: "https://gw.example", AGY_LLM_GATEWAY_API_KEY: "k" });
+    if ("elsewhere" in gateway) throw new Error(`no gateway route: ${gateway.elsewhere}`);
+    expect(gateway.routes[0]?.models.ids).toEqual(["tuned", "my-tuned-flash"]);
+
+    const ignored = antigravitySandboxSetupOf({ modelProvider: "gemini", customModelsConfig: { models: [{ modelId: "never-a-model" }] } }, { GEMINI_API_KEY: "gem-secret-9999" });
+    if ("elsewhere" in ignored) throw new Error(`no gemini route: ${ignored.elsewhere}`);
+    expect(ignored.routes[0]?.models.ids).toEqual([]);
+  });
 });
 
 describe("model proxy pathPrefix, upstreamUrl deduplication, and upstream model discovery", () => {
