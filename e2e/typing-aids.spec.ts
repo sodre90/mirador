@@ -27,8 +27,9 @@ test.describe("on macOS", () => {
     const composer = page.locator(".main-chat .composer textarea");
     const sideChatQuestion = page.locator(".side-chat").getByLabel("Ask about this conversation…");
     const terminalInput = page.locator(".terminal-pane .xterm-helper-textarea");
-    await page.getByRole("button", { name: "Show terminal" }).click();
     await composer.press("Alt+KeyB");
+    await expect(sideChatQuestion).toBeVisible();
+    await page.getByRole("button", { name: "Show terminal" }).click();
 
     await expectTypingAids(composer, "off", "false");
     await expectTypingAids(sideChatQuestion, "off", "false");
