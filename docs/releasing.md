@@ -4,13 +4,15 @@ A release is made with three goals, each when the one before has been checked. W
 
 ```bash
 make release VERSION=x.y.z LINUX_HOST=user@host   # in a worktree of its own: names the release, runs every test, builds and checks every app, and leaves a draft on GitHub whose files are checked against dist/x.y.z
-make publish VERSION=x.y.z                        # publishes the draft as the latest release
+make publish VERSION=x.y.z                        # publishes the draft as the latest release; after an x.y.0, main names the next minor
 make tap VERSION=x.y.z                            # pushes its Homebrew cask to the tap
 ```
 
 ## Branches and patches
 
 An `x.y.0` release is made from `main` and starts the branch `release/x.y.x` at its commit. A patch, `x.y.1` and on, is made from that branch, so a fix goes out without what `main` gained since: commit it on `release/x.y.x`, forward-merge into every newer release branch and then `main` (keeping `main`'s version number), and run `make release VERSION=x.y.z` from the release branch.
+
+Once an `x.y.0` is out, `make publish` names the next release, `x.(y+1).0`, on `main` (landed with `scripts/land.sh` and pushed), unless `main` names a newer one already, so running it again does no harm. From then on, forward-merging a patch's "Name this release x.y.z" conflicts on `shared/version.ts`: keep `main`'s side.
 
 ## How builds and patches run
 

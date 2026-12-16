@@ -4,7 +4,8 @@
  *   release <version> [from-step]  bumps the version, gates, builds, signs and checks every app, and leaves a checked
  *                                  draft on GitHub with the notes in dist/release-notes-<version>.md; with WINDOWS=no in
  *                                  the environment, without the Windows app and install.ps1
- *   publish <version>              publishes that draft as the latest release
+ *   publish <version>              publishes that draft as the latest release; once an x.y.0 is out, main names the
+ *                                  next release, x.(y+1).0, unless it names a newer one already
  *   tap <version>                  pushes the Homebrew cask of the published release to the tap, then removes the
  *                                  release's worktree
  * The release is made in a worktree of its own, so nothing uncommitted in this checkout reaches it, and into
@@ -775,6 +776,44 @@ function publish(release: Release) {
   const tagged = read(["gh", "api", `repos/${RELEASES_REPOSITORY}/git/ref/tags/${release.tag}`, "--jq", ".object.sha"]);
   if (tagged !== target) throw new Error(`${release.tag} points at ${tagged}, not at the release's commit ${target}`);
   console.log(`Mirador ${release.version} is out. The cask goes to the tap with: make tap VERSION=${release.version}`);
+  if (release.branch === "main") nameTheNextReleaseOnMain(release.version);
+}
+
+/** The release main names once `released` is out: the next minor after an x.y.0, unless main names a newer one already. */
+export function nextReleaseOnMain(released: string, onMain: string): string | null {
+  const [, major, minor, patch] = released.match(/^(\d+)\.(\d+)\.(\d+)$/) ?? [];
+  if (patch !== "0") return null;
+  const next = `${major}.${Number(minor) + 1}.0`;
+  return isNewerVersion(next, onMain) ? next : null;
+}
+
+/**
+ * Commits the next release's name on main in a worktree of its own, which first takes in what origin/main has (such as
+ * the release's own name), then lands it with land.sh, keeping the main checkout in step, and pushes it.
+ */
+export function nameTheNextReleaseOnMain(released: string, checkout = CHECKOUT) {
+  run(["git", "fetch", "-q", "origin"], checkout);
+  const worktree = mkdtempSync(join(tmpdir(), "mirador-next-release-"));
+  run(["git", "worktree", "add", "-q", "--detach", worktree, "main"], checkout);
+  try {
+    run(["git", "merge", "--ff-only", "-q", "origin/main"], worktree);
+    const onMain = versionIn(worktree);
+    const next = nextReleaseOnMain(released, onMain);
+    if (next === null) {
+      console.log(`main names ${onMain} already`);
+      return;
+    }
+    const file = join(worktree, VERSION_FILE);
+    writeFileSync(file, readFileSync(file, "utf8").replace(`MIRADOR_VERSION = "${onMain}"`, `MIRADOR_VERSION = "${next}"`));
+    run(["git", "commit", "-q", "-m", `Main names the next release ${next}`, "--", VERSION_FILE], worktree);
+    run(["bash", join(import.meta.dir, "land.sh")], worktree);
+    run(["git", "push", "-q", "origin", "HEAD:refs/heads/main"], worktree);
+    console.log(`main names the next release, ${next}`);
+  } catch (error) {
+    throw new Error(`Mirador ${released} is out, but naming the next release on main failed: ${messageOf(error)}`);
+  } finally {
+    run(["git", "worktree", "remove", "--force", worktree], checkout);
+  }
 }
 
 /** Pulls the tap checkout up to date before writing, committing and pushing the new cask. */

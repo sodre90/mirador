@@ -22,7 +22,7 @@ help: ## List the goals (builds take the committed files only)
 release: ## Release VERSION=x.y.z up to a checked draft on GitHub (x.y.0 from main, starting the branch release/x.y.x; a patch from that branch): bump, gate, every build (Windows on GitHub Actions), update files, notes from dist/release-notes-VERSION.md (needs LINUX_HOST=user@host; the three builds run at once; FROM=step goes on from a failed step, FROM=step,step from the failed step of each build; WINDOWS=no leaves Windows out)
 	LINUX_HOST=$(LINUX_HOST) WINDOWS=$(WINDOWS) bun scripts/release.ts release $(VERSION) $(FROM)
 
-publish: ## Publish the draft of VERSION=x.y.z as the latest release
+publish: ## Publish the draft of VERSION=x.y.z as the latest release; after an x.y.0, main names the next minor
 	bun scripts/release.ts publish $(VERSION)
 
 tap: ## Push the Homebrew cask of the published VERSION=x.y.z to the tap in TAP_DIR (~/prj/homebrew-tap by default)

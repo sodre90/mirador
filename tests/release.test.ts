@@ -11,6 +11,8 @@ import {
   isBuildOf,
   linesOf,
   missingAssets,
+  nameTheNextReleaseOnMain,
+  nextReleaseOnMain,
   notesWithChecksums,
   PHONE_E2E_PATTERN,
   planFrom,
@@ -103,6 +105,37 @@ test("a patch names itself on its line's branch and leaves main as it was", () =
   bump({ ...releaseOf("0.6.1"), worktree });
   expect(subjectOn(origin, "release/0.6.x")).toBe("Name this release 0.6.1");
   expect(subjectOn(origin, "main")).toBe("Work for 0.7.0");
+});
+
+test("once an x.y.0 is out, main names the next minor, unless it names a newer one already; a patch leaves main alone", () => {
+  expect(nextReleaseOnMain("0.22.0", "0.22.0")).toBe("0.23.0");
+  expect(nextReleaseOnMain("0.9.0", "0.9.0")).toBe("0.10.0");
+  expect(nextReleaseOnMain("0.22.0", "0.23.0")).toBeNull();
+  expect(nextReleaseOnMain("0.22.0", "1.0.0")).toBeNull();
+  expect(nextReleaseOnMain("0.22.1", "0.22.0")).toBeNull();
+});
+
+test.skipIf(process.platform === "win32")("once an x.y.0 is out, the main checkout and origin name the next release, after the release's own name origin had", () => {
+  spyOn(console, "log").mockImplementation(() => {});
+  const { worktree: mainCheckout, origin } = repositoryNaming("0.5.4");
+  const releaseWorktree = join(mainCheckout, "..", "release");
+  git(join(mainCheckout, ".."), "clone", "-q", origin, releaseWorktree);
+  for (const [key, value] of [["user.name", "Release test"], ["user.email", "release-test@example.com"], ["commit.gpgsign", "false"]]) git(releaseWorktree, "config", key!, value!);
+  try {
+    bump({ ...releaseOf("0.6.0"), worktree: releaseWorktree });
+
+    nameTheNextReleaseOnMain("0.6.0", mainCheckout);
+    expect(git(origin, "log", "-2", "--format=%s", "main").split("\n")).toEqual(["Main names the next release 0.7.0", "Name this release 0.6.0"]);
+    expect(git(mainCheckout, "rev-parse", "HEAD")).toBe(git(origin, "rev-parse", "main"));
+    expect(readFileSync(join(mainCheckout, "shared", "version.ts"), "utf8")).toContain('MIRADOR_VERSION = "0.7.0"');
+    expect(git(mainCheckout, "status", "--porcelain")).toBe("");
+    expect(git(mainCheckout, "worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
+
+    nameTheNextReleaseOnMain("0.6.0", mainCheckout);
+    expect(subjectOn(origin, "main")).toBe("Main names the next release 0.7.0");
+  } finally {
+    rmSync(join(mainCheckout, ".."), { recursive: true, force: true });
+  }
 });
 
 test("a release is named x.y.z", () => {
