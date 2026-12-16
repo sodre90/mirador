@@ -1570,7 +1570,8 @@ test("where none of the profiles can run in the sandbox, its settings say so and
   const card = projectCard(page);
   await card.getByLabel("Agent", { exact: true }).selectOption({ label: "Coder · Codex" });
   const profiles = await openProfiles(page);
-  for (const name of ["Builder", "Here"]) {
+  const madeOnlyWhereSandboxesRun = ["Here"];
+  for (const name of ["Builder", ...(sandboxesRunHere ? madeOnlyWhereSandboxesRun : [])]) {
     await profiles.locator(".profile-list li", { hasText: name }).click();
     await profiles.getByRole("button", { name: "Delete profile" }).click();
     await profiles.getByRole("button", { name: "Confirm: Delete profile" }).click();
