@@ -65,6 +65,7 @@ test("a plugin's item opens in a window of its own, which stays live and is titl
   });
 
   await test.step("the user's action in the window reaches the plugin, and the canvas sees it too", async () => {
+    await untilFramePainted(cardWindow, cardWindow.locator(".item-window .canvas-frame.plugin iframe"));
     await windowView(cardWindow).getByRole("button", { name: "Press" }).click();
     await expect(windowView(cardWindow).locator("#reply")).toHaveText("Pressed 1 times");
     await expect(canvasView(page).locator("#text")).toHaveText("First (pressed 1 times)");
