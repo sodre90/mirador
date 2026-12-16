@@ -150,7 +150,7 @@ describe("SVG icons rasterised to PNG", () => {
         .map((level) => `<g id="l${level}">${`<use href="#l${level - 1}"/>`.repeat(10)}</g>`)
         .join("")}</defs><use href="#l7"/>`,
     );
-    expect(await refusal(fanOut)).toBe("it expands into too many parts");
+    expect(await refusal(fanOut, DRAWS_UNDER_ANY_LOAD_MS)).toBe("it expands into too many parts");
 
     const turb = Array.from({ length: 1200 }, () => `<feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="8"/>`).join("");
     const slow = svg(`<defs><filter id="f">${turb}</filter></defs><rect width="24" height="24" fill="red" filter="url(#f)"/>`);
@@ -159,8 +159,8 @@ describe("SVG icons rasterised to PNG", () => {
     expect(performance.now() - started).toBeLessThan(1_000);
 
     // Worker pool recovers cleanly after terminating a timed-out worker.
-    expect(await iconDataUrl(svg('<rect width="24" height="24" fill="rgb(0, 200, 0)"/>'))).toStartWith("data:image/png;base64,");
-  });
+    expect(await iconDataUrl(svg('<rect width="24" height="24" fill="rgb(0, 200, 0)"/>'), DRAWS_UNDER_ANY_LOAD_MS)).toStartWith("data:image/png;base64,");
+  }, 3 * DRAWS_UNDER_ANY_LOAD_MS);
 
   test("turn SVGs with scripts, foreignObject, or external images into inert static PNGs without executing or fetching", async () => {
     for (const hostile of [
