@@ -240,6 +240,8 @@ export const chat: Messages["chat"] = {
     stopping: "Deteniendo…",
     forceStop: "Forzar detención",
     send: "Enviar",
+    couldNotCopy: (name, problem) => `No se pudo copiar ${name}: ${problem}`,
+    foldersCantGoIn: (folders) => `Las carpetas no pueden ir en un mensaje: ${folders}.`,
   },
   edits: {
     unified: "Unificada",

@@ -236,6 +236,8 @@ export const chat: Messages["chat"] = {
     stopping: "Leállítás…",
     forceStop: "Kényszerített leállítás",
     send: "Küldés",
+    couldNotCopy: (name, problem) => `Nem sikerült átmásolni (${name}): ${problem}`,
+    foldersCantGoIn: (folders) => `Mappát nem lehet üzenetbe tenni: ${folders}.`,
   },
   edits: {
     unified: "Egyesített",
