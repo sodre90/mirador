@@ -12,6 +12,7 @@ import {
   messageSnippetOf,
   openOpencodeDatabase,
   opencodeDatabasePath,
+  opencodeHoldsSession,
   opencodeMessageTexts,
   queryAsWritten,
   sessionStoreKeyFor,
@@ -222,4 +223,21 @@ test("a session's snippet comes from its transcript when Claude Code keeps it, a
   expect(await messageSnippetOf("ses-absent", "session-search", null, db)).toBeNull();
   db!.close();
   expect(await messageSnippetOf("ses_1", "session-search", null, null)).toBeNull();
+});
+
+test("opencode's database holds a session in session_v2 as opencode 2.x keeps it, in session as earlier versions did, or in either once migrated", () => {
+  const databaseWith = (tables: Record<string, string[]>) => {
+    const db = new Database(":memory:");
+    for (const [table, ids] of Object.entries(tables)) {
+      db.run(`CREATE TABLE ${table} (id TEXT PRIMARY KEY)`);
+      for (const id of ids) db.run(`INSERT INTO ${table} (id) VALUES (?)`, [id]);
+    }
+    return db;
+  };
+
+  expect(opencodeHoldsSession(databaseWith({ session_v2: ["ses_new"] }), "ses_new")).toBe(true);
+  expect(opencodeHoldsSession(databaseWith({ session: ["ses_old"] }), "ses_old")).toBe(true);
+  const migrated = databaseWith({ session: ["ses_old"], session_v2: ["ses_new"] });
+  expect([opencodeHoldsSession(migrated, "ses_old"), opencodeHoldsSession(migrated, "ses_new"), opencodeHoldsSession(migrated, "ses_gone")]).toEqual([true, true, false]);
+  expect(opencodeHoldsSession(databaseWith({ project: ["p1"] }), "ses_new")).toBe(false);
 });

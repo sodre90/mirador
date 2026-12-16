@@ -163,7 +163,7 @@ import { claudeConfigDir } from "./terminal-sessions.ts";
 import { TerminalWork, updatesAfter } from "./terminal-catch-up.ts";
 import { copilotHomeOf, copilotSessionCredits } from "./copilot-credits.ts";
 import { claudeTranscript, claudeTranscriptEndAt, claudeTranscriptFile, lastAnsweringModel, modelChoiceFor, recordsUserMessage, userMessageTakenInAt } from "./claude-transcript.ts";
-import { claudeTranscriptPaths, codexSessionFile, distinctSessionLaunches, messageSnippetOf, openOpencodeDatabase, opencodeDatabasePath, sessionStoreKeyFor } from "./session-transcripts.ts";
+import { claudeTranscriptPaths, codexSessionFile, distinctSessionLaunches, messageSnippetOf, openOpencodeDatabase, opencodeDatabasePath, opencodeHoldsSession, sessionStoreKeyFor } from "./session-transcripts.ts";
 import { UserCommandRunner } from "./user-commands.ts";
 import { AgentReleases } from "./agent-updates.ts";
 import { isUpdatableHarness, type UpdatableHarness } from "../shared/agent-updates.ts";
@@ -4924,7 +4924,7 @@ export class ConversationService {
       const db = openOpencodeDatabase(opencodeDatabasePath(environment));
       if (!db) return false;
       try {
-        return db.query("SELECT id FROM session WHERE id = ?").get(sessionId) !== null;
+        return opencodeHoldsSession(db, sessionId);
       } catch {
         return false;
       } finally {
