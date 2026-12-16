@@ -2818,15 +2818,18 @@ export function startServer(services: HostServices) {
           .catch((error) => reply({ type: "conversation.rewind-failed", requestId: message.requestId, ...failure(error) }));
       case "conversation.set-ask-mode":
         return conversations.setAskMode(message.conversationId, message.askMode);
-      case "conversation.set-plugin-setting":
+      case "conversation.set-plugin-setting": {
         pluginSettings.assertChosenPerConversation(message.plugin, message.setting);
+        const directToolsBefore = canvasPlugins.directToolsFor(message.conversationId).join("\n");
         conversations.setPluginSetting(message.conversationId, message.plugin, message.setting, message.value, canvasPlugins.legacyIdOf(message.plugin, message.setting));
         canvasPlugins.settingChanged(message.conversationId, message.plugin, message.setting);
         for (const dependent of canvasPlugins.dependentSettingsOf(message.plugin, message.setting)) {
           conversations.setPluginSetting(message.conversationId, message.plugin, dependent, null, canvasPlugins.legacyIdOf(message.plugin, dependent));
           canvasPlugins.settingChanged(message.conversationId, message.plugin, dependent);
         }
+        if (canvasPlugins.directToolsFor(message.conversationId).join("\n") !== directToolsBefore) mcp.toolsChangedForConversation(message.conversationId);
         return;
+      }
       case "conversation.set-bypass-permissions":
         return conversations.setBypassPermissions(message.conversationId, message.bypassPermissions);
       case "conversation.set-sandboxed":

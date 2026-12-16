@@ -36,6 +36,7 @@ import {
   type PluginRoomAgent,
   type PluginRoomAnswerEvent,
   type PostedRoomMessage,
+  type ProfileGuidance,
   type ReadsTimes,
   type RoomPluginPost,
   type RoomTabContext,
@@ -86,6 +87,17 @@ const loadsOnRequest = (plugin: CanvasPlugin) => summaryOf(plugin) !== "";
 
 /** A plugin tool in the agent's tool list on its own; the rest are reached through use_tool, on every agent. */
 const runsNatively = (plugin: CanvasPlugin, tool: CanvasTool) => !tool.onDemand && !loadsOnRequest(plugin);
+
+/** The plugin's own tools that its guidance for a profile puts in the tool list, which would otherwise run through use_tool. */
+const directToolsOf = (plugin: CanvasPlugin, added: ProfileGuidance | undefined) =>
+  (added?.directTools ?? []).filter((name) => {
+    const tool = Object.hasOwn(plugin.host.tools, name) ? plugin.host.tools[name] : undefined;
+    return tool !== undefined && !runsNatively(plugin, tool);
+  });
+
+/** A conversation that gets what plugins add for its profile: neither a room's, nor one a plugin's tool started, nor a side chat, none of which may start conversations. */
+const getsProfileGuidance = (conversation: Conversation | undefined): conversation is Conversation =>
+  conversation !== undefined && !worksForARoom(conversation) && !conversation.startedBy && !conversation.sideChatOf;
 
 const toolText = (parts: string[]) => ({ content: [{ type: "text" as const, text: parts.filter(Boolean).join("\n\n") }] });
 
@@ -441,11 +453,13 @@ export class CanvasPlugins {
     const plugin = this.plugins.find(({ manifest }) => manifest.name === pluginName);
     if (!plugin) return null;
     this.recordLoaded(plugin, conversationId);
+    const direct = directToolsOf(plugin, this.addedGuidanceOf(plugin, conversationId));
+    const inToolList = ([name, tool]: [string, CanvasTool]) => runsNatively(plugin, tool) || direct.includes(name);
     const nativeTools = Object.entries(plugin.host.tools)
-      .filter(([, tool]) => runsNatively(plugin, tool))
+      .filter(inToolList)
       .map(([name]) => name);
     const useTools = Object.entries(plugin.host.tools)
-      .filter(([, tool]) => !runsNatively(plugin, tool))
+      .filter((entry) => !inToolList(entry))
       .map(([name]) => name);
     const toolLines: string[] = [];
     if (nativeTools.length > 0) toolLines.push(`Direct tools now available: ${nativeTools.join(", ")}.`);
@@ -460,20 +474,24 @@ export class CanvasPlugins {
   }
 
   /** Each plugin waiting to be loaded is told by its summary, and its use-often line says to load it first; the others by their instructions. */
-  private guidanceOf(plugins: CanvasPlugin[], waitsToBeLoaded: (plugin: CanvasPlugin) => boolean, { offerInstall = true } = {}): CanvasPluginGuidance {
+  private guidanceOf(
+    plugins: CanvasPlugin[],
+    waitsToBeLoaded: (plugin: CanvasPlugin) => boolean,
+    { offerInstall = true, direct = [] as string[] } = {},
+  ): CanvasPluginGuidance {
     const offered = offerInstall ? (this.catalog?.notInstalled() ?? []) : [];
     const loaded = plugins.filter((plugin) => !waitsToBeLoaded(plugin));
     const waiting = plugins.filter(waitsToBeLoaded);
-    const useToolNames = this.useToolToolsOf(plugins).map(({ name }) => name);
+    const runThroughUseTool = this.useToolToolsOf(plugins).map(({ name }) => name);
     return {
       toolNames: [
         ...plugins.flatMap(({ host }) => Object.keys(host.tools)),
-        ...(useToolNames.length > 0 ? [USE_TOOL_TOOL] : []),
+        ...(runThroughUseTool.length > 0 ? [USE_TOOL_TOOL] : []),
         ...(plugins.some(loadsOnRequest) ? [PLUGIN_LOAD_TOOL] : []),
         ...(plugins.flatMap(guideOf).length > 0 ? [PLUGIN_GUIDE_TOOL] : []),
         ...(offered.length > 0 ? [PLUGIN_INSTALL_TOOL] : []),
       ],
-      useToolNames,
+      useToolNames: runThroughUseTool.filter((name) => !direct.includes(name)),
       instructions: loaded.flatMap(({ host }) => host.guidance?.instructions ?? []),
       often: [
         ...loaded.flatMap(({ host }) => host.guidance?.often ?? []),
@@ -614,7 +632,7 @@ export class CanvasPlugins {
       }));
   }
 
-  /** The guidance of the plugins the conversation's profile has on, with what each adds for that profile, which a conversation a plugin's tool started doesn't get. Rooms and workspace sandboxes never offer plugin_install or plugin_enable. */
+  /** The guidance of the plugins the conversation's profile has on, with what each adds for that profile, which a conversation a plugin's tool started and a side chat don't get. Rooms and workspace sandboxes never offer plugin_install or plugin_enable. */
   guidanceFor(conversationId: string): CanvasPluginGuidance {
     const conversation = this.store.findConversation(conversationId);
     if (conversation && worksForARoom(conversation)) {
@@ -627,7 +645,9 @@ export class CanvasPlugins {
     const plugins = this.pluginsOf(conversationId);
     if (inWorkspaceSandbox && plugins.length === 0) return NO_CANVAS_PLUGINS;
     const enableable = inWorkspaceSandbox ? [] : this.enableableFor(conversationId);
-    const guidance = this.guidanceOf(plugins, (plugin) => this.waitsToBeLoaded(plugin, conversation), { offerInstall: !inWorkspaceSandbox });
+    const addedByPlugin = plugins.map((plugin) => ({ plugin, added: this.addedGuidanceOf(plugin, conversationId) }));
+    const direct = addedByPlugin.flatMap(({ plugin, added }) => directToolsOf(plugin, added));
+    const guidance = this.guidanceOf(plugins, (plugin) => this.waitsToBeLoaded(plugin, conversation), { offerInstall: !inWorkspaceSandbox, direct });
     const withEnableable = (combined: CanvasPluginGuidance): CanvasPluginGuidance =>
       enableable.length === 0
         ? combined
@@ -637,8 +657,7 @@ export class CanvasPlugins {
             instructions: [...combined.instructions, ...enableablePluginsGuidance(enableable)],
           };
     const finalize = (combined: CanvasPluginGuidance) => (inWorkspaceSandbox ? combined : this.withOfferedPlugins(withEnableable(combined)));
-    if (conversation?.startedBy) return finalize(guidance);
-    const added = plugins.flatMap((plugin) => this.addedGuidanceOf(plugin, conversationId) ?? []);
+    const added = addedByPlugin.flatMap(({ added }) => added ?? []);
     return finalize({
       ...guidance,
       instructions: [...added.flatMap(({ instructions }) => instructions ?? []), ...guidance.instructions],
@@ -680,7 +699,8 @@ export class CanvasPlugins {
     const profile = this.store.findProfile(profileId);
     const plugins = this.pluginsForProfile(profileId);
     const addedByPlugin = new Map(plugins.map((plugin) => [plugin.manifest.name, this.addedGuidanceOfProfile(plugin, profile)]));
-    const guidance = this.guidanceOf(plugins, (plugin) => loadsOnRequest(plugin) && addedByPlugin.get(plugin.manifest.name) === undefined, { offerInstall: true });
+    const direct = plugins.flatMap((plugin) => directToolsOf(plugin, addedByPlugin.get(plugin.manifest.name)));
+    const guidance = this.guidanceOf(plugins, (plugin) => loadsOnRequest(plugin) && addedByPlugin.get(plugin.manifest.name) === undefined, { offerInstall: true, direct });
     const added = [...addedByPlugin.values()].filter((each): each is NonNullable<typeof each> => each !== undefined);
     const enableable = this.enableableForProfile(profileId);
     const withEnableable: CanvasPluginGuidance = {
@@ -698,8 +718,31 @@ export class CanvasPlugins {
     return this.pluginsOf(conversationId).filter((plugin) => this.waitsToBeLoaded(plugin, conversation));
   }
 
-  /** What the plugin adds for the conversation's profile, as its guidanceFor says. */
-  private addedGuidanceOf(plugin: CanvasPlugin, conversationId: string) {
+  /** The plugin tools that the conversation's profile guidance puts straight in its tool list. */
+  directToolsFor(conversationId: string): string[] {
+    return this.pluginsOf(conversationId).flatMap((plugin) => directToolsOf(plugin, this.addedGuidanceOf(plugin, conversationId)));
+  }
+
+  /** The plugin tools that a profile's guidance puts straight in the tool list of its conversations, as the profile stands. */
+  directToolsForProfile(profile: Profile | undefined): string[] {
+    if (!profile) return [];
+    const turnedOff = this.pluginsOffFor(profile);
+    return this.plugins
+      .filter(({ manifest }) => !turnedOff.includes(manifest.name))
+      .flatMap((plugin) => directToolsOf(plugin, this.addedGuidanceOfProfile(plugin, profile)));
+  }
+
+  /** The reminders the plugins give for the conversation's profile, which the agent hears with each message the user sends. */
+  private remindersFor(conversationId: string): CanvasNote[] {
+    return this.pluginsOf(conversationId).flatMap((plugin) => {
+      const reminder = this.addedGuidanceOf(plugin, conversationId)?.reminder?.trim();
+      return reminder ? [{ text: reminder, heard: () => {} }] : [];
+    });
+  }
+
+  /** What the plugin adds for the conversation's profile, as its guidanceFor says; nothing for a conversation that gets no profile guidance. */
+  private addedGuidanceOf(plugin: CanvasPlugin, conversationId: string): ProfileGuidance | undefined {
+    if (!getsProfileGuidance(this.store.findConversation(conversationId))) return undefined;
     try {
       return plugin.host.guidanceFor?.((id) => this.settingFor(plugin, conversationId, id)) ?? undefined;
     } catch (error) {
@@ -1337,7 +1380,7 @@ export class CanvasPlugins {
    * plugin_load for the plugins waiting to be loaded; what a tool throws reaches the agent as a tool error.
    */
   registerTools(server: McpServer, conversationId: string, callingConversation: (ctx: ServerContext) => Promise<string>, reviewFree: { annotations?: ToolAnnotations } = {}) {
-    this.registerPluginTools(server, this.pluginsOf(conversationId), this.waitingPlugins(conversationId), callingConversation, reviewFree);
+    this.registerPluginTools(server, this.pluginsOf(conversationId), this.waitingPlugins(conversationId), callingConversation, reviewFree, this.directToolsFor(conversationId));
   }
 
   /** Puts a profile's canvas plugin tools on a shared opencode profile canvas server so siblings cannot overwrite one another's tool list. */
@@ -1345,7 +1388,7 @@ export class CanvasPlugins {
     const profile = this.store.findProfile(profileId);
     const plugins = this.pluginsForProfile(profileId);
     const waiting = plugins.filter((plugin) => loadsOnRequest(plugin) && this.addedGuidanceOfProfile(plugin, profile) === undefined);
-    this.registerPluginTools(server, plugins, waiting, callingConversation, reviewFree);
+    this.registerPluginTools(server, plugins, waiting, callingConversation, reviewFree, this.directToolsForProfile(profile));
   }
 
   private registerPluginTools(
@@ -1354,11 +1397,12 @@ export class CanvasPlugins {
     waiting: CanvasPlugin[],
     callingConversation: (ctx: ServerContext) => Promise<string>,
     reviewFree: { annotations?: ToolAnnotations },
+    direct: string[],
   ) {
     this.registerLoadTool(server, waiting, callingConversation, reviewFree);
     for (const plugin of plugins) {
       for (const [name, tool] of Object.entries(plugin.host.tools)) {
-        if (!runsNatively(plugin, tool)) continue;
+        if (!runsNatively(plugin, tool) && !direct.includes(name)) continue;
         server.registerTool(name, { description: tool.description, inputSchema: fromJsonSchema(tool.input), _meta: loadedUpFront, ...reviewFree }, async (input, ctx) => {
           try {
             const caller = await callingConversation(ctx);
@@ -1481,8 +1525,11 @@ export class CanvasPlugins {
     await plugin.host.replied?.(started, reply, { ...this.actionContext(plugin, conversationId), prompt: this.promptOfItsOwn(plugin, conversationId) });
   }
 
-  /** What the plugins, and the user's changes to their settings, have for the agent to hear of with the next message; a plugin whose note fails is left out. */
-  notesForAgent(conversationId: string): CanvasNote[] {
+  /**
+   * What the plugins, and the user's changes to their settings, have for the agent to hear of with the next message; a
+   * plugin whose note fails is left out. A message the user sends takes the plugins' reminders too, last.
+   */
+  notesForAgent(conversationId: string, { fromUser = false } = {}): CanvasNote[] {
     const fromPlugins = this.pluginsOf(conversationId).flatMap((plugin) => {
       try {
         const note = plugin.host.note?.(this.context(plugin, conversationId, { byAgent: false }));
@@ -1492,7 +1539,7 @@ export class CanvasPlugins {
         return [];
       }
     });
-    return [...this.settingNotesFor(conversationId), ...fromPlugins];
+    return [...this.settingNotesFor(conversationId), ...fromPlugins, ...(fromUser ? this.remindersFor(conversationId) : [])];
   }
 
   /** Tool descriptors and instructions for room-enabled canvas plugins, to proxy to brought agents. */

@@ -859,6 +859,112 @@ describe("CanvasPlugins", () => {
     expect(plugins.guidanceFor("c1").instructions.join("\n")).not.toContain("hand_over");
   });
 
+  describe("a profile's guidance that names direct tools and a reminder", () => {
+    const REMINDER = "Hand tasks over without asking.";
+    const handingOver = {
+      board: {
+        ...board,
+        guidanceFor: (profileSetting: (id: string) => string | null) =>
+          profileSetting("hand-over-to") ? { instructions: "- hand_over: hand tasks over.", directTools: ["change_card", "show_card", "not_a_tool"], reminder: REMINDER } : null,
+      },
+    };
+    const personalHandingOver = (store: Store, handsOver: boolean, pluginsOff: string[] = []) =>
+      store.saveProfile({
+        id: "main",
+        name: "Personal",
+        harness: "claude",
+        environment: "",
+        prelaunch: "",
+        model: null,
+        mode: null,
+        effort: null,
+        bypassPermissions: false,
+        askMode: "wait",
+        color: null,
+        pluginSettings: { board: { "hand-over-to": handsOver ? "main" : "" } },
+        pluginsOff,
+        createdAt: 1,
+      });
+    const onPersonal = () => {
+      const store = storeWithConversation();
+      personalHandingOver(store, true);
+      store.updateConversation({ ...store.findConversation("c1")!, profileId: "main" });
+      return store;
+    };
+
+    test("puts a tool that runs through use_tool straight in the tool list, which use_tool still runs, and stops listing it under use_tool", async () => {
+      const store = onPersonal();
+      const { plugins, mcpRequest, callTool } = await canvasPluginHost(FIXTURES, store, handingOver);
+      const listedTools = async () => (await mcpRequest("tools/list", {})).tools.map(({ name }: { name: string }) => name);
+      await callTool("show_card", { title: "Hi", text: "there" });
+
+      expect(plugins.directToolsFor("c1"), "neither a tool already in the list nor one the plugin hasn't").toEqual(["change_card"]);
+      expect(await listedTools()).toEqual(expect.arrayContaining(["show_card", "change_card", "use_tool"]));
+      expect(plugins.guidanceFor("c1").useToolNames).not.toContain("change_card");
+      expect(plugins.guidanceFor("c1").toolNames).toEqual(expect.arrayContaining(["change_card", "use_tool"]));
+      expect(await callTool("change_card", { text: "straight" })).toEqual({ text: "Changed.", isError: false });
+      expect(await callTool("use_tool", { tool: "change_card", input: { text: "through use_tool" } })).toEqual({ text: "Changed.", isError: false });
+
+      personalHandingOver(store, false);
+      expect(plugins.directToolsFor("c1")).toEqual([]);
+      expect(await listedTools()).not.toContain("change_card");
+      expect(plugins.guidanceFor("c1").useToolNames).toContain("change_card");
+    });
+
+    test("gives its reminder with each message the user sends, and with nothing else", async () => {
+      const { plugins } = await canvasPluginHost(FIXTURES, onPersonal(), handingOver);
+
+      const [reminder, ...others] = plugins.notesForAgent("c1", { fromUser: true });
+      expect(others).toEqual([]);
+      expect(reminder!.text).toBe(REMINDER);
+      reminder!.heard();
+      expect(plugins.notesForAgent("c1", { fromUser: true }).map(({ text }) => text), "it comes again with the next one").toEqual([REMINDER]);
+      expect(plugins.notesForAgent("c1"), "a plugin's, a job's or Mirador's message").toEqual([]);
+    });
+
+    test("comes after what the user changed, right before the message", async () => {
+      const store = onPersonal();
+      const { plugins } = await canvasPluginHost(FIXTURES, store, handingOver);
+      store.updateConversation({ ...store.findConversation("c1")!, acpSessionId: "s1", pluginSettings: { board: { "hand-over-model": "haiku" } } });
+      plugins.settingChanged("c1", "board", "hand-over-model");
+
+      expect(plugins.notesForAgent("c1", { fromUser: true }).map(({ text }) => text)).toEqual([
+        "Hand over model for this conversation is now haiku: the user chose it, in place of what your instructions say of it.",
+        REMINDER,
+      ]);
+    });
+
+    test("reaches neither a side chat nor a conversation a plugin's tool started, which may start none", async () => {
+      const asSideChat = (store: Store) => {
+        const conversation = store.findConversation("c1")!;
+        store.deleteConversation("c1");
+        store.insertConversation({ ...conversation, sideChatOf: "c0" });
+      };
+      const asStartedByAPlugin = (store: Store) => store.recordStartedBy("c1", { conversationId: "c0", plugin: "board" });
+      for (const makeIt of [asSideChat, asStartedByAPlugin]) {
+        const store = onPersonal();
+        makeIt(store);
+        const { plugins, mcpRequest } = await canvasPluginHost(FIXTURES, store, handingOver);
+
+        expect(plugins.directToolsFor("c1")).toEqual([]);
+        expect((await mcpRequest("tools/list", {})).tools.map(({ name }: { name: string }) => name)).not.toContain("change_card");
+        expect(plugins.notesForAgent("c1", { fromUser: true })).toEqual([]);
+        expect(plugins.guidanceFor("c1").instructions.join("\n")).not.toContain("hand_over");
+      }
+    });
+
+    test("on a profile's shared server, as the profile stands", async () => {
+      const store = onPersonal();
+      const { plugins } = await canvasPluginHost(FIXTURES, store, handingOver);
+
+      expect(plugins.directToolsForProfile(store.findProfile("main"))).toEqual(["change_card"]);
+      expect(plugins.guidanceForProfile("main").useToolNames).not.toContain("change_card");
+      personalHandingOver(store, true, ["board"]);
+      expect(plugins.directToolsForProfile(store.findProfile("main"))).toEqual([]);
+      expect(plugins.directToolsForProfile(undefined)).toEqual([]);
+    });
+  });
+
   test("a profile that turns a plugin off gives its conversations none of its tools, guidance, statusline, activity or commands, and turning it on gives them back", async () => {
     const store = storeWithConversation();
     const personal = (pluginsOff: string[]) =>

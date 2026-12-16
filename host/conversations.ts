@@ -681,7 +681,7 @@ export class ConversationService {
   /** Ensures shutdown() does not overwrite the pre-stop restart snapshot already persisted by prepareForRestart(). */
   private restartBackgroundTasksSaved = false;
   private reminderTimer?: ReturnType<typeof setTimeout>;
-  private canvasNotesOf: (conversationId: string) => CanvasNote[] = () => [];
+  private canvasNotesOf: (conversationId: string, from: { fromUser: boolean }) => CanvasNote[] = () => [];
   private restoreCanvas: RestoreCanvas = async () => {};
   private askForm: AskForm = async () => ({ action: "decline" });
   private withdrawQuestions: (conversationId: string) => void = () => {};
@@ -2980,7 +2980,7 @@ export class ConversationService {
     runtime.openToolCalls.clear();
     this.forgetUnseenTurnEnd(conversationId);
     this.retitleFromFirstMessage(conversationId, text);
-    const notes = this.notesForAgent(conversationId);
+    const notes = this.notesForAgent(conversationId, { fromUser: !fromScript && !fromMirador && !fromPlugin && !continuesTurn });
     if (!this.showsSandboxStart(conversationId)) this.setStatus(conversationId, "starting");
     this.store.turnStarted(conversationId);
     this.hearActivity(conversationId, { kind: "turn-started" });
@@ -5881,10 +5881,10 @@ export class ConversationService {
     return steered.filter((steer) => !steerAnswered(transcript, events, steer));
   }
 
-  /** What the user did since their last message that the agent should hear of with this one. */
-  private notesForAgent(conversationId: string): NotesForAgent {
+  /** What the user did since their last message that the agent should hear of with this one; a message of the user's own takes the plugins' reminders too. */
+  private notesForAgent(conversationId: string, { fromUser = false } = {}): NotesForAgent {
     const events = this.store.listEventsOfTypes(conversationId, [...USER_COMMAND_EVENT_TYPES, ...REVERT_EVENT_TYPES]);
-    return { commands: awaitingDelivery(userCommandsIn(events)), reverts: pendingReverts(events), canvas: this.canvasNotesOf(conversationId) };
+    return { commands: awaitingDelivery(userCommandsIn(events)), reverts: pendingReverts(events), canvas: this.canvasNotesOf(conversationId, { fromUser }) };
   }
 
   askFormsWith(askForm: AskForm) {
@@ -5922,7 +5922,7 @@ export class ConversationService {
   }
 
   /** The canvas keeps what happened there that the agent has not heard of: the user's ticks, the errors of pages nobody saw shown. */
-  hearCanvasNotesFrom(canvasNotesOf: (conversationId: string) => CanvasNote[]) {
+  hearCanvasNotesFrom(canvasNotesOf: (conversationId: string, from: { fromUser: boolean }) => CanvasNote[]) {
     this.canvasNotesOf = canvasNotesOf;
   }
 

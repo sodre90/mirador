@@ -47,9 +47,11 @@ import { quoted } from "./quoted.ts";
  * API 34 lets a plugin's workspace tab or own window open a folder as a Mirador workspace with `mirador.openWorkspace`;
  * API 35 lets a workspace tab and background work keep a conversation they start in a fold of its own in the sidebar,
  * whose turn ends stay quiet, and bring one up into the workspace's list when it is worth the user's look; API 36 lets
- * a plugin.json declare `scope` (`"workspace"`, `"profile"`, or `"both"`) and `defaultWorkspaces` (`"every"` or `"chosen"`).
+ * a plugin.json declare `scope` (`"workspace"`, `"profile"`, or `"both"`) and `defaultWorkspaces` (`"every"` or `"chosen"`);
+ * API 37 lets `guidanceFor` put tools of the plugin's straight into a conversation's tool list (`directTools`) and give a
+ * line the agent hears with each message the user sends (`reminder`).
  */
-export const APP_PLUGIN_API = 36;
+export const APP_PLUGIN_API = 37;
 
 /** The first plugin API whose plugin.json may declare `scope` and `defaultWorkspaces`. */
 export const PLUGIN_SCOPE_API = 36;

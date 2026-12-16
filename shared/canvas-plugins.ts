@@ -812,6 +812,23 @@ export interface CanvasTool<Data = unknown> {
 
 export type ToolCaller = "agent" | "user";
 
+/** What a plugin adds for one conversation from what its profile set, as `guidanceFor` answers. */
+export interface ProfileGuidance {
+  instructions?: string;
+  often?: string;
+  /**
+   * Tools of the plugin's own, by name, that go straight into this conversation's tool list, with their descriptions,
+   * rather than through use_tool, which still runs them. Plugin API 37 brought it.
+   */
+  directTools?: string[];
+  /**
+   * A short line the agent hears with each message the user sends, before it: what the agent should keep in mind turn
+   * after turn, which instructions alone lose over a long conversation. Messages from plugins, jobs and Mirador itself go
+   * without it. Plugin API 37 brought it.
+   */
+  reminder?: string;
+}
+
 /** What the agent hears with the user's next message; heard() runs once that message went. */
 export interface CanvasPluginNote {
   text: string;
@@ -858,9 +875,9 @@ export interface CanvasHost<Data = unknown> {
   replied?(started: StartedConversation, reply: ConversationReply, context: CanvasActionContext<Data>): void | Promise<void>;
   /**
    * More lines of guidance for one conversation, from what its profile set, as `profileSetting` reads it; a conversation
-   * a plugin's tool started gets none.
+   * a plugin's tool started gets none, and nor does a side chat or a room's.
    */
-  guidanceFor?(profileSetting: (id: string) => string | null): { instructions?: string; often?: string } | null;
+  guidanceFor?(profileSetting: (id: string) => string | null): ProfileGuidance | null;
   /**
    * The plugin's figures for a conversation's statusline, drawn together in the order given; none for an empty list.
    * Mirador asks whenever a page shows the statusline: on every change to the conversation, and every 30 seconds. So it

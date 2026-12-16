@@ -18,7 +18,7 @@ import { PluginSettingsStore } from "./plugin-settings.ts";
 import { officialPluginInstaller, PluginCatalog, revokedWhileRunning } from "./plugin-catalog.ts";
 import { CanvasService } from "./canvas/service.ts";
 import { restoreCanvas } from "./canvas/canvas-calls.ts";
-import { DAY_MS, workingCopyIdOf, type AskItem } from "../shared/model.ts";
+import { DAY_MS, workingCopyIdOf, type AskItem, type Profile } from "../shared/model.ts";
 import { agentLogsDirectory, loadConfig } from "./config.ts";
 import { keepWarmAskWaitMs } from "./prompt-cache-keep-alive.ts";
 import { ConversationService } from "./conversations.ts";
@@ -203,7 +203,7 @@ conversations.closesQuestionsWrittenPastWith((conversationId) => canvas.closeAsk
 conversations.hearFinishedToolCallsWith((conversationId, toolCallId, ending) => canvas.toolCallFinished(conversationId, toolCallId, ending));
 conversations.restoresCanvasWith((conversationId, source, readHistory) => restoreCanvas(conversationId, source, readHistory, store, canvas, canvasPlugins));
 // The checklist plugin's note about the user's ticks came before the page errors when the checklist was Mirador's own.
-conversations.hearCanvasNotesFrom((conversationId) => [...canvasPlugins.notesForAgent(conversationId), ...canvas.notesForAgent(conversationId)]);
+conversations.hearCanvasNotesFrom((conversationId, from) => [...canvasPlugins.notesForAgent(conversationId, from), ...canvas.notesForAgent(conversationId)]);
 const plugins = new InstalledPlugins(pluginsFolder, loadedPlugins.problems, loadedPlugins.canvases);
 const readyPluginUpdates = new ReadyPluginUpdates(
   pluginsFolder,
@@ -501,7 +501,8 @@ profiles.whenProfilesChange(() => {
   mcp.forgetDeletedOpencodeProfiles();
 });
 profiles.whenSavedOver((previous, saved) => {
-  if (canvasPlugins.pluginsOffFor(previous).join("\n") !== canvasPlugins.pluginsOffFor(saved).join("\n")) mcp.toolsChangedForProfile(saved.id);
+  const toolsOf = (profile: Profile) => [...canvasPlugins.pluginsOffFor(profile), "|", ...canvasPlugins.directToolsForProfile(profile)].join("\n");
+  if (toolsOf(previous) !== toolsOf(saved)) mcp.toolsChangedForProfile(saved.id);
 });
 const statusline = new StatuslineService(store, conversations, canvasPlugins, config.runsUserStatusLine);
 const restart = new HostRestart(hub, conversations, config.dataDir, stopServices, relaunchHow && (() => relaunch(relaunchHow)));
