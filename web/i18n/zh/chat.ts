@@ -237,6 +237,8 @@ export const chat: Messages["chat"] = {
     stopping: "正在停止…",
     forceStop: "强制停止",
     send: "发送",
+    couldNotCopy: (name, problem) => `无法复制 ${name}：${problem}`,
+    foldersCantGoIn: (folders) => `文件夹无法放入消息：${folders}。`,
   },
   edits: {
     unified: "统一",

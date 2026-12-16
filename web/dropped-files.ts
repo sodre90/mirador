@@ -2,6 +2,7 @@ import { useRef, useState, type Dispatch, type DragEvent, type RefObject, type S
 import { extensionFor } from "../shared/images.ts";
 import { refusalText } from "./host-error.ts";
 import { insertAtCaret } from "./insert-at-caret.ts";
+import { formatList, t } from "./i18n/index.ts";
 
 /** Only the image types the agent takes; an SVG, a BMP or a HEIC goes in as the path of a copy, as any other file does. */
 export const goesInAsImage = (file: File) => extensionFor(file.type) !== undefined;
@@ -55,7 +56,7 @@ export function useDroppedFiles(conversationId: string, setText: Dispatch<SetSta
       setText((current) => withPathOfCopy(current, placeholder, path));
     } catch (error) {
       setText((current) => withoutPlaceholder(current, placeholder));
-      setProblem(`Could not copy ${file.name}: ${error instanceof Error ? error.message : String(error)}`);
+      setProblem(t.chat.composer.couldNotCopy(file.name, error instanceof Error ? error.message : String(error)));
     } finally {
       setCopyingCount((count) => count - 1);
     }
@@ -74,7 +75,7 @@ export function useDroppedFiles(conversationId: string, setText: Dispatch<SetSta
     problem,
     onDrop(event: DragEvent) {
       const { files, folders } = nonImagesDropped(event.dataTransfer);
-      setProblem(folders.length > 0 ? `Folders can't go into a message: ${folders.join(", ")}.` : null);
+      setProblem(folders.length > 0 ? t.chat.composer.foldersCantGoIn(formatList(folders)) : null);
       add(files);
     },
     /** Files picked with the attach button, which never include folders. */

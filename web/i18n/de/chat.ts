@@ -242,6 +242,8 @@ export const chat: Messages["chat"] = {
     stopping: "Wird gestoppt…",
     forceStop: "Stoppen erzwingen",
     send: "Senden",
+    couldNotCopy: (name, problem) => `Kopieren nicht möglich: ${name}. ${problem}`,
+    foldersCantGoIn: (folders) => `Ordner können nicht in eine Nachricht eingefügt werden: ${folders}.`,
   },
   edits: {
     unified: "Vereint",

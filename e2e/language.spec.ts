@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 import { expect, test } from "@playwright/test";
-import { addWorkspace, openSettings, signIn, startConversation } from "./helpers.ts";
+import { addWorkspace, dropFiles, openSettings, signIn, startConversation } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
@@ -116,6 +116,10 @@ test("in Hungarian, the sidebar, the palette and the chat's header, message box 
   await expect(composer.locator("[placeholder^='Üzenet ide:'], [aria-placeholder^='Üzenet ide:']").first()).toBeAttached();
   await expect(composer.getByRole("button", { name: "Küldés" })).toBeDisabled();
   await expect(composer.getByRole("button", { name: "Sablonok" })).toBeVisible();
+  const tooBig = encodeURIComponent(JSON.stringify({ code: "dropped-file-at-most", megabytes: 100 }));
+  await page.route("**/conversations/*/files", (route) => route.fulfill({ status: 413, headers: { "X-Mirador-Problem": tooBig }, body: "A file can be at most 100 MB." }));
+  await dropFiles(composer.locator("textarea"), [{ name: "huge.log", text: "too much" }]);
+  await expect(composer.locator(".composer-problem"), "a file the host won't copy").toHaveText(/^Nem sikerült átmásolni \(huge\.log\): .*fájl legfeljebb 100 MB lehet\.$/);
   await page.evaluate(() => localStorage.removeItem("mirador-language"));
 });
 

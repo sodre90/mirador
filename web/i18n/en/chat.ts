@@ -244,6 +244,8 @@ export const chat = {
     stopping: "Stopping…",
     forceStop: "Force stop",
     send: "Send",
+    couldNotCopy: (name: string, problem: string) => `Could not copy ${name}: ${problem}`,
+    foldersCantGoIn: (folders: string) => `Folders can't go into a message: ${folders}.`,
   },
   edits: {
     unified: "Unified",
