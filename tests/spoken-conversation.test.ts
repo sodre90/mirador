@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AskAnswerEntry, AskItem, ConversationEvent, StoredEvent } from "../shared/model.ts";
 import type { TimelineBlock } from "../shared/timeline.ts";
-import { APPROVAL_NEEDED, SpokenConversation, KEEP_LISTENING_MS, NO_REPLY, SAID_ALOUD, type ReadingOutcome, type SpokenConversationEffects } from "../shared/spoken-conversation.ts";
+import { APPROVAL_NEEDED, SpokenConversation, KEEP_LISTENING_MS, NO_REPLY, SAID_ALOUD, TYPED_ANSWER_NEEDED, type ReadingOutcome, type SpokenConversationEffects } from "../shared/spoken-conversation.ts";
 
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -220,6 +220,50 @@ describe("a spoken conversation", () => {
     loop.turnEnded(reply);
     await settle();
     expect(did).toContain("read r1");
+  });
+
+  test("a secret the agent asks for is never said or listened for: the screen is pointed to once, and the turn goes on once it is typed there", async () => {
+    const { loop, said, did } = carMode();
+    const secret = { ...ask([]), question: "Your API token", allowOther: true, secret: true } as AskItem;
+    loop.sentFromTheMessageBox([]);
+    loop.follow({ events: [], timeline: [], ask: secret, awaitingApproval: false });
+    await settle();
+    expect(loop.phase).toBe("waiting-for-a-typed-answer");
+    expect(loop.answeringAQuestion).toBe(false);
+    loop.follow({ events: [], timeline: [], ask: secret, awaitingApproval: false });
+    expect(said, "said only once").toEqual([TYPED_ANSWER_NEEDED]);
+    loop.tap();
+    await settle();
+    expect(said, "a tap only points to the screen again").toEqual([TYPED_ANSWER_NEEDED, TYPED_ANSWER_NEEDED]);
+    expect(did).not.toContain("listen");
+    expect(loop.phase).toBe("waiting-for-a-typed-answer");
+    loop.follow({ events: [], timeline: [], ask: null, awaitingApproval: false });
+    expect(loop.phase).toBe("working");
+    loop.turnEnded(reply);
+    await settle();
+    expect(did).toContain("read r1");
+  });
+
+  test("a form with a secret among its questions is left to the screen whole, and a turn that ends meanwhile has its reply read", async () => {
+    const { loop, did } = carMode();
+    const form = {
+      id: "f1",
+      kind: "ask",
+      status: "waiting",
+      questions: [
+        { question: "Which region?", options: [{ label: "eu" }, { label: "us" }] },
+        { question: "Your API token", options: [], allowOther: true, secret: true },
+      ],
+    } as unknown as AskItem;
+    loop.sentFromTheMessageBox([]);
+    loop.asked(form);
+    await settle();
+    expect(loop.phase).toBe("waiting-for-a-typed-answer");
+    expect(did).not.toContain("say ask:f1:0");
+    loop.turnEnded(reply);
+    await settle();
+    expect(did).toContain("read r1");
+    expect(loop.phase).toBe("listening");
   });
 
   test("a message dictated in the message box goes on as in car mode: its reply is read, then it listens again", async () => {
