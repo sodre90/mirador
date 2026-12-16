@@ -43,7 +43,7 @@ import { setAgentUpdateNotices, useAgentsWithoutUpdateNotices } from "./agent-up
 import { isUpdatableHarness } from "../shared/agent-updates.ts";
 import type { BroughtTaskWaiting } from "../shared/brought-agents.ts";
 import { MessageImages, PastedImages, useComposerImages } from "./ComposerImages.tsx";
-import { isImage, useDroppedFiles } from "./dropped-files.ts";
+import { goesInAsImage, useDroppedFiles } from "./dropped-files.ts";
 import { DictateButton, DictationLines, useDictation } from "./Dictation.tsx";
 import { ComposerGrip } from "./ComposerGrip.tsx";
 import { useComposerHeightIn } from "./composer-height.ts";
@@ -2563,8 +2563,8 @@ function Composer({
           {command === null && (
             <AttachButton
               onPicked={(files) => {
-                images.onPicked(files.filter(isImage));
-                droppedFiles.onPicked(files.filter((file) => !isImage(file)));
+                images.onPicked(files.filter(goesInAsImage));
+                droppedFiles.onPicked(files.filter((file) => !goesInAsImage(file)));
                 textarea.current?.focus();
               }}
             />

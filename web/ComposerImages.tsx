@@ -2,6 +2,7 @@ import { useCallback, useSyncExternalStore, type ClipboardEvent, type Dispatch, 
 import type { ImageContent } from "@agentclientprotocol/sdk/unstable";
 import { carriedImageSource, imageUrl } from "../shared/images.ts";
 import { draftUploads } from "./composer-uploads.ts";
+import { goesInAsImage } from "./dropped-files.ts";
 import { addDraftAttachment, changeDraftText, readDraftAttachments, readDraftText, useDraftAttachments } from "./drafts.ts";
 import { useImagePreview } from "./ImagePreview.tsx";
 import { insertAtCaret } from "./insert-at-caret.ts";
@@ -72,7 +73,7 @@ export function useComposerImages(
     onDrop(event: DragEvent) {
       if (!carriesFiles(event)) return;
       event.preventDefault();
-      const images = imageFilesIn(event.dataTransfer);
+      const images = imageFilesIn(event.dataTransfer).filter(goesInAsImage);
       if (images.length > 0) attach(images);
     },
     /** Images picked with the attach button. */

@@ -535,17 +535,17 @@ export async function pasteText(target: Locator, text: string) {
   }, text);
 }
 
-/** Drops files on the element as the browser does from the Finder: an image for each name without text, else a text file. */
-export async function dropFiles(target: Locator, files: { name: string; text?: string }[]) {
+/** Drops files on the element as the browser does from the Finder: a PNG for each name without text, else a text file of the type given. */
+export async function dropFiles(target: Locator, files: { name: string; text?: string; type?: string }[]) {
   await target.evaluate(async (element, dropped) => {
     const transfer = new DataTransfer();
-    for (const { name, text } of dropped) {
+    for (const { name, text, type = "text/plain" } of dropped) {
       if (text === undefined) {
         const canvas = new OffscreenCanvas(40, 30);
         canvas.getContext("2d")!.fillRect(0, 0, 40, 30);
         transfer.items.add(new File([await canvas.convertToBlob({ type: "image/png" })], name, { type: "image/png" }));
       } else {
-        transfer.items.add(new File([text], name, { type: "text/plain" }));
+        transfer.items.add(new File([text], name, { type }));
       }
     }
     element.dispatchEvent(new DragEvent("drop", { dataTransfer: transfer, bubbles: true, cancelable: true }));
