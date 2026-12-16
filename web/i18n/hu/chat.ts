@@ -255,6 +255,7 @@ export const chat: Messages["chat"] = {
     show: (number) => `Kép mutatása: #${number}`,
     remove: (number) => `Kép eltávolítása: #${number}`,
     uploading: "Feltöltés…",
+    attachFiles: "Fájlok csatolása",
     couldNotAttach: (name, problem) => `Nem sikerült csatolni (${name}): ${problem}`,
     theImage: "kép",
   },

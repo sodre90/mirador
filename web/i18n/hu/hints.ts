@@ -499,6 +499,7 @@ export const hints: Messages["hints"] = {
   gifProvider: "Melyik GIF-könyvtárban keresnek a szobák, amikor megnyitod a GIF-választót vagy beírod a /gif parancsot.",
   gifFilter: "Korhatár-szűrés a GIF-kereséshez. A Szűretlen minden besorolást enged a Slack csak G-s szűrése helyett.",
   gifApiKey: "Az API-kulcsod a választott GIF-szolgáltatóhoz. Ezen a gépen marad, és többé nem látszik; a host környezetében a KLIPY_API_KEY vagy GIPHY_API_KEY változóval is megadható.",
+  attachFiles: "Fájlok csatolása: a képek beillesztett képként, a többi fájl a gépen tárolt másolat útvonalaként kerül az üzenetbe",
   emojiPicker: "Emoji beszúrása (vagy írd be: :kod:)",
   roomReact: "Reakció hozzáadása",
   roomEditMessage: "Üzenet szerkesztése",

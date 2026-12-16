@@ -80,3 +80,27 @@ test("a file the host can't take leaves no placeholder behind, and says why", as
   await expect(composer(page)).toHaveValue("");
   await expect(page.locator(".composer:visible .send")).toBeDisabled();
 });
+
+test("files picked with the attach button go in as dropped ones do: images as images, others as the path of a copy", async ({ page }) => {
+  await signIn(page, host);
+  await page.locator(".workspace li").first().click();
+  await page.getByLabel("Agent", { exact: true }).selectOption({ label: `${PROFILE} · opencode` });
+  const conversationId = await startConversation(page);
+  const copies = join(host.dataDir, "dropped-files", conversationId);
+
+  await composer(page).fill("See ");
+  const chooser = page.waitForEvent("filechooser");
+  await page.locator(".composer:visible").getByRole("button", { name: "Attach files" }).click();
+  await (
+    await chooser
+  ).setFiles([
+    { name: "picked.png", mimeType: "image/png", buffer: readFileSync(join(import.meta.dirname, "..", "desktop", "assets", "tray-icon.png")) },
+    { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from(LOG) },
+  ]);
+
+  await expect(page.locator(".pasted-images .thumbnail"), "the image goes in as a pasted one does").toHaveCount(1);
+  await expect(composer(page)).toHaveValue(new RegExp(`^See \\[Image #1\\] ${literally(copies)}${literally(sep)}[^${literally(sep)}]+${literally(sep)}notes\\.txt $`));
+  const notesCopy = (await composer(page).inputValue()).split(" ").at(-2)!;
+  expect(readFileSync(notesCopy, "utf8")).toBe(LOG);
+  await expect(page.locator(".composer:visible .send")).toBeEnabled();
+});

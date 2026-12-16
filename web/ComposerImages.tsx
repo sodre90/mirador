@@ -75,6 +75,10 @@ export function useComposerImages(
       const images = imageFilesIn(event.dataTransfer);
       if (images.length > 0) attach(images);
     },
+    /** Images picked with the attach button. */
+    onPicked(images: File[]) {
+      if (images.length > 0) attach(images);
+    },
     detach(attachment: Attachment) {
       setText((current) => withoutPlaceholder(current, attachment.number));
       setAttachments((current) => current.filter(({ imageId }) => imageId !== attachment.imageId));

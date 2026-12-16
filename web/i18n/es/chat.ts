@@ -259,6 +259,7 @@ export const chat: Messages["chat"] = {
     show: (number) => `Mostrar imagen n.º ${number}`,
     remove: (number) => `Quitar imagen n.º ${number}`,
     uploading: "Subiendo…",
+    attachFiles: "Adjuntar archivos",
     couldNotAttach: (name, problem) => `No se pudo adjuntar ${name}: ${problem}`,
     theImage: "la imagen",
   },

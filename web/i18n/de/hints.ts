@@ -512,6 +512,7 @@ export const hints: Messages["hints"] = {
   gifProvider: "Welche GIF-Bibliothek Räume durchsuchen, wenn du die GIF-Auswahl öffnest oder /gif eingibst.",
   gifFilter: "Altersfreigabe für die GIF-Suche. Ungefiltert umfasst alle Freigaben statt Slacks G-Filter.",
   gifApiKey: "Dein API-Schlüssel für den gewählten GIF-Anbieter. Bleibt auf diesem Rechner und wird nicht wieder angezeigt; du kannst auch KLIPY_API_KEY oder GIPHY_API_KEY in der Host-Umgebung setzen.",
+  attachFiles: "Dateien anhängen: Bilder kommen wie eingefügte hinein, andere Dateien als Pfad einer Kopie auf diesem Rechner",
   emojiPicker: "Emoji einfügen (oder :shortcode: tippen)",
   roomReact: "Reaktion hinzufügen",
   roomEditMessage: "Nachricht bearbeiten",

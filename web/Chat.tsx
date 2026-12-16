@@ -43,7 +43,7 @@ import { setAgentUpdateNotices, useAgentsWithoutUpdateNotices } from "./agent-up
 import { isUpdatableHarness } from "../shared/agent-updates.ts";
 import type { BroughtTaskWaiting } from "../shared/brought-agents.ts";
 import { MessageImages, PastedImages, useComposerImages } from "./ComposerImages.tsx";
-import { useDroppedFiles } from "./dropped-files.ts";
+import { isImage, useDroppedFiles } from "./dropped-files.ts";
 import { DictateButton, DictationLines, useDictation } from "./Dictation.tsx";
 import { ComposerGrip } from "./ComposerGrip.tsx";
 import { useComposerHeightIn } from "./composer-height.ts";
@@ -2561,6 +2561,14 @@ function Composer({
           {messageBox === "formatted" && <FormatBarToggle />}
           <DictateButton dictation={dictation} />
           {command === null && (
+            <AttachButton
+              onPicked={(files) => {
+                images.onPicked(files.filter(isImage));
+                droppedFiles.onPicked(files.filter((file) => !isImage(file)));
+              }}
+            />
+          )}
+          {command === null && (
             <button
               ref={emojiButton}
               type="button"
@@ -2616,6 +2624,28 @@ function Composer({
       </div>
       <DictationLines dictation={dictation} settings={voiceSettings} engine={voiceEngine} />
     </div>
+  );
+}
+
+/** Files picked from the system's file picker go in as dropped ones do. */
+function AttachButton({ onPicked }: { onPicked: (files: File[]) => void }) {
+  const picker = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <button type="button" className="icon attach-button" aria-label={t.chat.images.attachFiles} data-hint={hints.attachFiles} onClick={() => picker.current?.click()}>
+        <LineIcon shape="paperclip" />
+      </button>
+      <input
+        ref={picker}
+        type="file"
+        multiple
+        hidden
+        onChange={(event) => {
+          onPicked([...(event.currentTarget.files ?? [])]);
+          event.currentTarget.value = "";
+        }}
+      />
+    </>
   );
 }
 
