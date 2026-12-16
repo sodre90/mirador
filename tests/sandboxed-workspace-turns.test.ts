@@ -14,6 +14,7 @@ import { belongsToSandbox, NO_SANDBOXES, sandboxConfigFolder, Sandboxes, type Sa
 import { agentProgramsInVm, BUN_IN_VM, NODE_IN_VM } from "../host/sandbox/tools-folder.ts";
 import { OWNER_LABEL } from "../host/sandbox/vm-launcher.ts";
 import { Store } from "../host/store.ts";
+import { StatuslineService } from "../host/statusline.ts";
 import { SystemNotifications } from "../host/system-notifications.ts";
 import { WorkspaceSandboxes } from "../host/workspace-sandbox.ts";
 import { englishProblem, type HostProblem } from "../shared/host-problems.ts";
@@ -431,6 +432,28 @@ test("a sandboxed workspace runs opencode, Codex, Copilot, and Antigravity in th
   expect(JSON.stringify(agLaunch!.environment)).not.toContain("agy-secret-4321");
   expect(agy.ranHere()).toBe(false);
 
+  await conversations.shutdown();
+});
+
+test("a sandboxed workspace's Antigravity conversation reads its prompt cache from the transcript its VM writes, not from its profile's home", async () => {
+  const { store, config, conversations } = sandboxedWorkspace();
+  const agyHome = join(scratch, `agy-home-${crypto.randomUUID()}`);
+  store.saveProfile(profileOf("ag-prof", "Gravity", "antigravity", `HOME=${agyHome}\nAGY_LLM_GATEWAY_URL=https://gw.example\nAGY_LLM_GATEWAY_API_KEY=agy-secret-4321`));
+  const created = conversations.create("w1", { harness: "antigravity", profileId: "ag-prof" });
+  store.updateConversation({ ...store.findConversation(created.id)!, acpSessionId: "agy-session" });
+  const transcriptIn = (appDataDir: string, cacheReadTokens: number) => {
+    const logs = join(appDataDir, "brain", "agy-session", ".system_generated", "logs");
+    mkdirSync(logs, { recursive: true });
+    const plannerResponse = { type: "PLANNER_RESPONSE", status: "DONE", created_at: "2026-12-16T09:00:00Z", input_tokens: 100_000 - cacheReadTokens, cache_read_tokens: cacheReadTokens, output_tokens: 100 };
+    writeFileSync(join(logs, "transcript.jsonl"), `${JSON.stringify(plannerResponse)}\n`);
+  };
+  transcriptIn(join(sandboxConfigFolder(config.dataDir, workspaceSandbox("w1"), "antigravity", "ag-prof"), "antigravity-cli"), 80_000);
+  transcriptIn(join(agyHome, ".gemini", "antigravity-cli"), 10_000);
+  const noPlugins = { statuslineChips: () => [], contextHints: async () => [] } as never;
+
+  const { promptCacheStats } = await new StatuslineService(store, conversations, noPlugins, false).render(created.id, 80, false);
+
+  expect(promptCacheStats).toMatchObject({ hitPercent: 80, cachedReadTokens: 80_000, totalInputTokens: 100_000 });
   await conversations.shutdown();
 });
 

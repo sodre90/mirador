@@ -5642,7 +5642,8 @@ export class ConversationService {
     return links.annotate(update, conversation.acpSessionId);
   }
 
-  private antigravityAppDataDirOf(conversation: Conversation) {
+  /** Where a conversation's Antigravity writes its brain folders: the folder Mirador gives it in a sandbox, a room or a room's workspace, else its profile's. */
+  antigravityAppDataDirOf(conversation: Conversation) {
     const sandbox = this.sandboxOf(conversation);
     if (sandbox) {
       return join(sandboxConfigFolder(this.config.dataDir, sandbox.owner, "antigravity", conversation.profileId ?? undefined), "antigravity-cli");
