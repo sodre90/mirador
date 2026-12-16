@@ -153,7 +153,8 @@ test("a session that comes back without its history gets the request again, and 
   await expect(row.locator(".waiting-pill")).toHaveCount(0);
   const history = await openCanvasHistory(page);
   await expect(history.locator(".history-entry", { hasText: "Which fix?" })).toContainText("withdrawn");
-  await expect.poll(() => promptsSentTo(freshening).split(heldTurn(freshening)).length - 1, { timeout: 60_000 }).toBe(2);
+  await expect.poll(() => promptsSentTo(freshening).endsWith(`</mirador-handover>${heldTurn(freshening)}\n`), { timeout: 60_000 }).toBe(true);
+  expect(promptsSentTo(freshening).split(heldTurn(freshening)).length - 1, "asked, in the conversation handed over, and asked again").toBe(3);
   writeFileSync(holdFileOf(freshening), "");
   await waitForTurnToEnd(page);
 });

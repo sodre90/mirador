@@ -361,6 +361,10 @@ test("a profile switch in a room without its own sandbox starts fresh by the roo
   expect(second!.resumed).toEqual([]);
   const runtime = (conversations as unknown as { runtime(id: string): { roomContextLost?: boolean } }).runtime(conversation.id);
   expect(runtime.roomContextLost).toBe(true);
+
+  await conversations.send(conversation.id, "and now", []);
+  await until(() => second!.prompts.length === 1 && conversations.get(conversation.id).status === "idle");
+  expect(second!.prompts[0]!.join("")).not.toContain("<mirador-handover>");
 });
 
 test("a side chat stays on its agent once it has begun", async () => {

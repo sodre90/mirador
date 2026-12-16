@@ -3021,8 +3021,10 @@ export class ConversationService {
         sessionOpened = true;
         this.assertRoomAgentModelOffered(conversationId);
         this.setStatus(conversationId, "running");
-        const sent = this.takeRoomContextLost(runtime) && turnSeq !== undefined ? this.roomRules.reintroduced(conversationId, turnSeq, text) : text;
-        const prompt = [...this.takeSideChatWords(conversationId), ...this.handoverWords(conversationId, turnSeq), ...this.takeRestartWords(conversationId), ...(await this.promptContent(conversationId, withNotes(notes, sent), imageIds))];
+        const reintroducedToTheRoom = this.takeRoomContextLost(runtime) && turnSeq !== undefined;
+        const sent = reintroducedToTheRoom ? this.roomRules.reintroduced(conversationId, turnSeq, text) : text;
+        const handover = reintroducedToTheRoom ? [] : this.handoverWords(conversationId, turnSeq);
+        const prompt = [...this.takeSideChatWords(conversationId), ...handover, ...this.takeRestartWords(conversationId), ...(await this.promptContent(conversationId, withNotes(notes, sent), imageIds))];
         const conversationBeforePrompt = this.store.findConversation(conversationId);
         if (!conversationBeforePrompt) return;
         const harness = this.harnessFor(conversationBeforePrompt);
@@ -5947,7 +5949,10 @@ export class ConversationService {
     return words;
   }
 
-  /** The conversation so far, for the agent it moved to, until that agent has taken in a message; without the message `sendingSeq`, which goes with it. */
+  /**
+   * The conversation so far, for the agent it moved to, until that agent has taken in a message; without the message
+   * `sendingSeq`, which goes with it. A room's agent introduced to the room again gets the room's messages so far instead.
+   */
   private handoverWords(conversationId: string, sendingSeq: number | undefined): acp.ContentBlock[] {
     const mightOweOne =
       eventsToHandOver(this.store.listEventsOfTypes(conversationId, ["profile-changed", "context-cleared", "turn-end", "error", "user-message"])) !== null;
