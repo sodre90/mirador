@@ -55,7 +55,7 @@ export const hints: Messages["hints"] = {
     "Qué pasa cuando el agente te pregunta algo en el lienzo.\n\nEl agente espera: la llamada ask del agente queda abierta hasta que pulses Enviar, y tu respuesta vuelve como su resultado, en mitad del turno.\n\nMi respuesta se envía como el siguiente mensaje: la llamada ask termina de inmediato, el agente acaba su turno y tu respuesta se envía después como tu siguiente mensaje. Útil para preguntas en las que quieres pensar.",
   pluginTextSetting: "Escribe $NOMBRE para usar una variable del entorno de este perfil, p. ej. $LLM_GATEWAY_KEY.",
   conversationPluginSetting:
-    "Solo para esta conversación. El del perfil sigue lo que su perfil define en Perfiles; al cambiar de perfil, vuelve a él.",
+    "Solo para esta conversación. “Del perfil” sigue lo que el perfil define en Perfiles. Lo elegido en “Solo esta conversación” se mantiene hasta que cambies de perfil o pulses ×.",
   configOption:
     "El agente ofrece este ajuste para la sesión. Cambiarlo envía el nuevo valor al agente (ACP session/set_config_option), que lo aplica a esta conversación.",
   dismissNewerVersion: "Lo oculta hasta que haya algo aún más nuevo. Configuración › Acerca de lo sigue mostrando.",

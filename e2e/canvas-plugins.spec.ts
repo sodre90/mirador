@@ -1,7 +1,7 @@
 import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, callCanvasTool, chooseInSettings, conversationPluginSettings, createProfile, openPluginRow, openProfiles, primaryModifier, reloadFromRestartedHost, sendMessage, signIn, conversationSettings, openProfileTab, untilFramePainted } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, chooseInSettings, choiceFromTheProfile, choiceOfThisConversation, chooseForThisConversation, conversationPluginSettings, createProfile, openPluginRow, openProfiles, primaryModifier, reloadFromRestartedHost, sendMessage, signIn, conversationSettings, openProfileTab, untilFramePainted } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 import type { DesktopMenuMessage } from "../shared/desktop-menu.ts";
 
@@ -440,23 +440,24 @@ test("a plugin's tools show its items on the canvas and in the tab, its view tak
     await expect.poll(agentSaw).toContain("The handed-over task finished: Handed over by default.\n");
   });
 
-  await test.step("the conversation's top bar picks its own choice for a plugin's profile setting, which its tool takes and its agent hears of; Profile's follows the profile again", async () => {
+  await test.step("the conversation's top bar picks its own choice for a plugin's profile setting, which its tool takes and its agent hears of; its × follows the profile again", async () => {
     await backToTheMessageBox(page);
     const handOverTo = async () => (await conversationPluginSettings(page, "Board")).getByLabel("Hand over to", { exact: true });
-    await expect((await handOverTo()).locator("option:checked")).toHaveText("Profile's (Local)");
-    await (await handOverTo()).selectOption({ label: "None" });
+    await expect(choiceFromTheProfile(await handOverTo())).toHaveText("Local");
+    await chooseForThisConversation(await handOverTo(), "None");
     await expect.poll(() => callCanvasTool(host, conversationId, "hand_over", { task: "SAY Not handed over." })).toBe("Name a profile; this one hands over to none.");
     await sendAndWait(page, "SAY Noted.");
     expect(agentSaw()).toContain("Hand over to for this conversation is now none: the user chose it, in place of what your instructions say of it.\n\nHand over model for this conversation is back to its profile's: none.\n\nSAY Noted.");
 
-    await (await handOverTo()).selectOption({ label: "Profile's (Local)" });
+    await (await conversationPluginSettings(page, "Board")).getByRole("button", { name: "Hand over to: back to the profile's Local" }).click();
+    await expect(choiceFromTheProfile(await handOverTo())).toHaveText("Local");
     await expect.poll(() => callCanvasTool(host, conversationId, "hand_over", { task: "SAY Handed over again." })).toMatch(/^Handed over to [0-9a-f-]+\.$/);
     await expect.poll(agentSaw, "the handed-over task ends before the switch, so its end isn't the prompt that tells of it").toContain("The handed-over task finished: Handed over again.\n");
 
-    await (await handOverTo()).selectOption({ label: "None" });
-    await expect((await handOverTo()).locator("option:checked")).toHaveText("None");
+    await chooseForThisConversation(await handOverTo(), "None");
+    await expect(choiceOfThisConversation(await handOverTo())).toHaveText("None");
     await (await conversationSettings(page)).getByLabel("Profile", { exact: true }).selectOption({ label: "Local" });
-    await expect((await handOverTo()).locator("option:checked"), "switching profile goes back to following it").toHaveText("Profile's (None)");
+    await expect(choiceFromTheProfile(await handOverTo()), "switching profile goes back to following it").toHaveText("None");
     await sendAndWait(page, "SAY Switched.");
     expect(agentSaw(), "the agent hears the setting as it is after the switch").toContain("Hand over to for this conversation is back to its profile's: none.\n\nHand over model for this conversation is back to its profile's: none.\n\nSAY Switched.");
   });

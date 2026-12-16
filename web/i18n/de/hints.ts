@@ -55,7 +55,7 @@ export const hints: Messages["hints"] = {
     "Was passiert, wenn der Agent dich etwas auf dem Canvas fragt.\n\nAgent wartet: Der ask-Aufruf des Agenten bleibt offen, bis du auf Absenden drückst, und deine Antwort kommt mitten in der Runde als sein Ergebnis zurück.\n\nNächste Nachricht: Der ask-Aufruf kehrt sofort zurück, der Agent beendet seine Runde, und deine Antwort wird später als deine nächste Nachricht gesendet. Gut für Fragen, über die du nachdenken willst.",
   pluginTextSetting: "Schreib $NAME, um eine Variable aus der Umgebung dieses Profils zu nutzen, z. B. $LLM_GATEWAY_KEY.",
   conversationPluginSetting:
-    "Nur für diese Unterhaltung. „Vom Profil“ folgt dem, was sein Profil unter Profile einstellt; ein Profilwechsel kehrt dazu zurück.",
+    "Nur für diese Unterhaltung. „Vom Profil“ folgt dem, was das Profil unter Profile einstellt. Eine Wahl unter „Nur diese Unterhaltung“ gilt, bis du das Profil wechselst oder × drückst.",
   configOption:
     "Der Agent bietet diese Einstellung für die Sitzung an. Eine Änderung schickt den neuen Wert an den Agenten (ACP session/set_config_option), der ihn auf diese Unterhaltung anwendet.",
   dismissNewerVersion: "Blendet das aus, bis es etwas noch Neueres gibt. Unter Einstellungen › Über bleibt es sichtbar.",

@@ -6,7 +6,6 @@ import {
   isChoiceSetting,
   parentProfileSettingOf,
   profileSettingValue,
-  profileSettingWhoseEffortsItLists,
   settingLabelWithGroup,
   settingValueFollowingProfile,
   storedSettingValue,
@@ -25,7 +24,7 @@ import { choiceGroups } from "./choices.ts";
 import { connection } from "./connection.ts";
 import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
-import { conversationPluginOverrideCount, conversationPluginSummary, settingBlocks, shownSettings, visibleGroupSettings } from "./plugin-rows.ts";
+import { conversationPluginOverrideCount, conversationPluginSummary, hidesEffortMenu, ownChoicesOf, settingBlocks, shownSettings, visibleGroupSettings } from "./plugin-rows.ts";
 import { looksOfPlugins, titlesOfPlugins, useChoicesOf, usePluginSettings, usePluginsOff } from "./plugin-settings.ts";
 import { PluginIcon } from "./PluginIcon.tsx";
 import { ProfileDot } from "./ProfileDot.tsx";
@@ -310,34 +309,45 @@ function PluginSettingMenu({
     (each) => conversationSettingValue(conversation, profile, plugin, each, settingsOfPlugin),
     ownChoice ?? "",
   );
-  if (profileSettingWhoseEffortsItLists(setting) !== null && choices.length <= 1) return null;
+  const menu = useRef<HTMLSelectElement>(null);
+  if (hidesEffortMenu(setting, choices, ownChoice)) return null;
   const profilesValue = settingValueFollowingProfile(conversation, profile, plugin, setting, settingsOfPlugin);
   const profilesLabel = choices.find(({ value }) => value === profilesValue)?.label ?? (parentProfileSettingOf(setting) ? profilesValue : words.header.none);
+  const ownChoices = ownChoicesOf(setting, choices, ownChoice);
+  const shownLabel = ownChoice === undefined ? profilesLabel : ownChoices.find(({ value }) => value === ownChoice)!.label;
   const fullLabel = settingLabelWithGroup(setting, groups);
+  const choose = (value: string | null) =>
+    connection.send({ type: "conversation.set-plugin-setting", conversationId: conversation.id, plugin, setting: setting.id, value });
+  const followTheProfile = () => {
+    menu.current?.focus();
+    choose(null);
+  };
   return (
-    <label className={`config${ownChoice !== undefined ? " overridden" : ""}`} data-hint={[setting.hint, hints.conversationPluginSetting].filter(Boolean).join("\n\n")}>
-      <span>{setting.label}</span>
-      <select
-        aria-label={fullLabel}
-        value={ownChoice ?? FOLLOWS_PROFILE}
-        onChange={(event) =>
-          connection.send({
-            type: "conversation.set-plugin-setting",
-            conversationId: conversation.id,
-            plugin,
-            setting: setting.id,
-            value: event.target.value === FOLLOWS_PROFILE ? null : event.target.value,
-          })
-        }
-      >
-        <option value={FOLLOWS_PROFILE}>{words.header.profilesChoice(profilesLabel)}</option>
-        {choices.map((choice) => (
-          <option key={choice.value} value={choice.value}>
-            {choice.label}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div className={`config sized-to-value${ownChoice !== undefined ? " overridden" : ""}`} data-hint={[setting.hint, hints.conversationPluginSetting].filter(Boolean).join("\n\n")}>
+      <label className="config-choice">
+        <span className="config-label">{setting.label}</span>
+        <span className="config-value" aria-hidden="true">
+          {shownLabel}
+        </span>
+        <select ref={menu} aria-label={fullLabel} value={ownChoice ?? FOLLOWS_PROFILE} onChange={(event) => choose(event.target.value === FOLLOWS_PROFILE ? null : event.target.value)}>
+          <optgroup label={words.header.fromTheProfile}>
+            <option value={FOLLOWS_PROFILE}>{profilesLabel}</option>
+          </optgroup>
+          <optgroup label={words.header.thisConversationOnly}>
+            {ownChoices.map((choice) => (
+              <option key={choice.value} value={choice.value}>
+                {choice.label}
+              </option>
+            ))}
+          </optgroup>
+        </select>
+      </label>
+      {ownChoice !== undefined && (
+        <button type="button" className="config-reset" aria-label={words.header.backToProfilesValue(fullLabel, profilesLabel)} onClick={followTheProfile}>
+          ×
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -414,6 +424,7 @@ function ConversationPluginPanel({
           ×
         </button>
       </div>
+      {profile && <p className="conversation-plugin-follows">{words.header.followsProfile(profile.name, overrideCount)}</p>}
       <div className="conversation-plugin-panel-body">
         {blocks.map((block) => {
           if (block.kind !== "group") return null;

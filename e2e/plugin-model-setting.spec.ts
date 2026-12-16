@@ -1,7 +1,7 @@
 import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, callCanvasTool, conversationPluginSettings, createProfile, openPluginRow, signIn, startConversation, openProfileTab } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, choiceFromTheProfile, chooseForThisConversation, conversationPluginSettings, createProfile, openPluginRow, signIn, startConversation, openProfileTab } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
@@ -64,14 +64,14 @@ test("a plugin's profile setting lists the models of the profile another of its 
 
   await test.step("a model chosen in the conversation's header holds for that conversation", async () => {
     const model = await settingInHeader(page, "Hand over model");
-    await expect(model.locator("option:checked")).toHaveText("Profile's (Opus)");
-    await model.selectOption({ label: "Haiku" });
+    await expect(choiceFromTheProfile(model)).toHaveText("Opus");
+    await chooseForThisConversation(model, "Haiku");
     await handOverChoices(callerId, "On model haiku, mode default. — ran on Haiku (haiku), effort none");
   });
 
   await test.step("a profile chosen in the header takes the conversation's model back, and leaves the profile's model with the profile it set", async () => {
-    await (await settingInHeader(page, "Hand over to")).selectOption({ label: "Helper" });
-    await expect((await settingInHeader(page, "Hand over model")).locator("option:checked")).toHaveText("Profile's (Agent's default)");
+    await chooseForThisConversation(await settingInHeader(page, "Hand over to"), "Helper");
+    await expect(choiceFromTheProfile(await settingInHeader(page, "Hand over model"))).toHaveText("Agent's default");
     await handOverChoices(callerId, "On model default, mode default, effort low. — ran on Default (recommended) (default), effort low");
   });
 });

@@ -296,6 +296,26 @@ export async function conversationSettings(page: Page) {
   return settings;
 }
 
+/** The choice a conversation's plugin menu follows from its profile, empty while the conversation has a choice of its own. */
+export const choiceFromTheProfile = (menu: Locator) => menu.locator('optgroup[label="From the profile"] option:checked');
+
+/** The choice a conversation made itself in a plugin menu, empty while it follows its profile. */
+export const choiceOfThisConversation = (menu: Locator) => menu.locator('optgroup[label="This conversation only"] option:checked');
+
+/** Picks a choice of the conversation's own in a plugin menu: its label can also be the one the profile gives, above it. */
+export async function chooseForThisConversation(menu: Locator, label: string) {
+  const exactly = new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
+  const value = await menu.locator('optgroup[label="This conversation only"] > option').filter({ hasText: exactly }).getAttribute("value");
+  if (value === null) throw new Error(`${label} isn't among the conversation's own choices`);
+  await menu.selectOption({ value });
+}
+
+/** Goes back to the profile's choice through the menu itself, as the × beside an overridden menu does. */
+export async function chooseFromTheProfile(menu: Locator) {
+  const value = await menu.locator('optgroup[label="From the profile"] > option').getAttribute("value");
+  await menu.selectOption({ value: value! });
+}
+
 /** A plugin's side panel inside the open conversation's settings, opened from its plugin row unless already open. */
 export async function conversationPluginSettings(page: Page, pluginTitle: string) {
   const settings = await conversationSettings(page);

@@ -7,6 +7,7 @@ import {
   parentProfileSettingOf,
   pluginsOffFor,
   profileSettingValue,
+  profileSettingWhoseEffortsItLists,
   settingLabelWithGroup,
   storedSettingValue,
   switchOf,
@@ -334,6 +335,22 @@ export function conversationPluginOverrideCount(
   const values = conversation.pluginSettings?.[plugin];
   return settings.filter((setting) => storedSettingValue(values, setting) !== undefined).length;
 }
+
+export interface OfferedChoice {
+  value: string;
+  label: string;
+}
+
+/** The choices a conversation's menu offers as its own: the listed ones, plus its current own choice when that is no longer listed, such as a deleted profile. */
+export function ownChoicesOf(setting: PluginChoiceProfileSetting, offered: readonly OfferedChoice[], ownChoice: string | undefined): OfferedChoice[] {
+  if (ownChoice === undefined || offered.some(({ value }) => value === ownChoice)) return [...offered];
+  const label = isProfileChoices(setting.choices) ? t.chat.header.deletedProfile : ownChoice || t.profiles.agentsDefault;
+  return [...offered, { value: ownChoice, label }];
+}
+
+/** An effort menu with nothing to choose between stays out of a conversation's settings, unless the conversation holds a choice of its own there. */
+export const hidesEffortMenu = (setting: PluginChoiceProfileSetting, offered: readonly OfferedChoice[], ownChoice: string | undefined) =>
+  profileSettingWhoseEffortsItLists(setting) !== null && offered.length <= 1 && ownChoice === undefined;
 
 /** A row's one line while closed: off, else what it needs filled in, else what its shown settings hold (a secret never), else what it does or how many tools it gives. */
 export function summaryOf(row: PluginRow, profile: ProfilePlugins & { environment: string }, profiles: NamedProfile[]) {

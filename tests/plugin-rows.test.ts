@@ -1,17 +1,19 @@
 import { describe, expect, test } from "bun:test";
-import { withPluginTurned, type ConversationPlugin, type PluginProfileSetting, type PluginSettings } from "../shared/apps.ts";
+import { withPluginTurned, type ConversationPlugin, type PluginChoiceProfileSetting, type PluginProfileSetting, type PluginSettings } from "../shared/apps.ts";
 import type { Profile } from "../shared/model.ts";
 import {
   conversationPluginOverrideCount,
   conversationPluginSummary,
   groupedToggles,
   hasOwnSettings,
+  hidesEffortMenu,
   isOn,
   launchVariableOf,
   matchesSearch,
   missingSettings,
   needsSetup,
   opens,
+  ownChoicesOf,
   pluginProfilesSummary,
   pluginProfilesSummaryText,
   pluginRows,
@@ -362,5 +364,26 @@ describe("grouped profile settings (API 31)", () => {
     expect(conversationPluginSummary(choiceSettings, delegateRow.settings, groups, overridden, baseProfile, "delegate", [deepseek, codex])).toBe(
       "Scout: Local DeepSeek · Advisor: Codex (high)",
     );
+  });
+
+  test("a conversation's own choice that is no longer offered stays in its menu under a readable name", () => {
+    const offeredProfiles = [{ value: deepseek.id, label: deepseek.name }];
+    expect(ownChoicesOf(scoutProfile as PluginChoiceProfileSetting, offeredProfiles, "p-gone")).toEqual([...offeredProfiles, { value: "p-gone", label: "Deleted profile" }]);
+    expect(ownChoicesOf(scoutProfile as PluginChoiceProfileSetting, offeredProfiles, deepseek.id)).toEqual(offeredProfiles);
+    expect(ownChoicesOf(scoutProfile as PluginChoiceProfileSetting, offeredProfiles, undefined)).toEqual(offeredProfiles);
+
+    const offeredModels = [{ value: "haiku", label: "Haiku" }];
+    expect(ownChoicesOf(scoutModel as PluginChoiceProfileSetting, offeredModels, "")).toEqual([...offeredModels, { value: "", label: "Agent's default" }]);
+    expect(ownChoicesOf(scoutModel as PluginChoiceProfileSetting, offeredModels, "sonnet")).toEqual([...offeredModels, { value: "sonnet", label: "sonnet" }]);
+  });
+
+  test("an effort menu with nothing to choose between hides, unless the conversation overrides it", () => {
+    const effort = scoutEffort as PluginChoiceProfileSetting;
+    const oneEffort = [{ value: "", label: "Agent's default" }];
+    expect(hidesEffortMenu(effort, oneEffort, undefined)).toBe(true);
+    expect(hidesEffortMenu(effort, [], undefined)).toBe(true);
+    expect(hidesEffortMenu(effort, oneEffort, "high")).toBe(false);
+    expect(hidesEffortMenu(effort, [...oneEffort, { value: "high", label: "High" }], undefined)).toBe(false);
+    expect(hidesEffortMenu(scoutModel as PluginChoiceProfileSetting, oneEffort, undefined)).toBe(false);
   });
 });

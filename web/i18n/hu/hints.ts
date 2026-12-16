@@ -52,7 +52,8 @@ export const hints: Messages["hints"] = {
   questions:
     "Mi történik, ha az ágens a vásznon kérdez tőled valamit.\n\nAz ágens vár: az ágens ask hívása nyitva marad, amíg meg nem nyomod a Küldés gombot, és a válaszod a kör közben, a hívás eredményeként érkezik vissza.\n\nKövetkező üzenet: az ask hívás azonnal visszatér, az ágens befejezi a körét, a válaszodat pedig később, a következő üzenetedként küldi el. Jó olyan kérdésekhez, amelyeken gondolkodni szeretnél.",
   pluginTextSetting: "Írd be: $NÉV, és a profil környezetének azt a változóját használja, pl. $LLM_GATEWAY_KEY.",
-  conversationPluginSetting: "Csak erre a beszélgetésre. A Profil szerint azt követi, amit a profilja a Profilokban beállít; profilváltáskor visszaáll arra.",
+  conversationPluginSetting:
+    "Csak erre a beszélgetésre. „A profilból” azt követi, amit a profil a Profilokban beállít. A „Csak ebben a beszélgetésben” alatti választás profilváltásig vagy az × megnyomásáig marad.",
   configOption:
     "Ezt a beállítást az ágens kínálja a munkamenethez. Ha módosítod, az új értéket elküldi az ágensnek (ACP session/set_config_option), amely erre a beszélgetésre alkalmazza.",
   dismissNewerVersion: "Elrejti, amíg nem jelenik meg még újabb. A Beállítások › Névjegy továbbra is mutatja.",

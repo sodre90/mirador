@@ -187,6 +187,11 @@ option {
   color: var(--text);
 }
 
+optgroup {
+  background: var(--panel);
+  color: var(--muted);
+}
+
 option:disabled {
   color: var(--muted);
 }
@@ -3284,15 +3289,90 @@ button.icon.header-icon svg {
   max-width: 100%;
 }
 
-.conversation-settings-plugin-panel .config select {
-  flex: 1 1 auto;
-  min-width: 0;
-  max-width: 100%;
-}
-
 .config.overridden {
   border-color: var(--accent);
   background: var(--accent-soft);
+}
+
+/* A native select is as wide as its widest choice; this pill shows the chosen one in a label of its own, under a
+   see-through select that still opens the system menu, so it is as wide as the value it shows. */
+.config-choice {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  height: 100%;
+}
+
+.config-label {
+  flex: none;
+  white-space: nowrap;
+}
+
+.config-value {
+  min-width: 0;
+  padding: 2px 18px 2px 4px;
+  color: var(--text);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: var(--select-chevron) no-repeat right 4px center / 9px 6px;
+}
+
+.config-choice select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  opacity: 0;
+}
+
+.config.sized-to-value:has(select:focus-visible) {
+  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: 0;
+}
+
+/* High-contrast mode drops the drawn arrow and the accent ring, so there the select shows itself again */
+@media (forced-colors: active) {
+  .config-choice .config-value {
+    display: none;
+  }
+
+  .config-choice select {
+    position: static;
+    width: auto;
+    height: auto;
+    opacity: 1;
+  }
+}
+
+.config-reset {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-left: -2px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--accent-on-soft);
+  font-size: calc(13px * var(--font-scale));
+  line-height: 1;
+}
+
+.config-reset:hover {
+  background: var(--panel);
+}
+
+.conversation-plugin-follows {
+  margin: -4px 0 10px;
+  color: var(--muted);
+  font-size: calc(11.5px * var(--font-scale));
 }
 
 @media (max-width: 740px) {

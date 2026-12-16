@@ -18,7 +18,11 @@ export const chat = {
     otherAgents: "Other agents",
     otherAgentsBegun: "Other agents: start a new conversation",
     otherAgentsHandedOver: "Other agents, given the conversation so far as text",
-    profilesChoice: (label: string) => `Profile's (${label})`,
+    fromTheProfile: "From the profile",
+    thisConversationOnly: "This conversation only",
+    backToProfilesValue: (setting: string, value: string) => `${setting}: back to the profile's ${value}`,
+    followsProfile: (profile: string, overridden: number) =>
+      overridden === 0 ? `Follows ${profile}` : `Follows ${profile} · ${plural(overridden, "1 overridden", `${overridden} overridden`)}`,
     none: "None",
     subagentsRunning: (count: number) => plural(count, "1 subagent running", `${count} subagents running`),
     inTerminal: (activity: string) => `in a terminal · ${activity}`,

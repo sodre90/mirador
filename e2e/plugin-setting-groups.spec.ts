@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { addWorkspace, callCanvasTool, conversationPluginSettings, conversationSettings, createProfile, openPluginRow, openProfileTab, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, choiceFromTheProfile, chooseForThisConversation, chooseFromTheProfile, conversationPluginSettings, conversationSettings, createProfile, openPluginRow, openProfileTab, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
@@ -129,12 +129,19 @@ test("grouped profile settings support all-profiles, effort choices, progressive
     await expect(rolesPluginRow.locator(".conversation-plugin-summary")).toHaveText("Scout: Main (opus · high) · Advisor: AdvisorBot");
 
     const panel = await conversationPluginSettings(page, "Roles");
-    await expect(panel.getByLabel("Scout · Profile", { exact: true }).locator("option:checked")).toHaveText("Profile's (Main (this profile))");
-    await expect(panel.getByLabel("Scout · Model", { exact: true }).locator("option:checked")).toHaveText("Profile's (Opus)");
-    await expect(panel.getByLabel("Scout · Effort", { exact: true }).locator("option:checked")).toHaveText("Profile's (High)");
+    await expect(choiceFromTheProfile(panel.getByLabel("Scout · Profile", { exact: true }))).toHaveText("Main (this profile)");
+    await expect(choiceFromTheProfile(panel.getByLabel("Scout · Model", { exact: true }))).toHaveText("Opus");
+    await expect(choiceFromTheProfile(panel.getByLabel("Scout · Effort", { exact: true }))).toHaveText("High");
+    const effortPill = panel.locator(".config", { has: page.getByLabel("Scout · Effort", { exact: true }) });
+    await expect(effortPill.locator(".config-value"), "a pill shows the value alone").toHaveText("High");
+    await expect(panel.locator(".conversation-plugin-follows")).toHaveText("Follows Main");
 
-    await panel.getByLabel("Scout · Effort", { exact: true }).selectOption({ label: "Low" });
+    await chooseForThisConversation(panel.getByLabel("Scout · Effort", { exact: true }), "Low");
     await expect(rolesPluginRow.locator(".conversation-plugin-override-badge")).toHaveText("1 overridden");
+    await expect(effortPill).toHaveClass(/overridden/);
+    await expect(effortPill.locator(".config-value")).toHaveText("Low");
+    await expect(effortPill.getByRole("button", { name: "Scout · Effort: back to the profile's High" })).toBeVisible();
+    await expect(panel.locator(".conversation-plugin-follows")).toHaveText("Follows Main · 1 overridden");
     await expect(panel.getByRole("button", { name: "Reset to profile" })).toBeVisible();
 
     await sendMessage(page, "SAY Check note");
@@ -144,7 +151,17 @@ test("grouped profile settings support all-profiles, effort choices, progressive
     const panelAfter = await conversationPluginSettings(page, "Roles");
     await panelAfter.getByRole("button", { name: "Reset to profile" }).click();
     await expect(rolesPluginRow.locator(".conversation-plugin-override-badge")).toHaveCount(0);
-    await expect(panelAfter.getByLabel("Scout · Effort", { exact: true }).locator("option:checked")).toHaveText("Profile's (High)");
+    await expect(choiceFromTheProfile(panelAfter.getByLabel("Scout · Effort", { exact: true }))).toHaveText("High");
+    await expect(panelAfter.getByRole("button", { name: "Scout · Effort: back to the profile's High" })).toHaveCount(0);
+    await expect(effortPill).not.toHaveClass(/overridden/);
+    await expect(effortPill.locator(".config-value")).toHaveText("High");
+    await expect(panelAfter.locator(".conversation-plugin-follows")).toHaveText("Follows Main");
+
+    await chooseForThisConversation(panelAfter.getByLabel("Scout · Effort", { exact: true }), "Low");
+    await expect(effortPill).toHaveClass(/overridden/);
+    await chooseFromTheProfile(panelAfter.getByLabel("Scout · Effort", { exact: true }));
+    await expect(effortPill, "From the profile in the menu follows the profile again, as × does").not.toHaveClass(/overridden/);
+    await expect(rolesPluginRow.locator(".conversation-plugin-override-badge")).toHaveCount(0);
 
     await panelAfter.getByRole("button", { name: "Close plugin settings" }).click();
     await expect(panelAfter).toHaveCount(0);
