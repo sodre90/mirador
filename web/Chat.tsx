@@ -2565,6 +2565,7 @@ function Composer({
               onPicked={(files) => {
                 images.onPicked(files.filter(isImage));
                 droppedFiles.onPicked(files.filter((file) => !isImage(file)));
+                textarea.current?.focus();
               }}
             />
           )}
@@ -2632,7 +2633,7 @@ function AttachButton({ onPicked }: { onPicked: (files: File[]) => void }) {
   const picker = useRef<HTMLInputElement>(null);
   return (
     <>
-      <button type="button" className="icon attach-button" aria-label={t.chat.images.attachFiles} data-hint={hints.attachFiles} onClick={() => picker.current?.click()}>
+      <button type="button" className="icon attach-button" aria-label={words.composer.attachFiles} data-hint={hints.attachFiles} onClick={() => picker.current?.click()}>
         <LineIcon shape="paperclip" />
       </button>
       <input

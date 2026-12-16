@@ -10,7 +10,7 @@ const model = new ScriptedModel();
 const PROFILE = "scripted opencode";
 const LOG = "first line\nsecond line, with ő\n";
 
-// The second test uses the workspace and the profile the first one adds.
+// The later tests use the workspace and the profile the first one adds.
 test.describe.configure({ mode: "serial" });
 test.beforeAll(async () => {
   await model.start();
@@ -72,11 +72,11 @@ test("a file the host can't take leaves no placeholder behind, and says why", as
   await page.locator(".workspace li").first().click();
   await page.getByLabel("Agent", { exact: true }).selectOption({ label: `${PROFILE} · opencode` });
   await startConversation(page);
-  await page.route("**/conversations/*/files", (route) => route.fulfill({ status: 413, body: "A dropped file can be at most 100 MB." }));
+  await page.route("**/conversations/*/files", (route) => route.fulfill({ status: 413, body: "A file can be at most 100 MB." }));
 
   await dropFiles(composer(page), [{ name: "huge.log", text: "too much" }]);
 
-  await expect(page.locator(".composer-problem")).toHaveText("Could not copy huge.log: A dropped file can be at most 100 MB.");
+  await expect(page.locator(".composer-problem")).toHaveText("Could not copy huge.log: A file can be at most 100 MB.");
   await expect(composer(page)).toHaveValue("");
   await expect(page.locator(".composer:visible .send")).toBeDisabled();
 });
@@ -103,4 +103,7 @@ test("files picked with the attach button go in as dropped ones do: images as im
   const notesCopy = (await composer(page).inputValue()).split(" ").at(-2)!;
   expect(readFileSync(notesCopy, "utf8")).toBe(LOG);
   await expect(page.locator(".composer:visible .send")).toBeEnabled();
+
+  await page.keyboard.type("please");
+  await expect(composer(page), "the box has the focus back, so typing goes on after what was picked").toHaveValue(/notes\.txt please$/);
 });

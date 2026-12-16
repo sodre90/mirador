@@ -37,7 +37,7 @@ test("a dropped file is copied under its own name, in a folder of its own, and g
 
 test("a dropped file over the limit is refused and leaves nothing behind", async () => {
   const oversized = new Blob([new Uint8Array(MAX_DROPPED_FILE_BYTES + 1)]);
-  await expect(files.save(conversationId, "huge.bin", oversized)).rejects.toThrow("A dropped file can be at most 100 MB.");
+  await expect(files.save(conversationId, "huge.bin", oversized)).rejects.toThrow("A file can be at most 100 MB.");
   expect(await readdir(directory)).toEqual([]);
 });
 

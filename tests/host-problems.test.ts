@@ -539,7 +539,7 @@ const englishBeforeCodes = [
   "The statusline command exited with 1: no jq here",
   "An image can be at most 10 MB.",
   "Images of type image/tiff can't be sent to the agent.",
-  "A dropped file can be at most 10 MB.",
+  "A file can be at most 10 MB.",
   "A dropped file needs a name.",
   "Can't copy a file named notes:draft.txt.",
   "The spoken clip is too long.",
