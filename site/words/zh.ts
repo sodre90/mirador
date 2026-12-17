@@ -373,5 +373,6 @@ export const zh: SiteWords = {
       manuscriptTightened: "已在 NeoManuscript 中直接精简了摘要，切换到 `docs/architecture.md` 标签即可看到更新后的实时预览。",
     },
     genericReply: "收到！在本地安装的 Mirador 里，你真正的 Claude Code、opencode、pi、Codex、Copilot 或 Antigravity 会在你的代码库上使用你自己的配置、Hook 和画布工具运行。",
+    agentUpdateUnavailable: "演示中没有可更新的 Agent：在你电脑上的 Mirador 里，这里会运行 Agent 自带的更新程序。",
   },
 };

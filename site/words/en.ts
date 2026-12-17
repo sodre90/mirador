@@ -377,6 +377,7 @@ export const en = {
       manuscriptTightened: "Tightened the Abstract directly in NeoManuscript — you can see the updated live preview in the `docs/architecture.md` tab.",
     },
     genericReply: "Got it! In the live Mirador app, your real Claude Code, opencode, pi, Codex, Copilot, or Antigravity agent runs locally on your repo with your hooks, MCP servers, and canvas tools.",
+    agentUpdateUnavailable: "The demo has no agents to update: Mirador on your computer runs the agent's own updater here.",
   } satisfies TryCopy,
 };
 

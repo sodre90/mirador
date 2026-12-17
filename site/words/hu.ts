@@ -373,5 +373,6 @@ export const hu: SiteWords = {
       manuscriptTightened: "Tömörítettem az absztraktot közvetlenül a NeoManuscriptben — az élő előnézet már frissült a `docs/architecture.md` fülön.",
     },
     genericReply: "Értettem! Az igazi Miradorban a saját gépeden futó Claude Code, opencode, pi, Codex, Copilot vagy Antigravity ágens dolgozik a repódon a saját beállításaiddal.",
+    agentUpdateUnavailable: "A demóban nincs frissíthető ágens: a saját gépeden futó Mirador itt az ágens saját frissítőjét indítja el.",
   },
 };

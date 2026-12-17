@@ -9,6 +9,7 @@ import type {
   PluginLook,
   PluginOffer,
 } from "../../shared/apps.ts";
+import type { AgentProgram, UpdatableHarness } from "../../shared/agent-updates.ts";
 import { APP_PLUGIN_API } from "../../shared/apps.ts";
 import type { ChangeList, ChangeScope, FileChanges, ProjectFiles } from "../../shared/changes.ts";
 import { CUSTOM_ORDER } from "../../shared/conversation-order.ts";
@@ -63,6 +64,12 @@ const PROFILE_LOCAL = "prof-local-qwen";
 const OWNER_ID = "person-you";
 const MANUSCRIPT_DOC_ID = "doc-paper-md";
 
+/** What Settings › Host lists under Agents: the programs the demo's two profiles run. */
+const DEMO_AGENT_PROGRAMS: AgentProgram[] = [
+  { harness: "claude", program: "/usr/local/bin/claude", version: "2.1.0", newer: "2.1.3", profileId: PROFILE_CLAUDE },
+  { harness: "opencode", program: "opencode", version: "1.0.92", newer: null, profileId: PROFILE_LOCAL },
+];
+
 export function scenarioForConversation(conversationId: string | null): ScenarioId {
   if (conversationId === CHILD_DELEGATE_ID) return "delegate";
   for (const [scenario, id] of Object.entries(SCENARIO_CONVERSATION_IDS) as [ScenarioId, string][]) {
@@ -107,18 +114,25 @@ const DEMO_REVIEW_FILES: Record<string, string[]> = {
   ],
 };
 
+/** The real Checklist plugin's item data (mirador-checklist's checklist.ts), as its pinned view reads it. */
 interface ChecklistItemEntry {
   id: string;
   text: string;
   owner: "agent" | "user" | "both";
   done: boolean;
+  heardDone: boolean;
   detail?: string;
 }
 
 interface ChecklistItemData {
-  title: string;
-  sections: { title: string; items: ChecklistItemEntry[] }[];
+  sections: { title?: string; items: ChecklistItemEntry[] }[];
+  agentChanged?: string[];
 }
+
+const checklistCount = (data: ChecklistItemData) => {
+  const items = data.sections.flatMap((section) => section.items);
+  return `${items.filter((item) => item.done).length}/${items.length}`;
+};
 
 interface MediaMark {
   id: string;
@@ -538,21 +552,20 @@ function makeInitialState(copy: TryCopy) {
   };
 
   const checklistData: ChecklistItemData = {
-    title: copy.checklist.title,
     sections: [
       {
         title: "Agent steps",
         items: [
-          { id: "c1", text: "Add idempotencyKey to payment capture", owner: "agent", done: true, detail: "Updated src/checkout.ts" },
-          { id: "c2", text: "Add jitter to retry backoff helper", owner: "agent", done: true, detail: "Updated src/retry.ts" },
-          { id: "c3", text: "Run checkout unit & retry test suite", owner: "agent", done: false, detail: "Waiting for edit approval" },
+          { id: "c1", text: "Add idempotencyKey to payment capture", owner: "agent", done: true, heardDone: true, detail: "Updated `src/checkout.ts`" },
+          { id: "c2", text: "Add jitter to retry backoff helper", owner: "agent", done: true, heardDone: true, detail: "Updated `src/retry.ts`" },
+          { id: "c3", text: "Run checkout unit & retry test suite", owner: "agent", done: false, heardDone: false, detail: "Waiting for edit approval" },
         ],
       },
       {
         title: "Your checks",
         items: [
-          { id: "u1", text: "Approve src/checkout.ts diff on canvas", owner: "user", done: false, detail: "Click Allow on the canvas diff" },
-          { id: "u2", text: "Confirm staging webhook secret is rotated", owner: "user", done: false, detail: "Tick when verified — the agent hears your tick" },
+          { id: "u1", text: "Approve src/checkout.ts diff on canvas", owner: "user", done: false, heardDone: false, detail: "Click **Allow** on the canvas diff" },
+          { id: "u2", text: "Confirm staging webhook secret is rotated", owner: "user", done: false, heardDone: false, detail: "Tick when verified — the agent hears your tick" },
         ],
       },
     ],
@@ -564,9 +577,9 @@ function makeInitialState(copy: TryCopy) {
     kind: "plugin",
     plugin: "checklist",
     type: "checklist",
-    icon: "✓",
+    icon: "☑",
     placement: "tab",
-    count: "2/5",
+    count: checklistCount(checklistData),
     title: copy.checklist.title,
     status: "shown",
     createdAt: now - 8 * minute,
@@ -1120,6 +1133,7 @@ function makeInitialState(copy: TryCopy) {
     manuscriptSeq: 1,
     reviewPaneShares: null as Record<string, number> | null,
     reviewPlace: null as Record<string, unknown> | null,
+    agentsWithoutUpdateNotices: [] as UpdatableHarness[],
     offers: new Map<string, { offer: PluginOffer; plugin: CatalogPlugin }>(),
     terminals: new Map<string, { tabId: string; conversationId: string; cwd: string; branch: string; buffer: string; log: string }>(),
   };
@@ -1238,6 +1252,7 @@ export function createMockHost(copy: TryCopy, assetsOrigin: string, onSelect?: (
         { id: "tpl-tour", name: "Code tour", text: "Walk me through {{area}} in execution order on the canvas.", createdAt: Date.now() },
       ],
       canvasUse: "often",
+      agentsWithoutUpdateNotices: state.agentsWithoutUpdateNotices,
       claudeProgram: { configured: "", found: "/usr/local/bin/claude", version: "2.1.0", installFolders: "~/.local/bin", installCommand: "curl -fsSL https://claude.ai/install.sh | bash" },
       scriptProgram: "",
       sandboxEngines: NO_SANDBOX_ENGINES,
@@ -1580,13 +1595,18 @@ export function createMockHost(copy: TryCopy, assetsOrigin: string, onSelect?: (
         const cl = items.find((i): i is PluginCanvasItem => i.kind === "plugin" && i.plugin === "checklist");
         if (cl && !rejected) {
           const data = cl.data as ChecklistItemData;
-          const nextSections = data.sections.map((section) => ({
-            ...section,
-            items: section.items.map((item) => (item.id === "u1" || item.id === "c3" ? { ...item, done: true } : item)),
-          }));
-          const doneCount = nextSections.flatMap((s) => s.items).filter((i) => i.done).length;
-          const totalCount = nextSections.flatMap((s) => s.items).length;
-          upsertCanvas({ ...cl, count: `${doneCount}/${totalCount}`, data: { ...data, sections: nextSections }, updatedAt: Date.now(), agentEditedAt: Date.now() });
+          const tickedByAgent = ["u1", "c3"];
+          const detailsAfterApproval: Record<string, string> = { c3: "All 14 checkout tests pass" };
+          const next: ChecklistItemData = {
+            sections: data.sections.map((section) => ({
+              ...section,
+              items: section.items.map((item) =>
+                tickedByAgent.includes(item.id) ? { ...item, done: true, heardDone: true, detail: detailsAfterApproval[item.id] ?? item.detail } : item,
+              ),
+            })),
+            agentChanged: tickedByAgent,
+          };
+          upsertCanvas({ ...cl, count: checklistCount(next), data: next, updatedAt: Date.now(), agentEditedAt: Date.now() });
         }
         streamAgentTurn(conv.id, rejected ? copy.checklist.editRejectedReply : copy.checklist.editAllowedReply);
         return;
@@ -1713,21 +1733,16 @@ export function createMockHost(copy: TryCopy, assetsOrigin: string, onSelect?: (
 
         if (found.plugin === "checklist") {
           const data = found.data as ChecklistItemData;
-          if (action.op === "toggle" && typeof action.id === "string") {
-            let toggledItem: ChecklistItemEntry | undefined;
-            const nextSections = data.sections.map((section) => ({
-              ...section,
-              items: section.items.map((item) => {
-                if (item.id !== action.id) return item;
-                toggledItem = { ...item, done: !item.done };
-                return toggledItem;
-              }),
-            }));
-            const all = nextSections.flatMap((s) => s.items);
-            const count = `${all.filter((i) => i.done).length}/${all.length}`;
-            upsertCanvas({ ...found, count, data: { ...data, sections: nextSections }, updatedAt: Date.now() });
-            if (toggledItem?.owner === "user" && toggledItem.done) {
-              streamAgentTurn(found.conversationId, `${copy.checklist.userTickAck} **${toggledItem.text}**.`);
+          if (action.kind === "tick" && typeof action.itemId === "string" && typeof action.done === "boolean") {
+            const { itemId, done } = action;
+            const ticked = data.sections.flatMap((section) => section.items).find((item) => item.id === itemId);
+            const next: ChecklistItemData = {
+              ...data,
+              sections: data.sections.map((section) => ({ ...section, items: section.items.map((item) => (item.id === itemId ? { ...item, done } : item)) })),
+            };
+            upsertCanvas({ ...found, count: checklistCount(next), data: next, updatedAt: Date.now() });
+            if (ticked?.owner === "user" && done) {
+              streamAgentTurn(found.conversationId, `${copy.checklist.userTickAck} **${ticked.text}**.`);
             }
           }
           dispatch({ type: "canvas.item-acted", requestId: message.requestId, reply: { ok: true }, problem: null });
@@ -1862,6 +1877,23 @@ export function createMockHost(copy: TryCopy, assetsOrigin: string, onSelect?: (
           paths: ["README.md", "package.json", "src/checkout.ts", "src/retry.ts", "src/services/payments.ts", "src/routes/orders.ts", "src/routes/carts.ts"],
         };
         dispatch({ type: "changes.files-listed", requestId: message.requestId, files });
+        return;
+      }
+
+      case "agents.look-up-programs": {
+        dispatch({ type: "agents.programs", requestId: message.requestId, programs: DEMO_AGENT_PROGRAMS });
+        return;
+      }
+
+      case "terminal.open-agent-update": {
+        dispatch({ type: "agent-update.failed", requestId: message.requestId, message: copy.agentUpdateUnavailable });
+        return;
+      }
+
+      case "settings.set-agent-update-notices": {
+        const others = state.agentsWithoutUpdateNotices.filter((harness) => harness !== message.harness);
+        state.agentsWithoutUpdateNotices = message.notices ? others : [...others, message.harness];
+        dispatch({ type: "settings.agents-without-update-notices", harnesses: state.agentsWithoutUpdateNotices });
         return;
       }
 

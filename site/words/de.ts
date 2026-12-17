@@ -373,5 +373,6 @@ export const de: SiteWords = {
       manuscriptTightened: "Abstract direkt in NeoManuscript gestrafft — die aktualisierte Live-Vorschau siehst du im Tab `docs/architecture.md`.",
     },
     genericReply: "Verstanden! In der lokalen Mirador-App läuft dein echter Claude Code, opencode, pi, Codex, Copilot oder Antigravity direkt auf deinem Repo mit deinen Hooks und Canvas-Tools.",
+    agentUpdateUnavailable: "Die Demo hat keine Agenten zum Aktualisieren: Mirador auf deinem Computer startet hier das eigene Update-Programm des Agenten.",
   },
 };

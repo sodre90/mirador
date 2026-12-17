@@ -373,5 +373,6 @@ export const es: SiteWords = {
       manuscriptTightened: "Acorté el resumen directamente en NeoManuscript: ya ves la vista previa actualizada en `docs/architecture.md`.",
     },
     genericReply: "¡Entendido! En el Mirador real, tu Claude Code, opencode, pi, Codex, Copilot o Antigravity corre localmente sobre tu repositorio con tus hooks, MCP y herramientas de lienzo.",
+    agentUpdateUnavailable: "La demo no tiene agentes que actualizar: el Mirador de tu equipo ejecuta aquí el actualizador propio del agente.",
   },
 };

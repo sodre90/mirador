@@ -7,7 +7,7 @@ import { extname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { CANVAS_MESSAGE_SOURCE } from "../shared/canvas-document.ts";
 import { LANGUAGES, languageNames, languageTags, type Language } from "../shared/i18n/languages.ts";
-import { untilFramePainted } from "./helpers.ts";
+import { openSettings, untilFramePainted } from "./helpers.ts";
 import { de } from "../site/words/de.ts";
 import { en, type SiteWords } from "../site/words/en.ts";
 import { es } from "../site/words/es.ts";
@@ -449,6 +449,18 @@ test("the /try/ playground runs the real Mirador UI in the browser: Canvas Ask, 
   await page.evaluate(() => new Promise((painted) => requestAnimationFrame(() => requestAnimationFrame(painted))));
   await page.locator(".canvas-panel:visible").getByRole("button", { name: "Allow", exact: true }).click();
   await expect(page.getByText("All 14 checkout tests pass.", { exact: false })).toBeVisible({ timeout: 10_000 });
+  const checklistToggle = page.locator(".checklist-toggle:visible");
+  await expect(checklistToggle).toHaveText("Checklist 4/5");
+  await checklistToggle.click();
+  const checklistIframe = page.locator(".checklist:visible .canvas-frame.plugin iframe");
+  const checklistView = checklistIframe.contentFrame();
+  await expect(checklistView.getByRole("region", { name: "Your checks" })).toContainText("1/2", { timeout: 10_000 });
+  await untilFramePainted(page, checklistIframe);
+  const webhookCheck = checklistView.getByRole("checkbox", { name: "Confirm staging webhook secret is rotated" });
+  await webhookCheck.click();
+  await expect(webhookCheck, "ticked once the host sends the item back").toBeChecked();
+  await expect(checklistToggle).toHaveText("Checklist 5/5");
+  await expect(page.getByText(`${en.try.checklist.userTickAck} Confirm staging webhook secret is rotated`)).toBeVisible({ timeout: 10_000 });
   await page.locator(".demo-hint").getByRole("button", { name: /\/btw/ }).click();
   await expect(page.getByText("Read-only side chat", { exact: false })).toBeVisible({ timeout: 10_000 });
 
@@ -461,6 +473,19 @@ test("the /try/ playground runs the real Mirador UI in the browser: Canvas Ask, 
   await mediaFrame.locator("#apply-cut").click();
   await expect(mediaFrame.locator("#apply-cut")).toHaveText("✓ Rendered");
   await expect(page.getByText("harbour.edited.mp4", { exact: false })).toBeVisible({ timeout: 10_000 });
+
+  // 7. Settings › Host lists the demo's agents at their versions, and Update says the demo has none to update.
+  const settings = await openSettings(page, "Host");
+  const claudeCode = settings.locator(".agent-program", { hasText: "/usr/local/bin/claude" });
+  await expect(claudeCode.locator(".agent-program-version")).toHaveText("Claude Code 2.1.0");
+  await expect(claudeCode.locator(".agent-program-newer")).toHaveText("2.1.3 is out");
+  await claudeCode.getByRole("button", { name: "Update" }).click();
+  await expect(settings.getByText(en.try.agentUpdateUnavailable)).toBeVisible();
+  const claudeCodeNotices = claudeCode.getByRole("checkbox", { name: "Tell me when a newer version is out" });
+  await claudeCodeNotices.click();
+  await expect(claudeCodeNotices, "unticked once the host sends the list back").not.toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(settings).toBeHidden();
 
   // Verify the real Mirador layout fills tall viewports without collapsing to intrinsic height.
   await page.setViewportSize({ width: 1440, height: 1100 });

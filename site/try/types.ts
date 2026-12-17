@@ -101,4 +101,5 @@ export interface TryCopy {
     manuscriptTightened: string;
   };
   genericReply: string;
+  agentUpdateUnavailable: string;
 }
