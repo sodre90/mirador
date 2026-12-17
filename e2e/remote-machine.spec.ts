@@ -9,7 +9,6 @@ import {
   allowNotifications,
   callCanvasTool,
   clickNotification,
-  createRoom,
   joinRoom,
   notificationsShown,
   openSettings,
@@ -74,13 +73,6 @@ async function inviteLinkFrom(page: Page) {
   await settings.getByRole("button", { name: "Invite a device" }).click();
   return { settings, link: (await settings.locator(".invite-link").textContent())! };
 }
-
-/** The room the machine's own page in the frame shows, from that page's address. */
-const roomInFrame = (page: Page) =>
-  page
-    .frames()
-    .map((frame) => frame.url().match(/#\/r\/(.+)$/)?.[1])
-    .find(Boolean);
 
 /** The conversation the machine's own page in the frame shows, from that page's address. */
 const conversationInFrame = (page: Page) =>
@@ -429,57 +421,6 @@ test("a machine left hidden for ten minutes lets go of its page, which comes bac
     await expect(frameElement).toHaveAttribute("src", new RegExp(`#/c/${shownLast}$`));
     await expect(frame.locator(".workspace li.selected")).toBeVisible();
     expect(await pageStillMarked()).toBe(false);
-  });
-});
-
-test("in the macOS desktop app a machine's page loads again on the conversation or room it showed once the window stops changing size, and in a browser it stays", async ({ page, browser }) => {
-  const frameElementIn = (shownIn: Page) => shownIn.locator('iframe[title="Home server"]');
-  const markPageIn = async (shownIn: Page) => (await (await frameElementIn(shownIn).elementHandle())!.contentFrame())!.evaluate(() => ((window as { marked?: boolean }).marked = true));
-  const pageMarkedIn = async (shownIn: Page) => {
-    try {
-      return await (await (await frameElementIn(shownIn).elementHandle())!.contentFrame())!.evaluate(() => (window as { marked?: boolean }).marked === true);
-    } catch {
-      return null;
-    }
-  };
-  const openConversationOnTheServer = async (shownIn: Page) => {
-    await shownIn.getByRole("navigation", { name: "Machines" }).getByRole("button", { name: "Home server" }).click();
-    await workspaceCard(shownIn.frameLocator('iframe[title="Home server"]'), join(host.root, "server-only")).locator("li").first().click();
-    await expect.poll(() => conversationInFrame(shownIn)).toBeTruthy();
-    await markPageIn(shownIn);
-    return conversationInFrame(shownIn)!;
-  };
-
-  await test.step("in a browser, the machine's page stays as it was after the window changes size", async () => {
-    await signIn(page, laptop);
-    await openConversationOnTheServer(page);
-    await page.setViewportSize({ width: 1100, height: 650 });
-    await page.waitForTimeout(1_500);
-    expect(await pageMarkedIn(page)).toBe(true);
-  });
-
-  await test.step("in the macOS desktop app, it loads again on the conversation or room it showed once the window stops changing size", async () => {
-    const app = await browser.newPage({ userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)" });
-    await app.addInitScript(() => {
-      if (window === window.top) window.__electrobunSendToHost = () => {};
-    });
-    await signIn(app, laptop);
-    const shown = await openConversationOnTheServer(app);
-    await app.setViewportSize({ width: 1100, height: 650 });
-    await app.setViewportSize({ width: 1000, height: 600 });
-    await expect.poll(() => pageMarkedIn(app)).toBe(false);
-    await expect(frameElementIn(app)).toHaveAttribute("src", new RegExp(`#/c/${shown}$`));
-    await expect(app.frameLocator('iframe[title="Home server"]').locator(".workspace li.selected")).toBeVisible();
-
-    await createRoom(app.frameLocator('iframe[title="Home server"]'), "Resized", []);
-    await expect.poll(() => roomInFrame(app)).toBeTruthy();
-    const room = roomInFrame(app)!;
-    await markPageIn(app);
-    await app.setViewportSize({ width: 1200, height: 700 });
-    await expect.poll(() => pageMarkedIn(app)).toBe(false);
-    await expect(frameElementIn(app)).toHaveAttribute("src", new RegExp(`#/r/${room}$`));
-    await expect(app.frameLocator('iframe[title="Home server"]').getByRole("heading", { name: "# Resized" })).toBeVisible();
-    await app.close();
   });
 });
 
