@@ -220,6 +220,7 @@ export const problems: Messages["problems"] = {
     "canvas-need-background-function": "background solo como función",
     "canvas-need-statusline-function": "statusline solo como función",
     "canvas-need-check-profile-function": "checkProfile solo como función",
+    "canvas-need-describe-settings-function": "describeSettings solo como función",
     "canvas-need-context-hint-function": "contextHint solo como función",
     "canvas-need-conversation-spend-function": "conversationSpend solo como función",
     "landing-squash-while-working": "Unir los commits en uno reescribe los commits de este worktree, lo que espera a que termine el turno del agente.",
@@ -467,6 +468,8 @@ export const problems: Messages["problems"] = {
   pluginScopeNeedsNewerApi: (brought, named) => `plugin.json indica scope o defaultWorkspaces, que llegó con la API de plugins ${brought}; indica la API ${named}`,
   pluginStatuslineNeedsNewerApi: (brought, named) =>
     `el módulo del host del lienzo dibuja datos en la línea de estado o comprueba perfiles, lo que llegó con la API de plugins ${brought}; plugin.json indica la API ${named}`,
+  pluginDescribeSettingsNeedsNewerApi: (brought, named) =>
+    `el módulo del host del lienzo dice qué harán sus ajustes, lo que llegó con la API de plugins ${brought}; plugin.json indica la API ${named}`,
   pluginContextHintNeedsNewerApi: (brought, named) =>
     `el módulo del host del lienzo da consejos sobre el contexto, lo que llegó con la API de plugins ${brought}; plugin.json indica la API ${named}`,
   pluginConversationSpendNeedsNewerApi: (brought, named) =>

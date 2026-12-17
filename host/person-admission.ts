@@ -133,6 +133,7 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   "profile.choices.get": OWNER_ONLY,
   "profile.test": OWNER_ONLY,
   "plugin.check-profile": OWNER_ONLY,
+  "plugin.describe-settings": OWNER_ONLY,
   "prompt-template.save": OWNER_ONLY,
   "prompt-template.delete": OWNER_ONLY,
   "settings.set-canvas-use": OWNER_ONLY,

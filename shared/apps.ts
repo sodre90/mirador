@@ -50,13 +50,16 @@ import { quoted } from "./quoted.ts";
  * a plugin.json declare `scope` (`"workspace"`, `"profile"`, or `"both"`) and `defaultWorkspaces` (`"every"` or `"chosen"`);
  * API 37 lets `guidanceFor` put tools of the plugin's straight into a conversation's tool list (`directTools`) and give a
  * line the agent hears with each message the user sends (`reminder`); API 38 lets a profile setting's `shownWhen` name a
- * choice and the value it must hold (`{ setting, is }`), and a choice of two or three values ask to be drawn as a switch
- * (`display: "segmented"`).
+ * choice and the value it must hold (`{ setting, is }`), a choice of two or three values ask to be drawn as a switch
+ * (`display: "segmented"`), and the host module say what the settings will do (`describeSettings`).
  */
 export const APP_PLUGIN_API = 38;
 
 /** The first plugin API whose profile settings may be shown by a choice's value, and drawn as a switch. */
 export const PROFILE_SETTING_LAYOUT_API = 38;
+
+/** The first plugin API whose canvas host module may say what its settings will do. */
+export const DESCRIBE_SETTINGS_API = 38;
 
 /** The first plugin API whose plugin.json may declare `scope` and `defaultWorkspaces`. */
 export const PLUGIN_SCOPE_API = 36;
@@ -949,6 +952,8 @@ export interface PluginSettings {
   profileSettingGroups?: PluginProfileSettingGroup[];
   /** Its host code checks a profile's settings, from the Profiles dialog's Test connection button. */
   checksProfile?: true;
+  /** Its host code says what its settings will do, for the What happens box. */
+  describesSettings?: true;
 }
 
 /** How a loaded plugin shows outside Plugins…: its plugin.json's icon, when that is a small SVG inside its folder, and its tagline. */

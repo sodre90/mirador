@@ -38,10 +38,12 @@ import {
   type LaunchVariable,
   type PluginRow,
   type ProfilePlugins,
+  type SettingBlock,
 } from "./plugin-rows.ts";
 import { PluginIcon } from "./PluginIcon.tsx";
 import { SegmentedChoice } from "./SegmentedChoice.tsx";
 import { UnsavedMark } from "./UnsavedMark.tsx";
+import { useSettingsDescription, WhatHappens } from "./WhatHappens.tsx";
 import { randomId } from "../shared/random-id.ts";
 
 const words = t.profiles;
@@ -271,6 +273,8 @@ function PluginRowView({ row, open, onToggleOpen, form, saved, profileId, profil
   const describedBy = unsaved ? `${summaryId} ${unsavedId}` : summaryId;
   const valueOf = (setting: PluginProfileSetting) => profileSettingValue(form.pluginSettings, row.plugin, setting);
   const shown = shownSettings(row.settings, valueOf);
+  const blocks = settingBlocks(shown, row.groups);
+  const description = useSettingsDescription(row.plugin, row.describesSettings === true && on && open, JSON.stringify([form.environment, form.pluginSettings[row.plugin] ?? {}, profiles.map(({ id, name }) => [id, name])]), () => ({ profile: draft() }));
   const chooseSetting = (setting: PluginProfileSetting) => (value: string) => {
     onChooseSetting(row.plugin, setting.id, value, setting.legacyId);
     dependentSettingsOf(row.settings, setting.id).forEach((dependent) => onChooseSetting(row.plugin, dependent.id, dependent.default, dependent.legacyId));
@@ -322,39 +326,43 @@ function PluginRowView({ row, open, onToggleOpen, form, saved, profileId, profil
           {on ? (
             <>
               {shown.length === 0 && row.tools.length === 0 && <p className="plugin-hint">{tabWords.nothingToSet}</p>}
-              {settingBlocks(shown, row.groups).map((block) => {
-                const fieldOf = (setting: PluginProfileSetting) => (
-                  <PluginProfileField
-                    key={setting.id}
-                    setting={setting}
-                    settingsOfPlugin={row.settings}
-                    groups={row.groups}
-                    profileId={profileId}
-                    profiles={profiles}
-                    environment={form.environment}
-                    valueOf={valueOf}
-                    onChoose={chooseSetting(setting)}
-                  />
-                );
-                if (block.kind === "group") {
-                  const visible = visibleGroupSettings(block.settings, row.settings, valueOf);
-                  return (
-                    <ProfileSettingGroup key={block.group.id} group={block.group} folded={foldedGroupLead(block.settings, valueOf) !== null}>
-                      {visible.map(fieldOf)}
-                    </ProfileSettingGroup>
+              {withWhatHappens(
+                blocks,
+                description,
+                blocks.map((block) => {
+                  const fieldOf = (setting: PluginProfileSetting) => (
+                    <PluginProfileField
+                      key={setting.id}
+                      setting={setting}
+                      settingsOfPlugin={row.settings}
+                      groups={row.groups}
+                      profileId={profileId}
+                      profiles={profiles}
+                      environment={form.environment}
+                      valueOf={valueOf}
+                      onChoose={chooseSetting(setting)}
+                    />
                   );
-                }
-                if (block.kind === "toggles") {
-                  return block.settings.length > 1 ? (
-                    <div key={block.settings[0]!.id} className="plugin-toggles">
-                      {block.settings.map(fieldOf)}
-                    </div>
-                  ) : (
-                    block.settings.map(fieldOf)
-                  );
-                }
-                return fieldOf(block.setting);
-              })}
+                  if (block.kind === "group") {
+                    const visible = visibleGroupSettings(block.settings, row.settings, valueOf);
+                    return (
+                      <ProfileSettingGroup key={block.group.id} group={block.group} folded={foldedGroupLead(block.settings, valueOf) !== null}>
+                        {visible.map(fieldOf)}
+                      </ProfileSettingGroup>
+                    );
+                  }
+                  if (block.kind === "toggles") {
+                    return block.settings.length > 1 ? (
+                      <div key={block.settings[0]!.id} className="plugin-toggles">
+                        {block.settings.map(fieldOf)}
+                      </div>
+                    ) : (
+                      block.settings.map(fieldOf)
+                    );
+                  }
+                  return fieldOf(block.setting);
+                }),
+              )}
               {row.checksProfile && showsEverySetting(row.settings, valueOf) && <PluginProfileCheck plugin={row.plugin} missing={missing} draft={draft} />}
               {row.tools.length > 0 && <ToolList heading={tabWords.toolsItGives} tools={row.tools} />}
             </>
@@ -368,6 +376,14 @@ function PluginRowView({ row, open, onToggleOpen, form, saved, profileId, profil
       )}
     </section>
   );
+}
+
+/** The rendered blocks with the plugin's What happens box after those before its first group, as a conversation's settings place it. */
+function withWhatHappens(blocks: SettingBlock[], description: string | null, rendered: ReactNode[]) {
+  if (description === null) return rendered;
+  const firstGroup = blocks.findIndex((block) => block.kind === "group");
+  const at = firstGroup === -1 ? blocks.length : firstGroup;
+  return [...rendered.slice(0, at), <WhatHappens key="what-happens" text={description} />, ...rendered.slice(at)];
 }
 
 function ProfileSettingGroup({ group, folded, children }: { group: PluginProfileSettingGroup; folded: boolean; children: ReactNode }) {

@@ -53,7 +53,19 @@ function writeCrewPlugin(folder: string) {
     ),
   );
   writeFileSync(join(folder, "view.js"), "export {};\n");
-  writeFileSync(join(folder, "host.ts"), `export default { items: {}, tools: { crew_ping: { description: "Ping", input: { type: "object", properties: {} }, run: () => "pong" } } };\n`);
+  writeFileSync(
+    join(folder, "host.ts"),
+    `export default {
+  items: {},
+  tools: { crew_ping: { description: "Ping", input: { type: "object", properties: {} }, run: () => "pong" } },
+  describeSettings(setting) {
+    const scout = setting("scout-profile");
+    const plan = setting("delegation") === "lead" ? "The agent plans the work and hands it out." : "The agent decides when a role helps.";
+    return plan + "\\n\\n- **Scout**: " + (scout ? "runs on " + scout : "not set");
+  },
+};
+`,
+  );
 }
 
 test.beforeAll(async () => {
@@ -68,7 +80,7 @@ test.afterAll(async () => {
 
 const segment = (group: Locator, label: string) => group.locator("label", { hasText: label });
 
-test("a plugin's switch comes first, a role with no profile folds to one line, and a setting shows only for the choice that needs it", async ({ page }) => {
+test("a plugin's switch comes first, says what happens, folds a role with no profile, and shows a setting only for the choice that needs it", async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 850 });
   await signIn(page, host);
   await addWorkspace(page, host.projectDir);
@@ -85,6 +97,10 @@ test("a plugin's switch comes first, a role with no profile folds to one line, a
     await expect(scoutGroup.getByText("Reads and searches.")).toHaveCount(0);
     await expect(scoutGroup.getByLabel("Profile Scout · Model")).toHaveCount(0);
     await expect(crewRow.locator(".plugin-summary")).toHaveText("Delegation: When it helps · None configured");
+    const whatHappens = crewRow.getByRole("region", { name: "What happens" });
+    await expect(whatHappens).toContainText("The agent decides when a role helps.");
+    await expect(whatHappens).toContainText("Scout: not set");
+    await expect(crewRow.locator(".plugin-field:has([role=radiogroup]) + .what-happens + .plugin-setting-group"), "What happens sits between the switch and the roles").toBeVisible();
   });
 
   await test.step("a profile unfolds its role, and Takes shows only under Lead and delegate", async () => {
@@ -99,6 +115,9 @@ test("a plugin's switch comes first, a role with no profile folds to one line, a
     await expect(segment(delegation, "Lead and delegate")).toHaveAttribute("data-chosen", "true");
     await expect(scoutGroup.getByLabel("Profile Scout · Takes")).toBeVisible();
     await expect(crewRow.locator(".plugin-summary")).toHaveText("Delegation: Lead and delegate · Scout");
+    const whatHappens = crewRow.getByRole("region", { name: "What happens" });
+    await expect(whatHappens, "What happens follows the unsaved form").toContainText("The agent plans the work and hands it out.");
+    await expect(whatHappens).toContainText("Scout: runs on Main");
     await main.getByRole("button", { name: "Save" }).click();
     await expect(main.locator(".saved")).toHaveText("Saved");
     await main.getByRole("button", { name: "Close" }).click();
@@ -117,6 +136,8 @@ test("a plugin's switch comes first, a role with no profile folds to one line, a
     await expect(panel.locator('.conversation-plugin-group[data-group="advisor"]')).toHaveClass(/folded/);
     await expect(panel.locator('.conversation-plugin-group[data-group="scout"]')).not.toHaveClass(/folded/);
     await expect(panel.getByLabel("Scout · Takes", { exact: true })).toBeVisible();
+    await expect(body.locator(":scope > *").nth(1), "What happens comes right after the switch").toHaveClass("what-happens");
+    await expect(panel.getByRole("region", { name: "What happens" })).toContainText("The agent plans the work and hands it out.");
   });
 
   await test.step("the conversation's own switch hides what it doesn't need, and picking the profile's value follows the profile again", async () => {
@@ -132,6 +153,7 @@ test("a plugin's switch comes first, a role with no profile folds to one line, a
     await expect(panel.getByLabel("Scout · Takes", { exact: true })).toHaveCount(0);
     await expect(panel.locator(".conversation-plugin-follows")).toHaveText("Follows Main · 1 overridden");
     await expect(crewPluginRow.locator(".conversation-plugin-summary")).toHaveText("Delegation: When it helps · Scout");
+    await expect(panel.getByRole("region", { name: "What happens" }), "What happens follows the conversation's own choice").toContainText("The agent decides when a role helps.");
     await expect(reset).toBeVisible();
 
     await segment(switchGroup, "Lead and delegate").click();

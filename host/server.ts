@@ -2507,6 +2507,8 @@ export function startServer(services: HostServices) {
           (answer) => reply({ type: "plugin.profile-checked", requestId: message.requestId, answer, problem: null }),
           (error) => reply({ type: "plugin.profile-checked", requestId: message.requestId, answer: null, problem: messageOf(error) }),
         );
+      case "plugin.describe-settings":
+        return void canvasPlugins.describeSettings(message.plugin, message.of).then((text) => reply({ type: "plugin.settings-described", requestId: message.requestId, text }));
       case "prompt-template.save":
         return savePromptTemplate(store, hub, message.template);
       case "prompt-template.delete":

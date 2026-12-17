@@ -9,6 +9,8 @@ export class PluginSettingsStore {
     private readonly manifests: PluginManifest[],
     /** The plugins whose host code checks a profile's settings, by name. */
     private readonly checkingProfiles: Set<string>,
+    /** The plugins whose host code says what their settings will do, by name. */
+    private readonly describingSettings: Set<string> = new Set(),
   ) {}
 
   all(): PluginSettings[] {
@@ -20,6 +22,7 @@ export class PluginSettingsStore {
       ...(profileSettings && profileSettings.length > 0 && { profileSettings }),
       ...(profileSettingGroups && profileSettingGroups.length > 0 && { profileSettingGroups }),
       ...(this.checkingProfiles.has(name) && { checksProfile: true as const }),
+      ...(this.describingSettings.has(name) && { describesSettings: true as const }),
     }));
   }
 

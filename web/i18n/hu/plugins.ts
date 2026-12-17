@@ -56,6 +56,7 @@ export const plugins: Messages["plugins"] = {
   addFromGit: "Bővítmény hozzáadása git-repóból",
   addFromGitHint:
     "A kódja a Miradoron belül fut a te jogosultságaiddal, és a telepítése lefuttatja a plugin.json fájljában megadott build parancsot. A Mirador előbb leklónozza, megmutatja, mi fut belőle, és semmit sem futtat belőle, amíg bele nem egyezel; egy frissítés újra rákérdez. Egy bővítmény azon a commiton marad, amelyen hozzáadtad, amíg nem frissíted.",
+  whatHappens: "Mi történik",
   none: "Nincs",
   kind: { app: "Alkalmazás", canvas: "Vászoneszközök" },
   updateAvailable: "Frissítés érhető el",

@@ -59,6 +59,7 @@ export const plugins: Messages["plugins"] = {
   addFromGit: "Plugin aus einem git-Repo hinzufügen",
   addFromGitHint:
     "Sein Code läuft in Mirador mit deinen Berechtigungen, und die Installation führt den Build-Befehl aus, den seine plugin.json nennt. Mirador klont es zuerst, zeigt dir, was davon ausgeführt wird, und führt nichts aus, bis du zustimmst; ein Update fragt erneut. Ein Plugin bleibt auf dem Commit, mit dem es hinzugefügt wurde, bis du es aktualisierst.",
+  whatHappens: "Was passiert",
   none: "Keine",
   kind: { app: "App", canvas: "Canvas-Tools" },
   updateAvailable: "Update verfügbar",

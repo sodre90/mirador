@@ -707,6 +707,7 @@ export function personView(
     "profile.choices.got": HIDDEN,
     "profile.tested": HIDDEN,
     "plugin.profile-checked": HIDDEN,
+    "plugin.settings-described": HIDDEN,
     "prompt-template.upserted": HIDDEN,
     "prompt-template.deleted": HIDDEN,
     "settings.canvas-use": HIDDEN,

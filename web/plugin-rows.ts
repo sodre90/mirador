@@ -53,6 +53,8 @@ export interface PluginRow {
   /** The toggle the row's switch sets, when the plugin makes one its switch; else the switch turns the plugin off for the profile. */
   pluginSwitch: PluginToggleProfileSetting | null;
   checksProfile: boolean;
+  /** Its host code says what the settings will do, in the What happens box. */
+  describesSettings?: boolean;
 }
 
 /** Every plugin a profile can turn off or set something for, by title. Workspace-only plugins without profile settings are omitted. */
@@ -77,6 +79,7 @@ export function pluginRows(conversationPlugins: ConversationPlugin[], pluginSett
         groups: configured?.profileSettingGroups ?? [],
         pluginSwitch,
         checksProfile: configured?.checksProfile === true,
+        describesSettings: configured?.describesSettings === true,
       };
     })
     .sort((one, other) => one.title.localeCompare(other.title));

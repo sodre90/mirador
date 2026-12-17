@@ -21,6 +21,7 @@
   --warn-soft: light-dark(#fdf4e8, #2a2116);
   --accent-on-soft: light-dark(#5b5bd6, #a5a8ff);
   --warn-on-soft: light-dark(#9a5a12, #eba24a);
+  --ok-on-soft: light-dark(#1e7a50, #3fb57f);
   --find-match: light-dark(#ffe9a3, #5c4a0f);
   --find-current: light-dark(#ffb340, #b8740f);
   --code-bg: light-dark(#f6f6f8, #1c1d22);
@@ -3401,6 +3402,31 @@ button.icon.header-icon svg {
   margin: -4px 0 10px;
   color: var(--muted);
   font-size: calc(11.5px * var(--font-scale));
+}
+
+.what-happens {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--ok);
+  border-radius: 7px;
+  font-size: calc(12px * var(--font-scale));
+}
+
+.what-happens-head {
+  margin-bottom: 4px;
+  color: var(--ok-on-soft);
+  font-size: calc(11px * var(--font-scale));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.what-happens .markdown > :first-child {
+  margin-top: 0;
+}
+
+.what-happens .markdown > :last-child {
+  margin-bottom: 0;
 }
 
 .config-switch {

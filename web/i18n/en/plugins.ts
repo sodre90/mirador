@@ -54,6 +54,7 @@ export const plugins = {
   addFromGit: "Add a plugin from a git repo",
   addFromGitHint:
     "Its code runs inside Mirador with your permissions, and installing it runs the build command its plugin.json names. Mirador clones it first and shows you what of it runs, and runs none of it until you agree; an update asks again. A plugin stays on the commit it was added at until you update it.",
+  whatHappens: "What happens",
   none: "None",
   kind: { app: "App", canvas: "Canvas tools" },
   updateAvailable: "Update available",

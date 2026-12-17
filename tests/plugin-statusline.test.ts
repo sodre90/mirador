@@ -256,6 +256,38 @@ describe("typed profile settings", () => {
     expect(plugins.checkingProfiles()).toEqual(new Set(["meter"]));
   });
 
+  test("a plugin says what the settings will do: the Profiles dialog's unsaved ones, or a conversation's own", async () => {
+    const describing: CanvasHost = { items: {}, tools: {}, describeSettings: (setting) => `Tier ${setting("tier")}, metering ${setting("metered") ?? "off"}.` };
+    const { store } = await meteredConversation({ metered: "on", tier: "basic" });
+    const { plugins } = await canvasPluginHost(FIXTURES, store, { meter: describing });
+    expect(await plugins.describeSettings("meter", { profile: profile({ metered: "on", tier: "pro" }) })).toBe("Tier pro, metering on.");
+    expect(await plugins.describeSettings("meter", { conversationId: "c1" })).toBe("Tier basic, metering on.");
+    store.updateConversation({ ...store.findConversation("c1")!, pluginSettings: { meter: { tier: "pro" } } });
+    expect(await plugins.describeSettings("meter", { conversationId: "c1" })).toBe("Tier pro, metering on.");
+    expect(await plugins.describeSettings("board", { conversationId: "c1" })).toBeNull();
+    expect(await plugins.describeSettings("meter", { conversationId: "gone" }), "a deleted conversation gets no description").toBeNull();
+    expect(await plugins.describeSettings("meter", null as never)).toBeNull();
+    expect(await plugins.describeSettings("meter", {} as never)).toBeNull();
+    expect(await plugins.describeSettings("meter", { profile: null } as never)).toBeNull();
+    expect(plugins.describingSettings()).toEqual(new Set(["meter"]));
+  });
+
+  test("a description that is blank, fails or takes too long shows nothing", async () => {
+    const { store } = await meteredConversation({ metered: "on" });
+    const describedAs = async (describeSettings: CanvasHost["describeSettings"]) =>
+      (await canvasPluginHost(FIXTURES, store, { meter: { items: {}, tools: {}, describeSettings } })).plugins.describeSettings("meter", { conversationId: "c1" }, 50);
+    expect(await describedAs(() => "  ")).toBeNull();
+    expect(await describedAs(() => null)).toBeNull();
+    expect(
+      await describedAs(() => {
+        throw new Error("no tier");
+      }),
+    ).toBeNull();
+    expect(await describedAs(() => new Promise((resolve) => setTimeout(() => resolve("Late."), 500)))).toBeNull();
+    expect(await describedAs(async () => Promise.reject(new Error("later")))).toBeNull();
+    expect(await describedAs(async () => " Soon. ")).toBe("Soon.");
+  });
+
   test("a conversation's own choice holds only for a setting with choices", async () => {
     const { plugins, store } = await meteredConversation({ metered: "on", "show-total": "on", tier: "basic" });
     store.updateConversation({ ...store.findConversation("c1")!, pluginSettings: { meter: { metered: "off", "show-total": "off", tier: "pro" } } });
@@ -274,6 +306,8 @@ describe("typed profile settings", () => {
     const settings = new PluginSettingsStore(storeWithConversation(), [canvases[0]!.manifest], new Set(["meter"]));
     expect(settings.shownProfileSettings()).toEqual({ meter: ["metered", "url", "show-total", "tier"] });
     expect(settings.all()[0]).toMatchObject({ plugin: "meter", checksProfile: true });
+    expect(settings.all()[0]?.describesSettings).toBeUndefined();
+    expect(new PluginSettingsStore(storeWithConversation(), [canvases[0]!.manifest], new Set(), new Set(["meter"])).all()[0]).toMatchObject({ describesSettings: true });
     expect(() => settings.assertChosenPerConversation("meter", "tier")).not.toThrow();
     expect(() => settings.assertChosenPerConversation("meter", "metered")).toThrow("Uses the meter is set in the profile, not for one conversation.");
     expect(() => settings.assertChosenPerConversation("meter", "key")).toThrow("Meter key is set in the profile, not for one conversation.");
@@ -348,6 +382,17 @@ describe("loading a plugin with typed settings or statusline chips", () => {
     expect(await messagesOf(meterCopy((manifest) => ({ ...manifest, api: 22 }), advising))).toEqual([]);
     expect(await messagesOf(meterCopy((manifest) => ({ ...manifest, api: 22 }), `export default { items: {}, tools: {}, contextHint: "compact" };`))).toEqual([
       "the canvas host module needs contextHint only as a function",
+    ]);
+  });
+
+  test("refuses describeSettings in a plugin.json for an API before 38, or as anything but a function", async () => {
+    const describing = `export default { items: {}, tools: {}, describeSettings: () => "Meters every turn." };`;
+    expect(await messagesOf(meterCopy((manifest) => ({ ...manifest, api: 37 }), describing))).toEqual([
+      "the canvas host module says what its settings will do, which plugin API 38 brought; plugin.json names API 37",
+    ]);
+    expect(await messagesOf(meterCopy((manifest) => ({ ...manifest, api: 38 }), describing))).toEqual([]);
+    expect(await messagesOf(meterCopy((manifest) => ({ ...manifest, api: 38 }), `export default { items: {}, tools: {}, describeSettings: "Meters" };`))).toEqual([
+      "the canvas host module needs describeSettings only as a function",
     ]);
   });
 

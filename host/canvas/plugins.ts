@@ -49,7 +49,7 @@ import { COMPACT_COMMAND, type PluginCommand } from "../../shared/slash-commands
 import { argumentsHint, commandInput } from "../../shared/command-arguments.ts";
 import { worksForARoom, type Conversation, type MadeInRoom, type PluginCanvasItem, type PluginContextHint, type PluginFold, type PluginStatuslineChips, type Profile, type StartedBy } from "../../shared/model.ts";
 import { roomMessageAnswered } from "../../shared/rooms.ts";
-import type { ProfileDraft, ServerMessage } from "../../shared/protocol.ts";
+import type { ProfileDraft, ServerMessage, SettingsDescribed } from "../../shared/protocol.ts";
 import { conversationSettingValue, type ConversationPlugin, dependentSettingsOf, effectivePluginsChosenOnly, isProfileSetting, isTextSetting, pluginEnabledInWorkspace, type PluginScope, pluginsOffFor, PLUGIN_FOLD_API, PROFILE_ID_PLUGIN_API, profileSettingValue, readTextSetting, resolvedPluginScope, ROOM_TAB_API, settingLabelWithGroup, storedSettingValue, type PluginProfileSetting, type WorkspacePluginDefault } from "../../shared/apps.ts";
 import { profileEnvironment } from "../acp/harnesses.ts";
 import { validContextHint, validConversationSpend, validStatuslineChips } from "./statusline-chips.ts";
@@ -200,6 +200,8 @@ const namedChoices = (options: Conversation["configOptions"], category: "model" 
 
 /** The statusline waits no longer for a plugin's advice on the context: it shows the rest in the meantime. */
 const CONTEXT_HINT_WAIT_MS = 1_000;
+/** The What happens box waits no longer for a plugin to describe its settings: it shows nothing new meanwhile. */
+const DESCRIBE_SETTINGS_WAIT_MS = 1_000;
 /** Usage queries wait no longer for a plugin's spend lookup, falling back to what the agent reported. */
 const CONVERSATION_SPEND_WAIT_MS = 10_000;
 const TIMED_OUT = Symbol("timed out");
@@ -802,17 +804,41 @@ export class CanvasPlugins {
   async checkProfile(name: string, draft: ProfileDraft): Promise<string> {
     const plugin = this.plugins.find(({ manifest }) => manifest.name === name);
     if (!plugin?.host.checkProfile) throw new Error(plugin ? `${plugin.manifest.title} checks no profile settings.` : `No plugin named ${name} is installed.`);
+    return String(await plugin.host.checkProfile(this.draftSettingReader(plugin, draft)));
+  }
+
+  /** A profile the Profiles dialog holds, saved or not, read as `profileSetting` reads a saved one. */
+  private draftSettingReader(plugin: CanvasPlugin, draft: ProfileDraft) {
     const profile: Profile = { ...draft, id: draft.id ?? "", createdAt: 0 };
-    const setting = (id: string) => {
+    return (id: string) => {
       const declared = this.profileSettingNamed(plugin, id);
-      return this.readSetting(declared, profileSettingValue(draft.pluginSettings, name, declared), profile);
+      return this.readSetting(declared, profileSettingValue(draft.pluginSettings, plugin.manifest.name, declared), profile);
     };
-    return String(await plugin.host.checkProfile(setting));
   }
 
   /** The plugins that check a profile's settings, by name. */
   checkingProfiles(): Set<string> {
     return new Set(this.plugins.filter(({ host }) => host.checkProfile).map(({ manifest }) => manifest.name));
+  }
+
+  /** What the plugin says the settings will do, as markdown; null when it says nothing, fails or takes over a second. */
+  async describeSettings(name: string, of: SettingsDescribed, waitMs = DESCRIBE_SETTINGS_WAIT_MS): Promise<string | null> {
+    const plugin = this.plugins.find(({ manifest }) => manifest.name === name);
+    if (!plugin?.host.describeSettings || typeof of !== "object" || of === null) return null;
+    try {
+      if (!("profile" in of) && !this.store.findConversation(of.conversationId)) return null;
+      const setting = "profile" in of ? this.draftSettingReader(plugin, of.profile) : (id: string) => this.settingFor(plugin, of.conversationId, id);
+      const given = await settledWithin(Promise.resolve(plugin.host.describeSettings(setting)), waitMs);
+      return typeof given === "string" && given.trim() !== "" ? given.trim() : null;
+    } catch (error) {
+      console.error(`the ${name} plugin failed to describe its settings:`, error);
+      return null;
+    }
+  }
+
+  /** The plugins that say what their settings will do, by name. */
+  describingSettings(): Set<string> {
+    return new Set(this.plugins.filter(({ host }) => host.describeSettings).map(({ manifest }) => manifest.name));
   }
 
   /** What each plugin shows in the conversation's statusline; a plugin whose hook fails or shows nothing is left out. */

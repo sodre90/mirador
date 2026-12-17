@@ -934,6 +934,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
     case "profile.choices.got":
     case "profile.tested":
     case "plugin.profile-checked":
+    case "plugin.settings-described":
     case "sessions.listed":
     case "sessions.searched":
     case "sessions.failed":

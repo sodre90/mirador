@@ -220,6 +220,7 @@ export const problems: Messages["problems"] = {
     "canvas-need-background-function": "background nur als Funktion",
     "canvas-need-statusline-function": "statusline nur als Funktion",
     "canvas-need-check-profile-function": "checkProfile nur als Funktion",
+    "canvas-need-describe-settings-function": "describeSettings nur als Funktion",
     "canvas-need-context-hint-function": "contextHint nur als Funktion",
     "canvas-need-conversation-spend-function": "conversationSpend nur als Funktion",
     "landing-squash-while-working": "Das Zusammenfassen schreibt die Commits dieses Worktrees neu und wartet daher, bis die Runde des Agenten endet.",
@@ -472,6 +473,8 @@ export const problems: Messages["problems"] = {
   pluginScopeNeedsNewerApi: (brought, named) => `plugin.json setzt scope oder defaultWorkspaces, was Plugin-API ${brought} eingeführt hat; sie nennt API ${named}`,
   pluginStatuslineNeedsNewerApi: (brought, named) =>
     `das Canvas-Host-Modul zeigt Werte in der Statuszeile oder prüft Profile, was Plugin-API ${brought} eingeführt hat; plugin.json nennt API ${named}`,
+  pluginDescribeSettingsNeedsNewerApi: (brought, named) =>
+    `das Canvas-Host-Modul sagt, was seine Einstellungen bewirken, was Plugin-API ${brought} eingeführt hat; plugin.json nennt API ${named}`,
   pluginContextHintNeedsNewerApi: (brought, named) =>
     `das Canvas-Host-Modul gibt Hinweise zum Kontext, was Plugin-API ${brought} eingeführt hat; plugin.json nennt API ${named}`,
   pluginConversationSpendNeedsNewerApi: (brought, named) =>

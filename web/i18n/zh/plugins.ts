@@ -56,6 +56,7 @@ export const plugins: Messages["plugins"] = {
   addFromGit: "从 git 仓库添加插件",
   addFromGitHint:
     "它的代码以你的权限在 Mirador 内运行，安装时还会运行它的 plugin.json 中指定的构建命令。Mirador 会先克隆它，并向你展示其中会运行的内容，在你同意之前不会运行任何代码；更新时会再次询问。插件会停留在添加时的提交上，直到你更新它。",
+  whatHappens: "会发生什么",
   none: "无",
   kind: { app: "应用", canvas: "画布工具" },
   updateAvailable: "有可用更新",

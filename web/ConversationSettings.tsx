@@ -30,6 +30,7 @@ import { ProfileDot } from "./ProfileDot.tsx";
 import { kindOf, outsideSelinux, reasonsOf } from "./Sandbox.tsx";
 import { SearchableSelect } from "./SearchableSelect.tsx";
 import { SegmentedChoice, type SegmentedOption } from "./SegmentedChoice.tsx";
+import { useSettingsDescription, WhatHappens } from "./WhatHappens.tsx";
 import { sandboxFixedBy, type ConversationSandbox } from "./WorkspaceSandbox.tsx";
 
 const words = t.chat;
@@ -244,6 +245,7 @@ interface ConversationPluginEntry {
   shownChoiceSettings: PluginChoiceProfileSetting[];
   allSettings: PluginProfileSetting[];
   groups: PluginProfileSettingGroup[];
+  describesSettings: boolean;
 }
 
 function Chevron() {
@@ -269,7 +271,7 @@ function useConversationPluginEntries(
   const looks = looksOfPlugins();
   return allPluginSettings
     .filter(({ plugin }) => !turnedOff.includes(plugin))
-    .flatMap(({ plugin, profileSettings = [], profileSettingGroups = [] }) => {
+    .flatMap(({ plugin, profileSettings = [], profileSettingGroups = [], describesSettings }) => {
       const valueOf = (setting: PluginProfileSetting) => conversationSettingValue(conversation, profile, plugin, setting, profileSettings);
       const shownChoiceSettings = visibleSettings(profileSettings, profileSettingGroups, valueOf).filter(isChoiceSetting);
       if (shownChoiceSettings.length === 0) return [];
@@ -282,6 +284,7 @@ function useConversationPluginEntries(
           shownChoiceSettings,
           allSettings: profileSettings,
           groups: profileSettingGroups,
+          describesSettings: describesSettings === true,
         },
       ];
     })
@@ -443,6 +446,18 @@ function ConversationPluginPanel({
   const overrideCount = conversationPluginOverrideCount(entry.shownChoiceSettings, conversation, entry.plugin);
   const convValueOf = (setting: PluginProfileSetting) => conversationSettingValue(conversation, profile, entry.plugin, setting, entry.allSettings);
   const parts = settingParts(settingBlocks(entry.shownChoiceSettings, entry.groups));
+  const description = useSettingsDescription(
+    entry.plugin,
+    entry.describesSettings,
+    JSON.stringify([
+      conversation.id,
+      conversation.pluginSettings?.[entry.plugin] ?? {},
+      profile?.pluginSettings?.[entry.plugin] ?? {},
+      profile?.environment ?? "",
+      profiles.map(({ id, name }) => [id, name]),
+    ]),
+    () => ({ conversationId: conversation.id }),
+  );
   const resetPlugin = () => {
     const values = conversation.pluginSettings?.[entry.plugin];
     const overriddenIds = new Set(entry.choiceSettings.filter((setting) => storedSettingValue(values, setting) !== undefined).map(({ id }) => id));
@@ -458,6 +473,18 @@ function ConversationPluginPanel({
     const props = { conversation, profiles, plugin: entry.plugin, setting, settingsOfPlugin: entry.allSettings, groups: entry.groups };
     return segmented ? <PluginSettingSwitch key={setting.id} {...props} options={segmented} /> : <PluginSettingMenu key={setting.id} {...props} />;
   };
+  const renderedParts = parts.map((part) =>
+    part.kind === "group" ? (
+      <ConversationPluginGroup key={part.group.id} group={part.group} folded={foldedGroupLead(part.settings, convValueOf) !== null}>
+        {part.settings.map(renderSetting)}
+      </ConversationPluginGroup>
+    ) : (
+      <div key={part.settings[0]!.id} className="controls">
+        {part.settings.map(renderSetting)}
+      </div>
+    ),
+  );
+  const descriptionAt = parts[0]?.kind === "ungrouped" ? 1 : 0;
   return (
     <section className="conversation-settings-plugin-panel" aria-label={words.header.pluginSettingsOf(entry.title)} data-plugin={entry.plugin}>
       <button type="button" className="link conversation-plugin-back" onClick={onClose}>
@@ -477,17 +504,7 @@ function ConversationPluginPanel({
       </div>
       {profile && <p className="conversation-plugin-follows">{words.header.followsProfile(profile.name, overrideCount)}</p>}
       <div className="conversation-plugin-panel-body">
-        {parts.map((part) =>
-          part.kind === "group" ? (
-            <ConversationPluginGroup key={part.group.id} group={part.group} folded={foldedGroupLead(part.settings, convValueOf) !== null}>
-              {part.settings.map(renderSetting)}
-            </ConversationPluginGroup>
-          ) : (
-            <div key={part.settings[0]!.id} className="controls">
-              {part.settings.map(renderSetting)}
-            </div>
-          ),
-        )}
+        {description === null ? renderedParts : [...renderedParts.slice(0, descriptionAt), <WhatHappens key="what-happens" text={description} />, ...renderedParts.slice(descriptionAt)]}
       </div>
     </section>
   );
@@ -695,7 +712,7 @@ export function ConversationSettingsPopover({
           </div>
         )}
       </div>
-      {activePlugin && <ConversationPluginPanel conversation={conversation} profiles={profiles} entry={activePlugin} onClose={() => setOpenPlugin(null)} />}
+      {activePlugin && <ConversationPluginPanel key={activePlugin.plugin} conversation={conversation} profiles={profiles} entry={activePlugin} onClose={() => setOpenPlugin(null)} />}
     </div>
   );
 }

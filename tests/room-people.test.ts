@@ -83,6 +83,7 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "profile.choices.get": true,
   "profile.test": true,
   "plugin.check-profile": true,
+  "plugin.describe-settings": true,
   "prompt-template.save": true,
   "prompt-template.delete": true,
   "settings.set-canvas-use": true,

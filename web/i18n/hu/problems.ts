@@ -220,6 +220,7 @@ export const problems: Messages["problems"] = {
     "canvas-need-background-function": "background csak függvényként",
     "canvas-need-statusline-function": "statusline csak függvényként",
     "canvas-need-check-profile-function": "checkProfile csak függvényként",
+    "canvas-need-describe-settings-function": "describeSettings csak függvényként",
     "canvas-need-context-hint-function": "contextHint csak függvényként",
     "canvas-need-conversation-spend-function": "conversationSpend csak függvényként",
     "landing-squash-while-working": "Az összevonás átírja a worktree commitjait, ami megvárja, hogy véget érjen az ágens köre.",
@@ -467,6 +468,8 @@ export const problems: Messages["problems"] = {
   pluginScopeNeedsNewerApi: (brought, named) => `a plugin.json scope vagy defaultWorkspaces mezőt ad meg, ami a bővítmény-API ${brought}. változatával jelent meg; a megadott API: ${named}`,
   pluginStatuslineNeedsNewerApi: (brought, named) =>
     `a vászon host modulja elemeket rajzol az állapotsorba vagy profilt ellenőriz, ami a bővítmény-API ${brought}. változatával jelent meg; a plugin.json-ban megadott API: ${named}`,
+  pluginDescribeSettingsNeedsNewerApi: (brought, named) =>
+    `a vászon host modulja elmondja, mit tesznek a beállításai, ami a bővítmény-API ${brought}. változatával jelent meg; a plugin.json-ban megadott API: ${named}`,
   pluginContextHintNeedsNewerApi: (brought, named) =>
     `a vászon host modulja tanácsot ad a kontextusról, ami a bővítmény-API ${brought}. változatával jelent meg; a plugin.json-ban megadott API: ${named}`,
   pluginConversationSpendNeedsNewerApi: (brought, named) =>

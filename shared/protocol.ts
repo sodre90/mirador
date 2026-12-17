@@ -141,6 +141,9 @@ export const PROFILE_LAUNCH_PARAMETER = "profile-launch";
 /** A desktop app built from a checkout opens /notifications with this query parameter naming the code it was built from. */
 export const DESKTOP_APP_CODE_PARAMETER = "desktop-app-code";
 
+/** Whose plugin settings a plugin describes: a profile as the Profiles dialog holds it, or a conversation. */
+export type SettingsDescribed = { profile: ProfileDraft } | { conversationId: string };
+
 export type ProfileDraft = Pick<Profile, "name" | "harness" | "environment" | "prelaunch" | "model" | "mode" | "effort" | "bypassPermissions" | "askMode" | "idleCompaction" | "keepCacheWarm" | "freeModel" | "color" | "pluginSettings" | "pluginsOff"> & { id?: string };
 
 /** What a profile editor's test found: what the agent offers, or why it could not say. */
@@ -239,6 +242,8 @@ export type ClientMessage =
   | { type: "profile.test"; requestId: string; profile: ProfileDraft }
   /** A plugin's check of what the Profiles dialog holds for it, saved or not; answered with "plugin.profile-checked". */
   | { type: "plugin.check-profile"; requestId: string; plugin: string; profile: ProfileDraft }
+  /** What a plugin says its settings will do: those the Profiles dialog holds, saved or not, or a conversation's own; answered with "plugin.settings-described". */
+  | { type: "plugin.describe-settings"; requestId: string; plugin: string; of: SettingsDescribed }
   /** Creates the template, or changes the one with this id. */
   | { type: "prompt-template.save"; template: Pick<PromptTemplate, "id" | "name" | "text"> }
   | { type: "prompt-template.delete"; templateId: string }
@@ -896,6 +901,7 @@ export type ServerMessage =
   | { type: "profile.tested"; requestId: string; result: ProfileTestResult }
   /** The plugin's answer, or the problem it found. */
   | { type: "plugin.profile-checked"; requestId: string; answer: string | null; problem: string | null }
+  | { type: "plugin.settings-described"; requestId: string; text: string | null }
   | { type: "prompt-template.upserted"; template: PromptTemplate }
   | { type: "prompt-template.deleted"; templateId: string }
   | { type: "settings.canvas-use"; canvasUse: CanvasUse }

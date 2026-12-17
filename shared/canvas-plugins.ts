@@ -903,6 +903,14 @@ export interface CanvasHost<Data = unknown> {
    * Resolves to a line on what it found; what it throws shows as the problem. Plugin API 14 brought it.
    */
   checkProfile?(setting: (id: string) => string | null): string | Promise<string>;
+  /**
+   * What the plugin will do with these settings, in a few lines of markdown, as `setting` reads them: the What happens
+   * box above the settings in Profiles, for the settings the dialog holds, saved or not, and in a conversation's
+   * settings, for its own. Null for none. Mirador asks again whenever the settings change, and waits a second at most
+   * for an answer it gets as a promise, so a plugin answers from the settings alone. The box shows on screen: say
+   * whether a secret is set, never its value. Plugin API 38 brought it.
+   */
+  describeSettings?(setting: (id: string) => string | null): string | null | Promise<string | null>;
   /** Every conversation's activity, as it happens. It runs after the event, never holding up the agent. */
   activity?(event: PluginActivityEvent, context: PluginActivityContext): void | Promise<void>;
   /** An agent's answer in a room where this plugin is enabled, as it posts. Never holds up the room. Plugin API 28 brought it. */

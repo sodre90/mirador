@@ -58,6 +58,7 @@ export const plugins: Messages["plugins"] = {
   addFromGit: "Agregar un plugin desde un repositorio git",
   addFromGitHint:
     "Su código se ejecuta dentro de Mirador con tus permisos, e instalarlo ejecuta el comando de build que indica su plugin.json. Mirador lo clona primero y te muestra qué parte se ejecuta, y no ejecuta nada hasta que aceptes; una actualización vuelve a preguntar. Un plugin se queda en el commit en el que se agregó hasta que lo actualices.",
+  whatHappens: "Qué pasa",
   none: "Ninguno",
   kind: { app: "Aplicación", canvas: "Herramientas del lienzo" },
   updateAvailable: "Actualización disponible",

@@ -228,6 +228,7 @@ export const problems = {
     "canvas-need-background-function": "background only as a function",
     "canvas-need-statusline-function": "statusline only as a function",
     "canvas-need-check-profile-function": "checkProfile only as a function",
+    "canvas-need-describe-settings-function": "describeSettings only as a function",
     "canvas-need-context-hint-function": "contextHint only as a function",
     "canvas-need-conversation-spend-function": "conversationSpend only as a function",
     "landing-squash-while-working": "Squashing rewrites this worktree's commits, which waits until the agent's turn ends.",
@@ -475,6 +476,8 @@ export const problems = {
   pluginScopeNeedsNewerApi: (brought: number, named: number) => `plugin.json sets scope or defaultWorkspaces, which plugin API ${brought} brought; it names API ${named}`,
   pluginStatuslineNeedsNewerApi: (brought: number, named: number) =>
     `the canvas host module draws statusline chips or checks profiles, which plugin API ${brought} brought; plugin.json names API ${named}`,
+  pluginDescribeSettingsNeedsNewerApi: (brought: number, named: number) =>
+    `the canvas host module says what its settings will do, which plugin API ${brought} brought; plugin.json names API ${named}`,
   pluginContextHintNeedsNewerApi: (brought: number, named: number) =>
     `the canvas host module gives advice on the context, which plugin API ${brought} brought; plugin.json names API ${named}`,
   pluginConversationSpendNeedsNewerApi: (brought: number, named: number) =>

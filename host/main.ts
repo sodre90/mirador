@@ -153,6 +153,7 @@ const pluginSettings = new PluginSettingsStore(
   store,
   [...loadedPlugins.canvases, ...loadedPlugins.apps].map(({ manifest }) => manifest),
   canvasPlugins.checkingProfiles(),
+  canvasPlugins.describingSettings(),
 );
 let broughtAgentsRef: BroughtAgents | null = null;
 const conversations = new ConversationService(store, hub, config, notifierMute, images, droppedFiles, notifications, (conversationId) => {
