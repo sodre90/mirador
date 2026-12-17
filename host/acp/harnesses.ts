@@ -6,7 +6,7 @@ import type { UpdatableHarness } from "../../shared/agent-updates.ts";
 import { harnessIds, harnessLabels, type CanvasUse, type HarnessId, type Profile } from "../../shared/model.ts";
 import { canvasInstructions, canvasPluginInstructions, canvasUseGuidance, NO_CANVAS_PLUGINS, titleGuidance, type CanvasPluginGuidance } from "../canvas/guidance.ts";
 import { PRE_ALLOWED_CANVAS_TOOLS, ROOM_CANVAS_TOOLS, ROOMS_WORKSPACE_CANVAS_TOOLS } from "../canvas/tool-names.ts";
-import { jobWaitGuidance } from "../job-waits.ts";
+import { antigravityJobWaitGuidance, jobWaitGuidance } from "../job-waits.ts";
 import { sandboxGuidance, type SessionInSandbox } from "../sandbox/agent-guidance.ts";
 import { sessionProxyEnvironment } from "../sandbox/agent-environment.ts";
 import { applyEnvironment, parseEnvironment, type ProfileEnvironment } from "../../shared/profile-environment.ts";
@@ -408,10 +408,12 @@ export function piSessionMeta(canvasUse: CanvasUse, canvasAssetsOrigin: string, 
 
 /**
  * Antigravity keeps the instructions of MCP servers from its model, so the canvas server's come in the text it appends
- * to its system prompt (`_meta.antigravity.systemPrompt.append`), as pi's do. Its job waits go through when_done.
+ * to its system prompt (`_meta.antigravity.systemPrompt.append`), as pi's do, with the rule for jobs it leaves running.
  */
 export function antigravitySessionMeta(canvasUse: CanvasUse, canvasAssetsOrigin: string, canvasPlugins = NO_CANVAS_PLUGINS, sandbox: SessionInSandbox | null = null) {
-  return { antigravity: { systemPrompt: { append: [canvasPromptAppendix(canvasUse, canvasAssetsOrigin, canvasPlugins), ...sandboxGuidance(sandbox)].join("\n\n") } } };
+  return {
+    antigravity: { systemPrompt: { append: [canvasPromptAppendix(canvasUse, canvasAssetsOrigin, canvasPlugins), antigravityJobWaitGuidance(), ...sandboxGuidance(sandbox)].join("\n\n") } },
+  };
 }
 
 function canvasPromptAppendix(canvasUse: CanvasUse, canvasAssetsOrigin: string, canvasPlugins: CanvasPluginGuidance) {

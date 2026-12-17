@@ -5,6 +5,7 @@ import { delimiter, join } from "node:path";
 import { HarnessProcess } from "../host/acp/harness.ts";
 import { harnessSpec, installedHarnesses, launchEnvironment, loginCommand, sessionMeta, sessionSystemPrompt } from "../host/acp/harnesses.ts";
 import { findAntigravity } from "../host/acp/antigravity-program.ts";
+import { antigravityJobWaitGuidance } from "../host/job-waits.ts";
 import { existingDirectory } from "../host/conversations.ts";
 import { canvasInstructions, canvasUseGuidance, titleGuidance } from "../host/canvas/guidance.ts";
 import { canvasToolName } from "../host/canvas/tool-names.ts";
@@ -87,12 +88,29 @@ test("signing in to Antigravity runs agy itself, which asks for the sign-in", ()
   expect(withPath(folder, () => loginCommand("antigravity", launchEnvironment("antigravity", antigravityProfile, ""), posixShell)).at(-1)).toBe(program);
 });
 
-test("Antigravity hears the canvas instructions, and the canvas use guidance when used often, in its system prompt's appendix", () => {
-  const appendixOf = (canvasUse: "often" | "as-needed") =>
-    (sessionMeta("antigravity", canvasUse, { canvasAssetsOrigin: origin }) as { antigravity: { systemPrompt: { append: string } } }).antigravity.systemPrompt.append;
-  expect(appendixOf("often")).toBe(`# Canvas server instructions\n${canvasInstructions(origin)}\n\n${canvasUseGuidance()}\n\n${titleGuidance()}`);
-  expect(appendixOf("as-needed")).toBe(`# Canvas server instructions\n${canvasInstructions(origin)}\n\n${titleGuidance()}`);
+const appendixOf = (canvasUse: "often" | "as-needed", options: Parameters<typeof sessionMeta>[2] = { canvasAssetsOrigin: origin }) =>
+  (sessionMeta("antigravity", canvasUse, options) as { antigravity: { systemPrompt: { append: string } } }).antigravity.systemPrompt.append;
+
+test("Antigravity hears the canvas instructions, the canvas use guidance when used often, and the rule for jobs left running in its system prompt's appendix", () => {
+  const canvas = `# Canvas server instructions\n${canvasInstructions(origin)}`;
+  expect(appendixOf("often")).toBe(`${canvas}\n\n${canvasUseGuidance()}\n\n${titleGuidance()}\n\n${antigravityJobWaitGuidance()}`);
+  expect(appendixOf("as-needed")).toBe(`${canvas}\n\n${titleGuidance()}\n\n${antigravityJobWaitGuidance()}`);
   expect(sessionSystemPrompt("antigravity", "often")).toBeUndefined();
+});
+
+test("Antigravity is told to leave long jobs to Mirador's when_done, since a command of its own keeps the user out until it ends and Stop ends it", () => {
+  const rule = antigravityJobWaitGuidance("linux");
+  expect(rule).toContain("start it with `nohup <command> > <log> 2>&1 &`, which returns at once");
+  expect(rule).toContain("nor with your command tool's own background or async option");
+  expect(rule).toContain("the user can't send you anything");
+  expect(rule).toContain("the command ends with your turn");
+  expect(rule).toContain("call the canvas's when_done tool with that pid and end your turn");
+  expect(rule).not.toContain("mirador when-done");
+  expect(rule).not.toContain("run_in_background");
+});
+
+test("an Antigravity in a room hears no rule for jobs left running, as Claude Code there does not", () => {
+  expect(appendixOf("often", { canvasAssetsOrigin: origin, inRoom: true })).not.toContain("# Jobs left running");
 });
 
 test("Antigravity neither rewinds nor takes messages into a running turn", () => {
