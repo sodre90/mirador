@@ -75,6 +75,7 @@ const profileOf = (id: string, name: string, harness: HarnessId, environment: st
  */
 function sandboxedWorkspace(sandbox: SandboxSetting = SANDBOX_ON) {
   const claude = claudeCodeLeavingAMark();
+  const codex = programLeavingAMark(scratch, "codex", "codex-cli 0.170.0");
   const project = repository();
   const other = repository();
   const store = new Store(":memory:");
@@ -82,7 +83,7 @@ function sandboxedWorkspace(sandbox: SandboxSetting = SANDBOX_ON) {
   mkdirSync(emptyCodexHome, { recursive: true });
   store.saveProfile(profileOf("builder", "Builder", "claude", `ANTHROPIC_API_KEY=sk-ant-kept-on-this-mac\nCLAUDE_CODE_EXECUTABLE=${claude.program}`));
   store.saveProfile(profileOf("subscriber", "Subscriber", "claude", `CLAUDE_CODE_EXECUTABLE=${claude.program}`));
-  store.saveProfile(profileOf("coder", "Coder", "codex", `CODEX_HOME=${emptyCodexHome}\n-u OPENAI_API_KEY`));
+  store.saveProfile(profileOf("coder", "Coder", "codex", `CODEX_PATH=${codex.program}\nCODEX_HOME=${emptyCodexHome}\n-u OPENAI_API_KEY`));
   store.insertWorkspace({ id: "w1", name: "project", path: project, defaultLaunch: BUILDER, createdAt: 1 });
   store.insertWorkspace({ id: "w2", name: "other", path: other, defaultLaunch: BUILDER, createdAt: 1 });
   store.setWorkspaceSandbox("w1", sandbox);
@@ -138,7 +139,7 @@ function sandboxedWorkspace(sandbox: SandboxSetting = SANDBOX_ON) {
   workspaceSandboxes.keepsSandboxesWith(control);
   conversations.waitsForWorkspaceSandboxWith((workspaceId) => workspaceSandboxes.whenSaved(workspaceId));
   const turnFailure = (conversationId: string) => store.listEvents(conversationId).findLast(({ event }) => event.type === "error" && event.endsTurn)?.event as { problem?: HostProblem } | undefined;
-  return { store, hub, config, conversations, conversationsOnThisHost, launcher, sandboxes, workspaceSandboxes, agentTabsClosed, sandboxShellsClosed, claude, project, other, turnFailure, preparedFor, networkTold, leftBy, leftSandbox };
+  return { store, hub, config, conversations, conversationsOnThisHost, launcher, sandboxes, workspaceSandboxes, agentTabsClosed, sandboxShellsClosed, claude, codex, project, other, turnFailure, preparedFor, networkTold, leftBy, leftSandbox };
 }
 
 type Inside = {
@@ -271,7 +272,7 @@ test("a sandboxed workspace's conversation with no sandbox to start in fails its
 });
 
 test("a sandboxed workspace's conversation moved to a profile that can't run in a sandbox, or started on one, is refused with what to do, and nothing runs on this computer", async () => {
-  const { conversations, claude, launcher, turnFailure } = sandboxedWorkspace();
+  const { conversations, claude, codex, launcher, turnFailure } = sandboxedWorkspace();
   const conversation = conversations.create("w1", BUILDER);
   await conversations.setProfile(conversation.id, "subscriber");
 
@@ -285,6 +286,7 @@ test("a sandboxed workspace's conversation moved to a profile that can't run in 
   expect(turnFailure(onCodex.id)?.problem).toEqual({ code: "workspace-sandbox-not-ready", why: { kind: "blocked", blocker: { kind: "codex-model-elsewhere", agent: "Coder", why: "no-key" } } });
   expect(launcher.agents.filter(({ environment }) => environment.CLAUDE_CODE_EXECUTABLE === undefined && environment.CODEX_HOME !== undefined)).toEqual([]);
   expect(claude.ranHere()).toBe(false);
+  expect(codex.ranHere()).toBe(false);
   await conversations.shutdown();
 });
 
