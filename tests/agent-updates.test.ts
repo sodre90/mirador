@@ -146,7 +146,7 @@ describe("an agent's updater", () => {
     expect(agentUpdateCommand("claude", "/npm/claude-code/cli.js")).toEqual([process.execPath, "/npm/claude-code/cli.js", "update"]);
   });
 
-  test("runs in a terminal through the shell and exits with the updater's status", async () => {
+  test.skipIf(process.platform === "win32")("runs in a terminal through the shell and exits with the updater's status", async () => {
     const updater = join(scratch, "failing updater");
     writeFileSync(updater, '#!/bin/sh\necho "updating with $1"\nexit 3\n');
     chmodSync(updater, 0o755);

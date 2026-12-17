@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { NO_REACH } from "../shared/sandbox.ts";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { RequestPermissionRequest } from "@agentclientprotocol/sdk";
@@ -25,7 +25,8 @@ import { DEFAULT_PERMISSION_PRESET } from "../shared/room-permissions.ts";
 import { imageSetupOf, NO_SANDBOX, ownerKey, roomSandbox, workspaceSandbox, type SandboxOwner, type SandboxSetting } from "../shared/sandbox.ts";
 import { agentWithModes } from "./agent-with-modes.ts";
 import { FakeVmLauncher } from "./fake-vm-launcher.ts";
-import { prepareProgramsLeavingAMark, programLeavingAMark } from "./program-leaving-a-mark.ts";
+import { prepareProgramsLeavingAMark, programLeavingAMark, programOnPathLeavingAMark } from "./program-leaving-a-mark.ts";
+import { removeOnceFree } from "./remove-once-free.ts";
 import { CLAUDE_FAMILIES } from "../host/sandbox/model-proxy.ts";
 import { UNWATCHED } from "./unwatched-network.ts";
 
@@ -36,7 +37,7 @@ const sandboxesMade: Sandboxes[] = [];
 beforeAll(() => prepareProgramsLeavingAMark(scratch), 120_000);
 afterAll(async () => {
   await Promise.all(sandboxesMade.map((sandboxes) => sandboxes.stopAll()));
-  rmSync(scratch, { recursive: true, force: true });
+  await removeOnceFree(scratch);
 });
 
 const SANDBOX_ON: SandboxSetting = { on: true, workFreely: true, allowsSharedKernel: false, network: "closed", alsoReaches: [], baseImage: null, setup: [], env: {}, keepsCaches: true };
@@ -345,12 +346,7 @@ test("a sandboxed workspace's pi conversation starts pi in the VM from its own i
 test("a sandboxed workspace runs opencode, Codex, Copilot, and Antigravity in the VM with secrets kept on this computer", async () => {
   const { store, config, conversations, launcher } = sandboxedWorkspace();
 
-  const ocBin = join(scratch, `oc-bin-${crypto.randomUUID()}`);
-  mkdirSync(ocBin, { recursive: true });
-  const ocMark = join(ocBin, "opencode.ran");
-  const ocProg = join(ocBin, "opencode");
-  writeFileSync(ocProg, `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "opencode v2.4.3"; exit 0; fi\ntouch "${ocMark}"\nexit 1\n`);
-  Bun.spawnSync(["chmod", "+x", ocProg]);
+  const opencode = programOnPathLeavingAMark(scratch, "opencode", "opencode v2.4.3");
   const ocConfig = JSON.stringify({
     model: "corp/fast",
     provider: {
@@ -368,7 +364,7 @@ test("a sandboxed workspace runs opencode, Codex, Copilot, and Antigravity in th
       "oc-prof",
       "OpenCoder",
       "opencode",
-      `PATH=${ocBin}:/usr/bin:/bin\nXDG_CONFIG_HOME=${emptyOc}\nXDG_DATA_HOME=${emptyOc}\nOPENCODE_CONFIG_CONTENT='${ocConfig}'`,
+      `PATH=${opencode.folder}\nXDG_CONFIG_HOME=${emptyOc}\nXDG_DATA_HOME=${emptyOc}\nOPENCODE_CONFIG_CONTENT='${ocConfig}'`,
     ),
   );
   const ocConv = conversations.create("w1", { harness: "opencode", profileId: "oc-prof" });
@@ -377,7 +373,7 @@ test("a sandboxed workspace runs opencode, Codex, Copilot, and Antigravity in th
   expect(ocLaunch).toBeDefined();
   expect(ocLaunch!.command).toEqual([`${agentProgramsInVm({ harness: "opencode", version: "2.4.3" })}/opencode`, "acp"]);
   expect(JSON.stringify(ocLaunch!.environment)).not.toContain("oc-secret-key-1234");
-  expect(Bun.file(ocMark).size).toBe(0);
+  expect(opencode.ranHere()).toBe(false);
 
   const codex = programLeavingAMark(scratch, "codex", "codex-cli 0.170.0");
   const codexHome = join(scratch, `codex-home-${crypto.randomUUID()}`);

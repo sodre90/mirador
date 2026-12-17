@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { Database } from "bun:sqlite";
 import {
   claudeMessageSnippet,
@@ -159,17 +159,18 @@ test("opencode's database follows XDG_DATA_HOME and there is none until opencode
 });
 
 test("session store keys follow where each harness keeps its sessions, from the environment its agent runs with", () => {
-  expect(sessionStoreKeyFor("claude", { HOME: "/home/me" })).toBe("claude:/home/me/.claude");
-  expect(sessionStoreKeyFor("claude", { HOME: "/home/me", CLAUDE_CONFIG_DIR: "/work/claude" })).toBe("claude:/work/claude");
-  expect(sessionStoreKeyFor("opencode", { HOME: "/home/me" })).toBe("opencode:/home/me/.local/share");
-  expect(sessionStoreKeyFor("opencode", { HOME: "/home/me", XDG_DATA_HOME: "/srv/data" })).toBe("opencode:/srv/data");
-  expect(sessionStoreKeyFor("codex", { HOME: "/home/me", CODEX_HOME: "/work/codex" })).toBe("codex:/work/codex");
-  expect(sessionStoreKeyFor("copilot", { HOME: "/home/me", COPILOT_HOME: "/work/copilot" })).toBe("copilot:/work/copilot");
-  expect(sessionStoreKeyFor("pi", { HOME: "/home/me", PI_CODING_AGENT_DIR: "/work/pi" })).toBe("pi:/work/pi");
-  expect(sessionStoreKeyFor("antigravity", { HOME: "/home/me" })).toBe("antigravity:/home/me");
-  expect(sessionStoreKeyFor("claude", { CLAUDE_CONFIG_DIR: "/work/claude/" })).toBe("claude:/work/claude");
-  expect(sessionStoreKeyFor("opencode", { XDG_DATA_HOME: "/srv/data/../data" })).toBe("opencode:/srv/data");
-  expect(sessionStoreKeyFor("codex", { USERPROFILE: "/Users/me" })).toBe("codex:/Users/me/.codex");
+  const storeKey = (harness: string, folder: string) => `${harness}:${resolve(folder)}`;
+  expect(sessionStoreKeyFor("claude", { HOME: "/home/me" })).toBe(storeKey("claude", "/home/me/.claude"));
+  expect(sessionStoreKeyFor("claude", { HOME: "/home/me", CLAUDE_CONFIG_DIR: "/work/claude" })).toBe(storeKey("claude", "/work/claude"));
+  expect(sessionStoreKeyFor("opencode", { HOME: "/home/me" })).toBe(storeKey("opencode", "/home/me/.local/share"));
+  expect(sessionStoreKeyFor("opencode", { HOME: "/home/me", XDG_DATA_HOME: "/srv/data" })).toBe(storeKey("opencode", "/srv/data"));
+  expect(sessionStoreKeyFor("codex", { HOME: "/home/me", CODEX_HOME: "/work/codex" })).toBe(storeKey("codex", "/work/codex"));
+  expect(sessionStoreKeyFor("copilot", { HOME: "/home/me", COPILOT_HOME: "/work/copilot" })).toBe(storeKey("copilot", "/work/copilot"));
+  expect(sessionStoreKeyFor("pi", { HOME: "/home/me", PI_CODING_AGENT_DIR: "/work/pi" })).toBe(storeKey("pi", "/work/pi"));
+  expect(sessionStoreKeyFor("antigravity", { HOME: "/home/me" })).toBe(storeKey("antigravity", "/home/me"));
+  expect(sessionStoreKeyFor("claude", { CLAUDE_CONFIG_DIR: "/work/claude/" })).toBe(storeKey("claude", "/work/claude"));
+  expect(sessionStoreKeyFor("opencode", { XDG_DATA_HOME: "/srv/data/../data" })).toBe(storeKey("opencode", "/srv/data"));
+  expect(sessionStoreKeyFor("codex", { USERPROFILE: "/Users/me" })).toBe(storeKey("codex", "/Users/me/.codex"));
 });
 
 const opencodeFixture = () => {

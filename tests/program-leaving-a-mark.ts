@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 const VERSION_BESIDE = ".version";
 const MARK_BESIDE = ".ran";
+const EXECUTABLE_SUFFIX = process.platform === "win32" ? ".exe" : "";
 
 const SOURCE = `const { readFileSync, writeFileSync } = require("node:fs");
 if (process.argv[2] === "--version") console.log(readFileSync(process.execPath + "${VERSION_BESIDE}", "utf8"));
@@ -35,13 +36,23 @@ export function prepareProgramsLeavingAMark(directory: string) {
  * that could not start would leave no mark wherever it was run.
  */
 export function programLeavingAMark(directory: string, name: string, version: string) {
-  const program = join(directory, `${name}-${crypto.randomUUID()}${process.platform === "win32" ? ".exe" : ""}`);
+  return programAt(join(directory, `${name}-${crypto.randomUUID()}${EXECUTABLE_SUFFIX}`), version);
+}
+
+/** The same program, under its very name in a folder of its own, for an agent this computer finds on its PATH. */
+export function programOnPathLeavingAMark(directory: string, name: string, version: string) {
+  const folder = join(directory, `${name}-${crypto.randomUUID()}`);
+  mkdirSync(folder);
+  return { folder, ...programAt(join(folder, `${name}${EXECUTABLE_SUFFIX}`), version) };
+}
+
+function programAt(program: string, version: string) {
   const mark = program + MARK_BESIDE;
   if (process.platform === "win32") {
     linkSync(compiled!, program);
     writeFileSync(program + VERSION_BESIDE, version);
   } else {
-    writeFileSync(program, `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "${version}"; exit 0; fi\ntouch "${mark}"\nexit 1\n`);
+    writeFileSync(program, `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "${version}"; exit 0; fi\n: > "${mark}"\nexit 1\n`);
     chmodSync(program, 0o755);
   }
   return { program, ranHere: () => existsSync(mark) };
