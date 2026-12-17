@@ -66,6 +66,10 @@ export const hints: Messages["hints"] = {
     "Reinicia el host ahí mismo, para que ejecute su código tal como está ahora. Los agentes que trabajan se detienen y luego continúan donde se quedaron; los mensajes en cola se conservan. Las terminales vuelven como shells nuevos bajo la salida que tenían. Las páginas abiertas se recargan solas.",
   stop:
     "Pide al agente que detenga su turno, como hace Esc. Si no se ha detenido pasados unos segundos, este botón pasa a ser Forzar detención, que termina el proceso del agente; las demás conversaciones del mismo perfil continúan donde se quedaron.",
+  stopEndsCommands: (commands: string[]) =>
+    `Pide al agente que detenga su turno, como hace Esc, lo que también termina ${commands.length === 1 ? "el comando que ejecuta" : "los comandos que ejecuta"}:\n${commands.join("\n")}\n\nEste agente no recibe tus mensajes mientras trabaja. Detener vuelve a preguntar antes.`,
+  stopEndsCommandsArmed: (commands: string[]) =>
+    `Haz clic de nuevo o pulsa Enter para detener al agente y terminar ${commands.length === 1 ? "el comando que ejecuta" : "los comandos que ejecuta"}:\n${commands.join("\n")}\n\nEsc lo deja seguir.`,
   promptTemplates: "Mensajes que envías a menudo, con los valores que rellenas cada vez. En Configuración se agregan, cambian y eliminan.",
   deleteTemplateArmed: "Haz clic de nuevo para eliminar esta plantilla. Las predeterminadas eliminadas aquí no vuelven.",
   findAddress:

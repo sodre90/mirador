@@ -46,6 +46,7 @@ import { MessageImages, PastedImages, useComposerImages } from "./ComposerImages
 import { goesInAsImage, useDroppedFiles } from "./dropped-files.ts";
 import { DictateButton, DictationLines, useDictation } from "./Dictation.tsx";
 import { ComposerGrip } from "./ComposerGrip.tsx";
+import { ConfirmButton } from "./ConfirmButton.tsx";
 import { useComposerHeightIn } from "./composer-height.ts";
 import { ConversationTitle } from "./ConversationTitle.tsx";
 import { linesCutShort, useCutShort } from "./cut-short.tsx";
@@ -2263,6 +2264,9 @@ function Composer({
   const { enabled: spellCheck } = useSpellCheck();
   const enterWhileBusy = useEnterWhileBusy();
   const canSteer = harnessSteers[conversation.harness];
+  const commandsStopEnds = canSteer ? [] : (conversation.activity?.commands ?? []);
+  const asksBeforeStopping = busy && stopStage === "idle" && commandsStopEnds.length > 0;
+  const [stopConfirmRequest, setStopConfirmRequest] = useState<object | null>(null);
   const stoppedEdit = useStoppedMessageEdit({ conversation, events, holdsEarliest, busy });
   const pluginCommands = usePluginCommands(conversation.id);
   useEffect(() => textarea.current?.focus(), []);
@@ -2373,6 +2377,10 @@ function Composer({
     setStopStage("stopping");
     stopTimer.current = setTimeout(() => setStopStage("force"), STOP_FORCE_GRACE_MS);
   };
+  const stopFromConfirmation = () => {
+    stop();
+    textarea.current?.focus();
+  };
   const forceStop = () => {
     clearTimeout(stopTimer.current);
     connection.send({ type: "conversation.cancel", conversationId: conversation.id, force: true });
@@ -2455,7 +2463,8 @@ function Composer({
       pullBack(lastQueued);
     } else if (event.key === "Escape" && busy) {
       event.preventDefault();
-      stop();
+      if (asksBeforeStopping) setStopConfirmRequest({});
+      else stop();
     } else if (event.key === "Escape" && stoppedEdit.editing) {
       event.preventDefault();
       stoppedEdit.stopEditing();
@@ -2614,7 +2623,21 @@ function Composer({
           ) : (
             busy && text.trim() && <BusySendButtons canSteer={canSteer} enterWhileBusy={enterWhileBusy} onSend={send} />
           )}
-          {busy ? (
+          {asksBeforeStopping ? (
+            <ConfirmButton
+              className="stop stop-idle"
+              label={words.composer.stop}
+              hint={hints.stopEndsCommands(commandsStopEnds)}
+              armedText={words.composer.stopAndEndCommands(commandsStopEnds.length)}
+              armedHint={hints.stopEndsCommandsArmed(commandsStopEnds)}
+              armRequest={stopConfirmRequest}
+              onArmedChange={(armed) => armed && setStopConfirmRequest(null)}
+              shortcut={shortcutKeys().stop}
+              onConfirm={stopFromConfirmation}
+            >
+              {words.composer.stop}
+            </ConfirmButton>
+          ) : busy ? (
             <button className={`stop stop-${stopStage}`} data-shortcut={shortcutKeys().stop} data-hint={hints.stop} onClick={stopStage === "idle" ? stop : forceStop}>
               {stopStage === "idle" ? words.composer.stop : stopStage === "stopping" ? words.composer.stopping : words.composer.forceStop}
             </button>

@@ -246,6 +246,7 @@ export const chat = {
     stop: "Stop",
     stopping: "Stopping…",
     forceStop: "Force stop",
+    stopAndEndCommands: (count: number) => plural(count, "Stop and end its command?", `Stop and end its ${count} commands?`),
     send: "Send",
     couldNotCopy: (name: string, problem: string) => `Could not copy ${name}: ${problem}`,
     foldersCantGoIn: (folders: string) => `Folders can't go into a message: ${folders}.`,

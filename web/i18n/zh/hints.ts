@@ -60,6 +60,10 @@ export const hints: Messages["hints"] = {
   restartHost:
     "原地重新启动 host，让它按现在的代码运行。正在工作的 Agent 会停止，然后从中断处继续；排队的消息会保留。终端会作为新的 shell 回来，并保留它们原有的输出。已打开的页面会自动重新加载。",
   stop: "请求 Agent 停止它的轮次，与按 Esc 相同。如果几秒内仍未停止，这个按钮会变成“强制停止”，改为结束 Agent 进程；同一配置上的其他对话会从中断处继续。",
+  stopEndsCommands: (commands: string[]) =>
+    `请求 Agent 停止它的轮次，与按 Esc 相同，这也会结束它正在运行的${commands.length === 1 ? "命令" : "这些命令"}：\n${commands.join("\n")}\n\n这个 Agent 工作时不接收你的消息。“停止”会先再问一次。`,
+  stopEndsCommandsArmed: (commands: string[]) =>
+    `再次点击或按 Enter，停止 Agent 并结束它正在运行的${commands.length === 1 ? "命令" : "这些命令"}：\n${commands.join("\n")}\n\n按 Esc 让它继续运行。`,
   promptTemplates: "你经常发送的消息，其中的值每次填写。可在设置中添加、修改和删除。",
   deleteTemplateArmed: "再次点击，将删除这个模板。在这里删除的默认模板不会恢复。",
   findAddress:

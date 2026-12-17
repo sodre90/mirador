@@ -758,6 +758,8 @@ export interface Activity {
   title: string;
   /** Tool calls started in this turn so far, once at least one has begun. */
   toolCalls?: number;
+  /** Titles of the commands the agent itself runs now, which stopping its turn ends; absent when there are none. */
+  commands?: string[];
 }
 
 export type BusyWith =

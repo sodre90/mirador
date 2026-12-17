@@ -61,6 +61,10 @@ export const hints = {
   restartHost:
     "Starts the host again in place, so it runs its code as it is now. Agents that are working stop, then continue where they left off; queued messages are kept. Terminals come back as new shells under the output they had. Open pages reload by themselves.",
   stop: "Asks the agent to stop its turn, as Esc does. When it has not stopped within a few seconds, this becomes Force stop, which ends the agent process instead; other conversations on the same profile continue where they left off.",
+  stopEndsCommands: (commands: string[]) =>
+    `Asks the agent to stop its turn, as Esc does, which also ends ${commands.length === 1 ? "the command it runs" : "the commands it runs"}:\n${commands.join("\n")}\n\nThis agent can't take your messages while it works. Stop asks again first.`,
+  stopEndsCommandsArmed: (commands: string[]) =>
+    `Click again or press Enter to stop the agent and end ${commands.length === 1 ? "the command it runs" : "the commands it runs"}:\n${commands.join("\n")}\n\nEsc keeps it running.`,
   promptTemplates: "Messages you send often, with the values you fill in each time. Settings adds, changes and deletes them.",
   deleteTemplateArmed: "Click again to delete this template. Defaults deleted here do not come back.",
   findAddress:

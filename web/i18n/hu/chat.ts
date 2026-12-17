@@ -238,6 +238,7 @@ export const chat: Messages["chat"] = {
     stop: "Leállítás",
     stopping: "Leállítás…",
     forceStop: "Kényszerített leállítás",
+    stopAndEndCommands: (count: number) => (count === 1 ? "Leállítod a futó parancsával együtt?" : `Leállítod, és vele együtt ${count} futó parancsát is?`),
     send: "Küldés",
     couldNotCopy: (name, problem) => `Nem sikerült átmásolni (${name}): ${problem}`,
     foldersCantGoIn: (folders) => `Mappát nem lehet üzenetbe tenni: ${folders}.`,

@@ -1,6 +1,6 @@
 import type { AppDocumentState, InstalledApp, OpenApp } from "../shared/apps.ts";
 import { englishProblem, type HostProblem } from "../shared/host-problems.ts";
-import type { CanvasItem, Conversation, ConversationEvent, Profile, ShownProfile, StoredEvent } from "../shared/model.ts";
+import type { Activity, CanvasItem, Conversation, ConversationEvent, Profile, ShownProfile, StoredEvent } from "../shared/model.ts";
 import { DEFAULT_CONVERSATIONS_SHOWN, DEFAULT_OLDER_AFTER, DEFAULT_SIDE_CHAT_ACCESS } from "../shared/model.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
 import { ALL_OF_CLAUDE_SETUP } from "../shared/room-agent-setup.ts";
@@ -153,13 +153,20 @@ export const conversationSeen = ({ harness, profileId, status, roomId, activity,
   updatedAt,
 });
 
+/** What the agent does now, with the title and the commands it runs scrubbed. */
+export const activityScrubbed = (activity: Activity, scrubbing: Scrubbing): Activity => ({
+  ...activity,
+  title: scrubbed(activity.title, scrubbing),
+  ...(activity.commands && { commands: activity.commands.map((command) => scrubbed(command, scrubbing)) }),
+});
+
 /**
  * A shared conversation as its readers see it: as a room agent's is seen, in the room that shares it, but by its title,
  * and what the agent is doing now only as far as the share shows the agent's steps, scrubbed.
  */
 function sharedConversationSeen(conversation: Conversation, standIn: string, roomId: string, { visibility }: ConversationShare, scrubbing: Scrubbing): Conversation {
   const { activity } = conversation;
-  const activitySeen = activity && (visibility === "replies" ? { kind: "working" as const, title: "" } : { ...activity, title: scrubbed(activity.title, scrubbing) });
+  const activitySeen = activity && (visibility === "replies" ? { kind: "working" as const, title: "" } : activityScrubbed(activity, scrubbing));
   return { ...conversationSeen(conversation, standIn), roomId, title: scrubbed(conversation.title, scrubbing), activity: activitySeen };
 }
 
@@ -493,7 +500,7 @@ export function personView(
   /** A conversation as a person who reads its work sees it: with its activity scrubbed, and through a share its title too. */
   const roomConversationSeen = (conversation: Conversation, standIn: string, scrubbing: Scrubbing): Conversation => {
     const seen = conversationSeen(conversation, standIn);
-    return { ...seen, activity: seen.activity ? { ...seen.activity, title: scrubbed(seen.activity.title, scrubbing) } : null };
+    return { ...seen, activity: seen.activity ? activityScrubbed(seen.activity, scrubbing) : null };
   };
 
   const conversationSeenIn = (room: Room, conversation: Conversation, standIn: string): Conversation => {

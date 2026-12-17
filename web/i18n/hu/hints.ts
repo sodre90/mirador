@@ -63,6 +63,10 @@ export const hints: Messages["hints"] = {
   restartHost:
     "Helyben újraindítja a hostot, így a kódját a mostani állapotában futtatja. A dolgozó ágensek leállnak, majd ott folytatják, ahol abbahagyták; a sorba állított üzenetek megmaradnak. A terminálok új shellként térnek vissza a korábbi kimenetük alatt. A megnyitott oldalak maguktól újratöltődnek.",
   stop: "Megkéri az ágenst, hogy állítsa le a körét, ahogy az Esc is. Ha néhány másodpercen belül nem áll le, ebből Kényszerített leállítás lesz, amely inkább az ágensfolyamatot állítja le; az ugyanazon a profilon futó többi beszélgetés ott folytatja, ahol abbahagyta.",
+  stopEndsCommands: (commands: string[]) =>
+    `Megkéri az ágenst, hogy állítsa le a körét, ahogy az Esc is, és ezzel ${commands.length === 1 ? "a futó parancsa is leáll" : "a futó parancsai is leállnak"}:\n${commands.join("\n")}\n\nEz az ágens munka közben nem fogadja az üzeneteidet. A Leállítás előbb még egyszer rákérdez.`,
+  stopEndsCommandsArmed: (commands: string[]) =>
+    `Kattints újra, vagy nyomj Entert, hogy leállítsd az ágenst, és vele ${commands.length === 1 ? "a futó parancsát" : "a futó parancsait"}:\n${commands.join("\n")}\n\nAz Esc tovább futni hagyja.`,
   promptTemplates: "Gyakran küldött üzenetek, azokkal az értékekkel, amelyeket minden alkalommal kitöltesz. A Beállításokban adhatsz hozzá, módosíthatod és törölheted őket.",
   deleteTemplateArmed: "Kattints újra a sablon törléséhez. Az itt törölt alapértelmezett sablonok nem jönnek vissza.",
   findAddress:

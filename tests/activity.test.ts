@@ -105,6 +105,22 @@ describe("OpenToolCalls", () => {
     expect(open.oldestOfMainAgent()).toBe("next");
   });
 
+  test("names the commands the agent itself runs, leaving out its subagents' and the MCP calls Antigravity reports as commands", () => {
+    const open = new OpenToolCalls();
+    const command = (toolCallId: string, title: string, extra: object = {}): acp.SessionUpdate => ({ sessionUpdate: "tool_call", toolCallId, title, kind: "execute", status: "in_progress", ...extra });
+    open.follow(command("p13", "./window_p13.sh p13.txt; ./restore.sh"));
+    open.follow(started("read", "Read a.ts"));
+    open.follow(command("subagent-run", "bun test"), true);
+    open.follow(command("checklist", "MCP Tool update_checklist", { name: "call_mcp_tool", rawInput: { ServerName: "canvas", ToolName: "update_checklist", Arguments: {} } }));
+    open.follow(command("show", "Run mcp_canvas_show", { name: "mcp_canvas_show" }));
+    open.follow(command("untitled", " "));
+    open.follow(started("later", "Bash"));
+    open.follow(updated("later", { title: "make", kind: "execute" }));
+    expect(open.openCommandsOfMainAgent()).toEqual(["./window_p13.sh p13.txt; ./restore.sh", "make"]);
+    open.follow(updated("p13", { status: "failed" }));
+    expect(open.openCommandsOfMainAgent()).toEqual(["make"]);
+  });
+
   describe("a server tool call, such as the advisor's", () => {
     const advisor = (toolCallId: string): acp.SessionUpdate => ({ sessionUpdate: "tool_call", toolCallId, title: "advisor", kind: "other", status: "pending", _meta: { claudeCode: { toolName: "advisor" } } });
     const chunk = (sessionUpdate: "agent_message_chunk" | "agent_thought_chunk", _meta?: acp.SessionUpdate["_meta"]): acp.SessionUpdate => ({ sessionUpdate, content: { type: "text", text: "Next," }, ...(_meta && { _meta }) });
@@ -192,5 +208,15 @@ describe("currentActivity", () => {
     expect(currentActivity(open, ["git push"], 3)).toEqual({ kind: "permission", title: "git push", toolCalls: 3 });
     open.follow(updated("run", { status: "completed" }));
     expect(currentActivity(open, [], 3)).toEqual({ kind: "working", title: "", toolCalls: 3 });
+  });
+
+  test("names the commands the agent runs, which a stop would end, while any are open", () => {
+    const open = new OpenToolCalls();
+    open.follow({ sessionUpdate: "tool_call", toolCallId: "build", title: "make -j8", kind: "execute", status: "in_progress" });
+    open.follow(started("read", "Read a.ts"));
+    expect(currentActivity(open, [], 2)).toEqual({ kind: "tool", title: "Read a.ts", toolCalls: 2, commands: ["make -j8"] });
+    expect(currentActivity(open, ["git push"], 2)).toEqual({ kind: "permission", title: "git push", toolCalls: 2, commands: ["make -j8"] });
+    open.follow(updated("build", { status: "completed" }));
+    expect(currentActivity(open, [], 2)).toEqual({ kind: "tool", title: "Read a.ts", toolCalls: 2 });
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { conversationStandIn, eventSeen, personView } from "../host/person-view.ts";
+import { activityScrubbed, conversationStandIn, eventSeen, personView } from "../host/person-view.ts";
 import { socketData } from "../host/hub.ts";
 import { type Scrubbing } from "../host/shared-view.ts";
 import { Store } from "../host/store.ts";
@@ -68,6 +68,23 @@ describe("a user message in a room agent's thread, for a person who reads its wo
       roomMessageId: "m-1",
     };
     expect(seenByPeople(sent)).toEqual({ type: "user-message", text: "Check this", authorId: "p-1", roomMessageId: "m-1" });
+  });
+});
+
+describe("what an agent does now, for a person who reads its work", () => {
+  const scrubbing: Scrubbing = { secrets: ["hunter2-owners-proxy-pass"], places: [{ path: "/Users/owner/prj/shop", shownAs: "" }] };
+
+  test("has the commands it runs scrubbed as its title is, which a stop would end", () => {
+    const activity = { kind: "tool" as const, title: "cd /Users/owner/prj/shop && make", commands: ["cd /Users/owner/prj/shop && make", "curl -u me:hunter2-owners-proxy-pass example.com"] };
+    const seen = activityScrubbed(activity, scrubbing);
+    expect(JSON.stringify(seen)).not.toContain("/Users/owner");
+    expect(JSON.stringify(seen)).not.toContain("hunter2-owners-proxy-pass");
+    expect(seen.commands).toHaveLength(2);
+    expect(seen.commands?.[0]).toContain("make");
+  });
+
+  test("names no commands when it runs none", () => {
+    expect(activityScrubbed({ kind: "working", title: "", toolCalls: 3 }, scrubbing)).toEqual({ kind: "working", title: "", toolCalls: 3 });
   });
 });
 

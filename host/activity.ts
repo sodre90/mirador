@@ -1,6 +1,7 @@
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import type { Activity } from "../shared/model.ts";
 import { isInformational, isServerToolCallId } from "../shared/timeline.ts";
+import { mcpToolNameOf } from "../shared/tool-title.ts";
 
 const hasFinished = (status: acp.ToolCallStatus | null | undefined) => status === "completed" || status === "failed";
 
@@ -31,6 +32,8 @@ export class OpenToolCalls {
   private readonly subagentCalls = new Set<string>();
   /** The agent's own calls that started a subagent of Claude Code's, known once an update names the tool. */
   private readonly subagentStarts = new Set<string>();
+  /** Calls of MCP tools, which Antigravity reports as commands (`kind: "execute"`). */
+  private readonly mcpCalls = new Set<string>();
 
   get size() {
     return this.titles.size;
@@ -55,6 +58,7 @@ export class OpenToolCalls {
     this.kinds.clear();
     this.subagentCalls.clear();
     this.subagentStarts.clear();
+    this.mcpCalls.clear();
   }
 
   /** Whether the update finished a tool call, or showed one of the agent's server tool calls to have ended without its answer. */
@@ -75,6 +79,7 @@ export class OpenToolCalls {
       if (update.kind) this.kinds.set(update.toolCallId, update.kind);
       if (madeBySubagent) this.subagentCalls.add(update.toolCallId);
       this.followSubagentStart(update);
+      this.followMcpCall(update);
       return false;
     }
     if (update.sessionUpdate !== "tool_call_update") return false;
@@ -86,6 +91,7 @@ export class OpenToolCalls {
     if (update.title) this.titles.set(update.toolCallId, update.title);
     if (update.kind) this.kinds.set(update.toolCallId, update.kind);
     this.followSubagentStart(update);
+    this.followMcpCall(update);
     return false;
   }
 
@@ -93,11 +99,16 @@ export class OpenToolCalls {
     if (startsClaudeCodeSubagent(update) && !this.subagentCalls.has(update.toolCallId)) this.subagentStarts.add(update.toolCallId);
   }
 
+  private followMcpCall(update: acp.ToolCall | acp.ToolCallUpdate) {
+    if (mcpToolNameOf(update) !== null) this.mcpCalls.add(update.toolCallId);
+  }
+
   private forget(toolCallId: string) {
     this.titles.delete(toolCallId);
     this.kinds.delete(toolCallId);
     this.subagentCalls.delete(toolCallId);
     this.subagentStarts.delete(toolCallId);
+    this.mcpCalls.delete(toolCallId);
   }
 
   /** The kind of tool an open tool call is, when the agent said. */
@@ -112,6 +123,13 @@ export class OpenToolCalls {
       .map(([, title]) => title);
   }
 
+  /** Titles of the commands the agent itself runs, which a stop of its turn ends with it: no subagent's, and no MCP tool's call. */
+  openCommandsOfMainAgent() {
+    return [...this.titles.entries()]
+      .filter(([toolCallId, title]) => this.kinds.get(toolCallId) === "execute" && !this.subagentCalls.has(toolCallId) && !this.mcpCalls.has(toolCallId) && title.trim() !== "")
+      .map(([, title]) => title);
+  }
+
   /** The one started last. */
   latest() {
     return [...this.titles.values()].at(-1) ?? null;
@@ -120,10 +138,11 @@ export class OpenToolCalls {
 
 /** What a working agent does now: the tool it waits for permission to run, else the tool call it started last that has not finished, else that it works on after earlier tool calls. */
 export function currentActivity(openToolCalls: OpenToolCalls, toolsAwaitingPermission: string[], toolCalls = 0): Activity | null {
-  const count = toolCalls > 0 ? { toolCalls } : {};
+  const commands = openToolCalls.openCommandsOfMainAgent();
+  const details = { ...(toolCalls > 0 && { toolCalls }), ...(commands.length > 0 && { commands }) };
   const awaitingPermission = toolsAwaitingPermission.at(-1);
-  if (awaitingPermission !== undefined) return { kind: "permission", title: awaitingPermission, ...count };
+  if (awaitingPermission !== undefined) return { kind: "permission", title: awaitingPermission, ...details };
   const tool = openToolCalls.latest();
-  if (tool !== null) return { kind: "tool", title: tool, ...count };
+  if (tool !== null) return { kind: "tool", title: tool, ...details };
   return toolCalls > 0 ? { kind: "working", title: "", toolCalls } : null;
 }

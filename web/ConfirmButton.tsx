@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useClosesWhileFocused } from "./desktop-close.ts";
 import { t } from "./i18n/index.ts";
 
@@ -22,6 +22,7 @@ export function ConfirmButton({
   armRequest,
   confirmsOnCloseKey = false,
   onArmedChange,
+  shortcut,
   children,
 }: {
   className: string;
@@ -39,11 +40,15 @@ export function ConfirmButton({
   /** ⌘W raised the request, so ⌘W again confirms it, as a second click does. */
   confirmsOnCloseKey?: boolean;
   onArmedChange?: (armed: boolean) => void;
+  /** The key that does what a first click does, shown with its hint until it asks. */
+  shortcut?: string;
   children: ReactNode;
 }) {
   const [armedBy, setArmedByState] = useState<ArmedBy | null>(null);
+  const armedByNow = useRef<ArmedBy | null>(null);
   const armed = armedBy !== null;
   const setArmedBy = (next: ArmedBy | null) => {
+    armedByNow.current = next;
     setArmedByState(next);
     onArmedChange?.(next !== null);
   };
@@ -73,6 +78,14 @@ export function ConfirmButton({
     button.current?.focus();
   }, [armRequest]);
 
+  /** Taken away while it asks for a request, as when what it asks about ended, it gives the focus back rather than leave it nowhere. */
+  useLayoutEffect(() => {
+    const node = button.current;
+    return () => {
+      if (armedByNow.current === "request" && document.activeElement === node && focusBeforeRequest.current?.isConnected) focusBeforeRequest.current.focus();
+    };
+  }, []);
+
   useEffect(() => {
     if (!armed) return;
     const disarm = setTimeout(cancel, DISARM_AFTER_MS);
@@ -93,6 +106,7 @@ export function ConfirmButton({
       className={armed ? `${className} armed` : className}
       aria-label={armed ? t.shell.confirmLabel(label) : label}
       data-hint={armed ? armedHint : hint}
+      data-shortcut={armed ? undefined : shortcut}
       onClick={(event) => {
         event.stopPropagation();
         if (armed) confirm();

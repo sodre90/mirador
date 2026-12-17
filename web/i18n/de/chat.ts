@@ -244,6 +244,7 @@ export const chat: Messages["chat"] = {
     stop: "Stoppen",
     stopping: "Wird gestoppt…",
     forceStop: "Stoppen erzwingen",
+    stopAndEndCommands: (count: number) => plural(count, "Stoppen und seinen Befehl beenden?", `Stoppen und seine ${count} Befehle beenden?`),
     send: "Senden",
     couldNotCopy: (name, problem) => `Kopieren nicht möglich: ${name}. ${problem}`,
     foldersCantGoIn: (folders) => `Ordner können nicht in eine Nachricht eingefügt werden: ${folders}.`,
