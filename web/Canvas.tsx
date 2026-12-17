@@ -586,6 +586,7 @@ function AskView({
   const questionIndex = several ? Math.min(page, questions.length - 1) : 0;
   const [pageAskedToAnswer, setPageAskedToAnswer] = useState<number | null>(null);
   const howToAnswerId = useId();
+  const canvasTextScale = FONT_SCALES[useEffectiveCanvasScale()];
   useEffect(() => {
     if (waiting && formRef.current) focusQuestionAnswer(formRef.current);
   }, [item.id, waiting, page, formRef]);
@@ -619,7 +620,7 @@ function AskView({
   const whyItWaits = currentAnswer ? undefined : howToAnswerId;
 
   return (
-    <form className="ask" ref={formRef} onSubmit={submit} onKeyDown={pickOptionByNumber}>
+    <form className="ask" ref={formRef} onSubmit={submit} onKeyDown={pickOptionByNumber} style={{ "--font-scale": canvasTextScale } as CSSProperties} data-follows-text-size="">
       {several && waiting && !onReviewPage && <p className="ask-progress">{words.ask.questionOf(page + 1, questions.length)}</p>}
       {several && waiting && onReviewPage && <p className="ask-progress">{words.ask.review}</p>}
       <h3>{several ? (waiting ? (onReviewPage ? words.ask.isThisRight : shownQuestion.question) : item.title) : item.question}</h3>

@@ -227,7 +227,7 @@ export const hints: Messages["hints"] = {
   pulses:
     "Die Punkte arbeitender Unterhaltungen und solcher, die auf einen Job warten, pulsieren. Unter Linux ändern sie sich einige Male pro Sekunde, da jede Änderung das Fenster neu zeichnen lässt.\nAus: Sie bleiben still. Sie bleiben auch still, wenn in deinem System „Bewegung reduzieren“ an ist.",
   textSize: "Textgröße in der ganzen App: 50 %, 70 %, 100 %, 140 % oder 200 %. ⌘+ und ⌘− ändern sie schrittweise, ⌘0 setzt sie zurück; auf einer Canvas-Seite ändern sie nur den Canvas.",
-  canvasTextSize: "Textgröße der Seiten, die Agenten im Canvas zeigen: dieselbe wie in der App oder eine eigene. Hat eine Canvas-Seite den Fokus, ändern ⌘+ und ⌘− sie schrittweise und ⌘0 stellt die der App wieder her.",
+  canvasTextSize: "Textgröße der Seiten und Fragen, die Agenten im Canvas zeigen: dieselbe wie in der App oder eine eigene. Hat eine Canvas-Seite oder eine Frage den Fokus, ändern ⌘+ und ⌘− sie schrittweise und ⌘0 stellt die der App wieder her.",
   theme: "Hell, dunkel, oder der Systemeinstellung folgen.",
   waitingStyle:
     "Wie die Seitenleiste eine Unterhaltung markiert, deren Agent auf dich wartet: auf eine Genehmigung oder eine Antwort (Wartet auf dich), oder weil ihre Runde endete, während du woanders hingesehen hast (Fertig, oder Fehlgeschlagen nach einem Fehler).\n\nBadge und Anzahl: ein Badge in der Zeile und eine Zahl an ihrem Arbeitsbereich. Nur Punkt: ein farbiger Punkt und ein fetter Titel. Badges und eine Liste oben: listet zusätzlich jede wartende Unterhaltung über den Arbeitsbereichen auf.",

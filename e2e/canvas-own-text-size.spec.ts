@@ -107,21 +107,43 @@ test("zoom keys pressed in a shown page size the canvas alone, and 0 gives it th
   });
 });
 
-test("a question's answers and a plugin's view are sized with the app's text size, not the canvas's", async ({ page }) => {
+test("a whole question, its own words and the agent's page in it alike, is sized with the canvas's text size", async ({ page }) => {
   const conversationId = await startConversation(page);
   const primary = await primaryModifier(page);
+  const ask = page.locator(".ask:visible");
+  const questionTextPx = () => ask.locator("h3").evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+  /** The context line is 20px tall at 100%, so its height reads the zoom its frame shows it at. */
+  const contextZoom = () => ask.locator(".canvas-frame.ask-context iframe").contentFrame().locator("#line").evaluate((node) => node.getBoundingClientRect().height / 20);
 
-  await test.step("Ctrl/Cmd and + on a focused answer steps the app's text size", async () => {
-    void callCanvasTool(host, conversationId, "ask", { question: "Which size?", options: [{ label: "Big" }, { label: "Small" }] }).catch(() => {});
-    const answer = page.locator(".ask:visible").getByRole("radio", { name: "Big", exact: true });
-    await expect(answer).toBeVisible();
-    await answer.focus();
-    await page.keyboard.press(`${primary}+Equal`);
-    await expect.poll(() => appScale(page)).toBe("1.4");
-    expect([null, "app"]).toContain(await storedCanvasScale(page));
-    await answerCanvasQuestion(page, "Small");
-    await chooseInSettings(page, "Text size", "100%");
+  await test.step("with the canvas at 140% and the app at 100%, the question's title grows with the page in it", async () => {
+    await chooseInSettings(page, "Canvas text size", "140%");
+    void callCanvasTool(host, conversationId, "ask", { question: "Which size?", html: plan.html, options: [{ label: "Big" }, { label: "Small" }] }).catch(() => {});
+    await expect(ask.getByRole("radio", { name: "Big", exact: true })).toBeVisible();
+    await expect.poll(contextZoom).toBeCloseTo(1.4, 1);
+    expect(await questionTextPx()).toBeCloseTo(15 * 1.4, 1);
+    expect(await appScale(page)).toBe("1");
   });
+
+  await test.step("Ctrl/Cmd and − on a focused answer steps the canvas's text size, title and page together", async () => {
+    await ask.getByRole("radio", { name: "Big", exact: true }).focus();
+    await page.keyboard.press(`${primary}+Minus`);
+    await expect.poll(() => storedCanvasScale(page)).toBe("app");
+    await expect.poll(contextZoom).toBeCloseTo(1, 1);
+    expect(await questionTextPx()).toBeCloseTo(15, 1);
+    await page.keyboard.press(`${primary}+Minus`);
+    await expect.poll(() => storedCanvasScale(page)).toBe("70");
+    await expect.poll(contextZoom).toBeCloseTo(0.7, 1);
+    expect(await questionTextPx()).toBeCloseTo(15 * 0.7, 1);
+    expect(await appScale(page)).toBe("1");
+  });
+
+  await answerCanvasQuestion(page, "Small");
+  await chooseInSettings(page, "Canvas text size", "Same as text size");
+});
+
+test("a plugin's view is sized with the app's text size, not the canvas's", async ({ page }) => {
+  const conversationId = await startConversation(page);
+  const primary = await primaryModifier(page);
 
   await test.step("Ctrl/Cmd and + in a plugin's view steps the app's text size", async () => {
     await callCanvasTool(host, conversationId, "show_card", { title: "Hello", text: "First" });
