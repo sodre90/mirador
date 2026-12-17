@@ -1,0 +1,7 @@
+{
+  "name": "editor",
+  "title": "Editor",
+  "version": "1.0.0",
+  "api": 32,
+  "app": { "host": "host.ts", "view": "view.js" }
+}

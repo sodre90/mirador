@@ -111,6 +111,7 @@ export const canvas: Messages["canvas"] = {
     changedInFolder: (count) => `${count} geändert`,
     filesInFolder: (count) => plural(count, "1 Datei", `${count} Dateien`),
     noChangesInFile: "Keine Änderungen in dieser Datei.",
+    edit: "Bearbeiten",
     openIn: (editor) => `Öffnen in ${editor}`,
     openInEditor: "Im Editor öffnen",
     agentsOwnEdits: "Die eigenen Bearbeitungen des Agenten an dieser Datei, eine nach der anderen, ohne Zeilennummern.",

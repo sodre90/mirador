@@ -1,6 +1,9 @@
 /** A path to a file as an agent writes it inline: absolute, or relative with a folder, and an extension. Windows writes its separators as backslashes. */
 export const looksLikeFilePath = (text: string) => /^(?:[a-zA-Z]:[\\/]|[\/\\]|[\w.-]+[\\/])\S*\.\w+$/.test(text);
 
+/** Whether a path is absolute on POSIX or Windows. */
+export const isAbsolutePath = (path: string) => path.startsWith("/") || path.startsWith("\\") || /^[A-Za-z]:[\\/]/.test(path);
+
 const decodePath = (value: string) => {
   try {
     return decodeURIComponent(value);

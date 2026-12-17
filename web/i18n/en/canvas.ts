@@ -111,6 +111,7 @@ export const canvas = {
     changedInFolder: (count: number) => `${count} changed`,
     filesInFolder: (count: number) => plural(count, "1 file", `${count} files`),
     noChangesInFile: "No changes in this file.",
+    edit: "Edit",
     openIn: (editor: string) => `Open in ${editor}`,
     openInEditor: "Open in editor",
     agentsOwnEdits: "The agent's own edits to this file, one by one, without line numbers.",

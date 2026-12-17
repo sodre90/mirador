@@ -5262,6 +5262,33 @@ button.subagent-close {
   text-decoration-style: dotted;
 }
 
+/* The Editor app's pencil beside a file link stays faint so its room in the line isn't an empty gap; it comes forward on hover or focus. */
+.edit-in-editor {
+  flex: none;
+  color: var(--muted);
+  border: 0;
+  background: none;
+}
+
+.edit-in-editor .line-icon {
+  width: calc(13px * var(--font-scale));
+  height: calc(13px * var(--font-scale));
+}
+
+.file-link-edit .edit-in-editor {
+  opacity: 0.45;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 2px;
+  vertical-align: -0.18em;
+  transition: opacity 0.12s ease;
+}
+
+.file-link-edit:hover .edit-in-editor,
+.file-link-edit:focus-within .edit-in-editor {
+  opacity: 1;
+}
+
 .diff {
   margin: 6px 0;
 }
@@ -6999,6 +7026,35 @@ button.jump-to-latest svg {
   border: 1px solid var(--border);
   border-radius: 8px;
   color: var(--muted);
+}
+
+.changed-file-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.changed-file-item > .changes-diff {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.changed-file-edit {
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.changed-file-item:hover > .changed-file-edit,
+.changed-file-item:focus-within > .changed-file-edit,
+.changed-file-item:has(> .changed-file.selected) > .changed-file-edit {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .file-link-edit .edit-in-editor,
+  .changed-file-edit {
+    opacity: 1;
+  }
 }
 
 .changes-diff {

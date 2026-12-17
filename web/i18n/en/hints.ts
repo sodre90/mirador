@@ -469,6 +469,7 @@ export const hints = {
   commitConfirm: "Commit the ticked files as they are now, whole. The commit is yours: your git identity, signing and hooks apply. ⌘Enter does the same.",
   changesByAgent: "This conversation's agent changed this file with its edit tools.",
   changesOpenInEditor: "Open the file at its first changed line, in the editor Settings › Files and links choose.",
+  editInEditor: "Open the file in the Editor app, beside this conversation.",
   changesCodeBack: "Back to where you came from (mouse back button, ⌘[ or Alt+←).",
   changesCodeForward: "Forward to the next place you visited (mouse forward button, ⌘] or Alt+→).",
   changesCodeViewDiff: "Return to this file's diff in Changes.",

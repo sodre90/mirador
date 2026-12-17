@@ -493,6 +493,7 @@ export const hints: Messages["hints"] = {
   commitConfirm: "A kijelölt fájlok commitolása egészben, ahogy most vannak. A commit a tiéd: a git-azonosítód, az aláírás és a hookok érvényesek. A ⌘Enter ugyanezt teszi.",
   changesByAgent: "Ennek a beszélgetésnek az ágense a szerkesztőeszközeivel módosította ezt a fájlt.",
   changesOpenInEditor: "A fájl megnyitása az első módosított soránál, a Beállítások › Fájlok és linkek alatt választott szerkesztőben.",
+  editInEditor: "A fájl megnyitása az Editor alkalmazásban, e beszélgetés mellett.",
   changesCodeBack: "Vissza oda, ahonnan ideugrottál (egér vissza gomb, ⌘[ vagy Alt+←).",
   changesCodeForward: "Előre a következő meglátogatott helyre (egér előre gomb, ⌘] vagy Alt+→).",
   changesCodeViewDiff: "Vissza ennek a fájlnak a diffjéhez a Változások nézetben.",

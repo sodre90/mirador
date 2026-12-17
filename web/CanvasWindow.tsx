@@ -12,6 +12,7 @@ import { JoinMachine } from "./Devices.tsx";
 import { FileToOpenPrompt } from "./FileToOpenPrompt.tsx";
 import { applyFontScale, currentFontScale, setFontScale, stepFontScale } from "./font-scale.ts";
 import { HintLayer } from "./Hint.tsx";
+import { noticesThrough } from "./notices.ts";
 import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
 import { followTitleInDesktopApp, showCanvasWindowTitle } from "./item-window.ts";
@@ -60,6 +61,7 @@ function routeForCanvasRequest(message: CanvasWindowSyncMessage, fallback: Activ
  */
 export function CanvasWindow() {
   const [state, dispatch] = useReducer(reducer, null, () => initialStateFor(null, null, null, false));
+  noticesThrough(dispatch);
   const status = useConnectionStatus();
   const [target, setTarget] = useState<ActiveCanvasTarget>(EMPTY_TARGET);
   const latestTarget = useRef(target);

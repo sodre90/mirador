@@ -107,6 +107,7 @@ export const canvas: Messages["canvas"] = {
     changedInFolder: (count) => `${count} 个已改动`,
     filesInFolder: (count) => `${count} 个文件`,
     noChangesInFile: "这个文件没有更改。",
+    edit: "编辑",
     openIn: (editor) => `在 ${editor} 中打开`,
     openInEditor: "在编辑器中打开",
     agentsOwnEdits: "Agent 对这个文件的编辑，逐条列出，没有行号。",

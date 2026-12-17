@@ -15,6 +15,7 @@ import { textAroundReferences, type RoomReference, type RoomReferenceKind } from
 import { splitCustomEmojiTokens } from "../shared/emojis.ts";
 import type { RoomCustomEmoji } from "../shared/room-emojis.ts";
 import { LineIcon } from "./LineIcon.tsx";
+import { EditInEditorButton } from "./EditInEditor.tsx";
 import { roomEmojiAddress } from "./room-emojis.ts";
 
 /** How long a Copy button says it copied, or couldn't. */
@@ -279,9 +280,12 @@ function MarkdownLink({ node: _node, children, ...props }: ComponentProps<"a"> &
   if (filePath !== null) {
     if (!conversationId) return <InsideLink.Provider value={true}>{children}</InsideLink.Provider>;
     return (
-      <button type="button" className="file-link" data-hint={hints.openFile} onClick={() => openFile(conversationId, filePath)}>
-        <InsideLink.Provider value={true}>{children}</InsideLink.Provider>
-      </button>
+      <span className="file-link-edit">
+        <button type="button" className="file-link" data-hint={hints.openFile} onClick={() => openFile(conversationId, filePath)}>
+          <InsideLink.Provider value={true}>{children}</InsideLink.Provider>
+        </button>
+        <EditInEditorButton conversationId={conversationId} file={filePath} />
+      </span>
     );
   }
   return (
@@ -350,9 +354,12 @@ function MarkdownCode({ node: _node, children, ...props }: ComponentProps<"code"
   if (insideCodeBlock && fenceName && typeof children === "string") return <HighlightedCode code={text} fenceName={fenceName} className={props.className} />;
   if (!conversationId || insideCodeBlock || insideLink || !looksLikeFilePath(text)) return <code {...props}>{children}</code>;
   return (
-    <button type="button" className="file-link" data-hint={hints.openFile} onClick={() => openFile(conversationId, text)}>
-      <code>{text}</code>
-    </button>
+    <span className="file-link-edit">
+      <button type="button" className="file-link" data-hint={hints.openFile} onClick={() => openFile(conversationId, text)}>
+        <code>{text}</code>
+      </button>
+      <EditInEditorButton conversationId={conversationId} file={text} />
+    </span>
   );
 }
 

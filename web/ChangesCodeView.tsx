@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { ChangedFile, CodeSymbolTarget, ProjectFileContent } from "../shared/changes.ts";
+import { isAbsolutePath } from "../shared/file-paths.ts";
 import type { DiffRow, EditDiff } from "../shared/review.ts";
 import { CodeText } from "./CodeText.tsx";
 import {
@@ -17,6 +18,7 @@ import {
   type SymbolJumpRequest,
 } from "./code-navigation.ts";
 import { highlightRows } from "./highlight.ts";
+import { EditInEditorLink } from "./EditInEditor.tsx";
 import { hints } from "./hints.ts";
 import { describedText } from "./host-error.ts";
 import { t } from "./i18n/index.ts";
@@ -227,6 +229,7 @@ export function ChangesCodeView({
           ) : (
             <span className="unmodified-badge">{navWords.unmodified}</span>
           )}
+          {modifiedFile?.status !== "deleted" && !isAbsolutePath(place.path) && <EditInEditorLink conversationId={conversationId} file={place.path} />}
           <button type="button" className="link" data-hint={hints.changesOpenInEditor} onClick={() => openInEditor(conversationId, place.path, place.line)}>
             {openInLabel(opensIn)}
           </button>

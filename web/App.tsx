@@ -52,6 +52,7 @@ import { readHiddenTools, setToolHidden, showAllTools } from "./tools-sidebar.ts
 import { NewerVersionBanner } from "./NewerVersion.tsx";
 import { PluginsUpdatedBanner } from "./PluginsUpdated.tsx";
 import { HintLayer } from "./Hint.tsx";
+import { noticesThrough } from "./notices.ts";
 import { SearchDialog } from "./Search.tsx";
 import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
@@ -542,6 +543,7 @@ export function App() {
     if (SELECTIONS.includes(action.type)) machines.show(null);
     dispatchToState(selectingBeside(action, conversationsNow.current));
   }, []);
+  noticesThrough(dispatch);
   const showMachine = (machine: Machine) => {
     if (!showsMachinesHere()) return openMachine(machine.origin);
     if (machine.asPerson) return openJoinedRoom(machine.id, null);

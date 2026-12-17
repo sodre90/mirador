@@ -461,6 +461,7 @@ export const hints: Messages["hints"] = {
   commitConfirm: "按当前内容整文件提交勾选的文件。提交属于你：使用你的 git 身份、签名和钩子。⌘Enter 也可提交。",
   changesByAgent: "这个对话的 Agent 用编辑工具改动了这个文件。",
   changesOpenInEditor: "在“设置 › 文件和链接”中选择的编辑器里打开该文件，定位到第一处更改的行。",
+  editInEditor: "在对话旁的 Editor 应用中打开该文件。",
   changesCodeBack: "返回上一个位置（鼠标后退键、⌘[ 或 Alt+←）。",
   changesCodeForward: "前进到下一个已访问的位置（鼠标前进键、⌘] 或 Alt+→）。",
   changesCodeViewDiff: "返回更改视图中此文件的差异。",

@@ -13,6 +13,8 @@ import {
   type ResolveSymbolResult,
 } from "../shared/changes.ts";
 import { fileTree, type TreeFolder, type TreeNode } from "../shared/file-tree.ts";
+import { isAbsolutePath } from "../shared/file-paths.ts";
+import { EditInEditorButton, EditInEditorLink } from "./EditInEditor.tsx";
 import { changesRequest } from "./changes-request.ts";
 import { ChangesCodeView, FileCodeBlock, SymbolHoverTip, SymbolJumpPopover } from "./ChangesCodeView.tsx";
 import { CanvasShown } from "./Canvas.tsx";
@@ -140,7 +142,6 @@ function resolveSymbolCached(
   return pending;
 }
 
-const isAbsolutePath = (path: string) => path.startsWith("/") || path.startsWith("\\") || /^[A-Za-z]:[\\/]/.test(path);
 const isTextField = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.matches("input, textarea, select") || target.isContentEditable);
 
@@ -210,6 +211,7 @@ function useKeptLoad<T>(key: string, load: () => Promise<T>, trigger: string): L
 
 /** What every row of the list needs: which file is open, the open file's line changes, and how to open another. */
 interface RowContext {
+  conversationId: string;
   selectedPath: string | null;
   onSelect: (path: string) => void;
   selectedFile: ReactNode;
@@ -241,7 +243,7 @@ function FileRow({ file, name, depth, rows }: { file: ListedFile; name: string; 
   const selected = file.path === rows.selectedPath;
   const { change } = file;
   return (
-    <li style={indentedBy(depth)}>
+    <li style={indentedBy(depth)} className="changed-file-item">
       <button
         type="button"
         className={`changed-file status-${change?.status ?? "unchanged"} ${selected ? "selected" : ""}`}
@@ -266,6 +268,9 @@ function FileRow({ file, name, depth, rows }: { file: ListedFile; name: string; 
           </span>
         )}
       </button>
+      {change?.status !== "deleted" && !isAbsolutePath(file.path) && (
+        <EditInEditorButton conversationId={rows.conversationId} file={file.path} className="changed-file-edit" />
+      )}
       {selected && rows.selectedFile}
     </li>
   );
@@ -389,6 +394,7 @@ function UnchangedFile({
       <div className="edit-approval-bar">
         <span className="review-empty">{words.noChangesInFile}</span>
         <span className="spacer" />
+        {!isAbsolutePath(path) && <EditInEditorLink conversationId={conversationId} file={path} />}
         <button type="button" className="link" data-hint={hints.changesOpenInEditor} onClick={() => openInEditor(conversationId, path, 1)}>
           {openInLabel(opensIn)}
         </button>
@@ -434,14 +440,17 @@ function SelectedFile({
       <div className="edit-approval-bar">
         <span className="spacer" />
         {changes && file.status !== "deleted" && (
-          <button
-            type="button"
-            className="link"
-            data-hint={hints.changesOpenInEditor}
-            onClick={() => openInEditor(conversationId, file.path, firstChangedLine(changes))}
-          >
-            {openInLabel(opensIn)}
-          </button>
+          <>
+            {!isAbsolutePath(file.path) && <EditInEditorLink conversationId={conversationId} file={file.path} />}
+            <button
+              type="button"
+              className="link"
+              data-hint={hints.changesOpenInEditor}
+              onClick={() => openInEditor(conversationId, file.path, firstChangedLine(changes))}
+            >
+              {openInLabel(opensIn)}
+            </button>
+          </>
         )}
         <DiffStyleChoice style={style} />
       </div>
@@ -842,7 +851,7 @@ export function ChangesView({ conversationId, refreshPoint, homeDir }: { convers
       />
     )
   );
-  const rows: RowContext = { selectedPath, onSelect: toggle, selectedFile, homeDir };
+  const rows: RowContext = { conversationId, selectedPath, onSelect: toggle, selectedFile, homeDir };
   const [overrides, setOverrides] = useState(foldOverrides.get(conversationId) ?? new Map<string, boolean>());
   const keepOverrides = (next: Map<string, boolean>) => {
     foldOverrides.set(conversationId, next);

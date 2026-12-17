@@ -109,6 +109,7 @@ export const canvas: Messages["canvas"] = {
     changedInFolder: (count) => `${count} változott`,
     filesInFolder: (count) => `${count} fájl`,
     noChangesInFile: "Ebben a fájlban nincs változás.",
+    edit: "Szerkesztés",
     openIn: (editor) => `Megnyitás ebben: ${editor}`,
     openInEditor: "Megnyitás szerkesztőben",
     agentsOwnEdits: "Az ágens saját szerkesztései ebben a fájlban, egyenként, sorszámok nélkül.",

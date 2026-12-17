@@ -504,6 +504,7 @@ export const hints: Messages["hints"] = {
   commitConfirm: "Committet die angehakten Dateien ganz, so wie sie jetzt sind. Der Commit ist deiner: deine git-Identität, Signatur und Hooks gelten. ⌘Enter macht dasselbe.",
   changesByAgent: "Der Agent dieser Unterhaltung hat diese Datei mit seinen Bearbeitungs-Tools geändert.",
   changesOpenInEditor: "Öffne die Datei an ihrer ersten geänderten Zeile, in dem Editor, der unter Einstellungen › Dateien und Links gewählt ist.",
+  editInEditor: "Öffne die Datei in der Editor-App neben dieser Unterhaltung.",
   changesCodeBack: "Zurück dorthin, woher du gekommen bist (Zurück-Taste der Maus, ⌘[ oder Alt+←).",
   changesCodeForward: "Vor zum nächsten besuchten Ort (Vorwärts-Taste der Maus, ⌘] oder Alt+→).",
   changesCodeViewDiff: "Zurück zum Diff dieser Datei unter Änderungen.",
