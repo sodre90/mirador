@@ -8,11 +8,9 @@ import type { ClientMessage } from "../shared/protocol.ts";
 import { connection } from "./connection.ts";
 import { ConfirmButton } from "./ConfirmButton.tsx";
 import { ContextMenu } from "./ContextMenu.tsx";
-import { inDesktopApp } from "./desktop-bridge.ts";
 import { hints } from "./hints.ts";
 import { replyProblemText } from "./host-error.ts";
 import { t } from "./i18n/index.ts";
-import { isMac } from "./shortcuts.ts";
 import { useMachineColorStyle } from "./machine-colors.ts";
 import {
   giveEditorToMachine,
@@ -76,33 +74,6 @@ export interface PlaceToOpen {
 export const HIDDEN_MACHINE_STAYS_LOADED_MS = 10 * 60_000;
 /** After this long without the machine's frame finishing its initial load, explain why and offer a retry. */
 const SLOW_MACHINE_LOAD_MS = 10_000;
-/** How long the window keeps one size before its resize counts as ended. */
-const RESIZE_ENDS_AFTER_MS = 500;
-
-/**
- * The macOS desktop app's WebKit stops drawing a frame's scrolling once the window changes size: the page in it still
- * scrolls, but its content and scrollbar thumbs stay where they were on screen until the frame loads again (vcs-szme4).
- */
-const framesStopDrawingTheirScrollingOnResize = () => inDesktopApp() && isMac;
-
-/** Calls back once the window has stopped changing size, while `listening`. */
-function useWindowResizeEnd(onEnd: () => void, listening: boolean) {
-  const latestOnEnd = useRef(onEnd);
-  latestOnEnd.current = onEnd;
-  useEffect(() => {
-    if (!listening) return;
-    let ending: ReturnType<typeof setTimeout> | undefined;
-    const resized = () => {
-      clearTimeout(ending);
-      ending = setTimeout(() => latestOnEnd.current(), RESIZE_ENDS_AFTER_MS);
-    };
-    window.addEventListener("resize", resized);
-    return () => {
-      window.removeEventListener("resize", resized);
-      clearTimeout(ending);
-    };
-  }, [listening]);
-}
 
 /** Every machine shown so far, which stay loaded until hidden for `staysLoadedMs`. */
 export function useKeptLoaded(shownId: string | null, staysLoadedMs: number, onLetGo: (machineId: string) => void = () => {}) {
@@ -332,7 +303,6 @@ function MachineFrame({
   const frame = useRef<HTMLIFrameElement>(null);
   const openedWith = useRef(opening);
   const pendingOpening = useRef<string | null>(null);
-  const placeShownLast = useRef<string | null>(null);
   const onOpenBroughtWorkRef = useRef(onOpenBroughtWork);
   onOpenBroughtWorkRef.current = onOpenBroughtWork;
   const [address, setAddress] = useState(() => `${relayAddress(machine)}${opening?.place ?? place}`);
@@ -344,7 +314,6 @@ function MachineFrame({
   useEffect(() => {
     if (!opening || opening === openedWith.current) return;
     openedWith.current = opening;
-    placeShownLast.current = null;
     const next = `${relayAddress(machine)}${opening.place}`;
     if (loaded) {
       pendingOpening.current = null;
@@ -395,10 +364,7 @@ function MachineFrame({
     const hearOwnMachine = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow || event.origin !== new URL(addressRef.current).origin) return;
       const sent = placeIn(event.data);
-      if (sent !== null) {
-        placeShownLast.current = sent;
-        onPlace(machine.id, sent);
-      }
+      if (sent !== null) onPlace(machine.id, sent);
       const editorRequest = openInEditorIn(event.data);
       if (!editorRequest) return;
       const replyTarget = frame.current;
@@ -429,16 +395,13 @@ function MachineFrame({
     window.addEventListener("message", hearOwnMachine);
     return () => window.removeEventListener("message", hearOwnMachine);
   }, []);
-  const loadAgain = () => {
-    const next = pendingOpening.current ?? `${relayAddress(machine)}${placeShownLast.current ?? opening?.place ?? place}`;
+  const retry = () => {
     pendingOpening.current = null;
     setLoaded(false);
     setSlow(false);
-    setAddress(next);
+    setAddress(`${relayAddress(machine)}${opening?.place ?? place}`);
     setReloadAttempt((attempt) => attempt + 1);
   };
-  const keepsDraftsAcrossLoads = !machine.asPerson;
-  useWindowResizeEnd(loadAgain, keepsDraftsAcrossLoads && framesStopDrawingTheirScrollingOnResize());
   return (
     <>
       <iframe
@@ -472,7 +435,7 @@ function MachineFrame({
             {slow && (
               <>
                 <p className="machine-loading-slow hint">{words.loadingSlow}</p>
-                <button type="button" onClick={loadAgain}>
+                <button type="button" onClick={retry}>
                   {words.tryAgain}
                 </button>
               </>
