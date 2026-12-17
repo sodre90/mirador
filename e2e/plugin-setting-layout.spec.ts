@@ -19,6 +19,8 @@ function writeCrewPlugin(folder: string) {
         canvas: { host: "host.ts", view: "view.js" },
         profileSettingGroups: [
           { id: "scout", label: "Scout", layout: "inline", hint: "Reads and searches." },
+          { id: "implementer", label: "Implementer", layout: "inline", hint: "Makes changes." },
+          { id: "reviewer", label: "Reviewer", layout: "inline", hint: "Reviews diffs." },
           { id: "advisor", label: "Advisor", layout: "inline", hint: "Second opinions." },
         ],
         profileSettings: [
@@ -45,6 +47,8 @@ function writeCrewPlugin(folder: string) {
             ],
             default: "wide",
           },
+          { id: "implementer-profile", group: "implementer", label: "Profile", choices: "all-profiles", default: "" },
+          { id: "reviewer-profile", group: "reviewer", label: "Profile", choices: "all-profiles", default: "" },
           { id: "advisor-profile", group: "advisor", label: "Profile", choices: "all-profiles", default: "" },
         ],
       },
@@ -182,5 +186,19 @@ test("a plugin's switch comes first, says what happens, folds a role with no pro
     const takesPill = panel.locator(".config", { has: page.getByLabel("Scout · Takes", { exact: true }) });
     await expect(takesPill.locator(".config-value")).toHaveText("Wide searches");
     await expect(takesPill).not.toHaveClass(/overridden/);
+  });
+
+  await test.step("a summary too long for one line wraps to a second rather than being cut off", async () => {
+    const panel = await conversationPluginSettings(page, "Crew");
+    const whatHappens = panel.getByRole("region", { name: "What happens" });
+    await expect(whatHappens, "What happens follows Reset to profile").toContainText("The agent plans the work and hands it out.");
+    for (const role of ["Implementer", "Reviewer", "Advisor"]) await chooseForThisConversation(panel.getByLabel(`${role} · Profile`, { exact: true }), "Main (this profile)");
+    const summary = (await conversationSettings(page)).locator('.conversation-plugin-row[data-plugin="crew"] .conversation-plugin-summary');
+    await expect(summary).toHaveText("Delegation: Lead and delegate · Scout, Implementer, Reviewer, and Advisor");
+    const fits = await summary.evaluate((line) => ({ wrapped: line.clientHeight > 2 * parseFloat(getComputedStyle(line).fontSize), cut: line.scrollHeight > line.clientHeight || line.scrollWidth > line.clientWidth }));
+    expect(fits, "the summary takes two lines and none of it is cut").toEqual({ wrapped: true, cut: false });
+    await expect(whatHappens, "What happens keeps following the conversation's own choices").toContainText("The agent plans the work and hands it out.");
+    await panel.getByRole("button", { name: "Reset to profile" }).click();
+    await expect(summary).toHaveText("Delegation: Lead and delegate · Scout");
   });
 });
