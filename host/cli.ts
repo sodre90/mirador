@@ -30,10 +30,10 @@ const usage = `usage: mirador <command>
 const exportSettingsUsage = `usage: mirador export-settings [--out <file>] [--include-secrets]
 
   Writes this Mirador's settings as JSON, to the file or else to the terminal: profiles, prompt templates, workspaces
-  and their groups, which plugins are installed and their settings, and the preferences Mirador keeps for every browser.
-  Conversations, devices, sign-ins and plugins' data are no part of it.
-  Without --include-secrets, the values of the profiles' environments, plugins' secret settings and voice API keys are
-  left out, each marked as needing a value. It works with Mirador stopped too.`;
+  and their groups, which plugins are installed with their settings and exported workspace data, and the preferences
+  Mirador keeps for every browser. Conversations, devices and sign-ins are no part of it.
+  Without --include-secrets, the values of the profiles' environments, plugins' secret settings, plugin workspace
+  secrets and voice API keys are left out, each marked as needing a value. It works with Mirador stopped too.`;
 
 const importSettingsUsage = `usage: mirador import-settings <file> [--dry-run] [--overwrite]
 
@@ -69,7 +69,10 @@ const messageUsage = `usage: mirador message [--session <agent session id>] ["<m
 async function exportSettingsCommand(args: string[]) {
   const options = { out: { type: "string" }, "include-secrets": { type: "boolean" } } as const;
   const parsed = parsedOrUsage("export-settings", exportSettingsUsage, () => parseArgs({ args, options }).values);
-  if (parsed) await endingOnProblem("export-settings", () => exportSettings(loadConfig(), { out: parsed.out, includeSecrets: parsed["include-secrets"] ?? false }));
+  if (!parsed) return;
+  await endingOnProblem("export-settings", () => exportSettings(loadConfig(), { out: parsed.out, includeSecrets: parsed["include-secrets"] ?? false }));
+  // Plugins loaded for workspaceTransfer may leave timers or sockets open at module level.
+  process.exit(process.exitCode ?? 0);
 }
 
 async function importSettingsCommand(args: string[]) {

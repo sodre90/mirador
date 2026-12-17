@@ -231,6 +231,7 @@ export type HostProblem =
   | { code: "plugin-profile-setting-groups-need-newer-api"; brought: number; named: number }
   | { code: "plugin-setting-layout-needs-newer-api"; brought: number; named: number }
   | { code: "plugin-describe-settings-needs-newer-api"; brought: number; named: number }
+  | { code: "plugin-workspace-transfer-needs-newer-api"; brought: number; named: number }
   | { code: "plugin-guide-needs-newer-api"; brought: number; named: number }
   | { code: "plugin-scope-needs-newer-api"; brought: number; named: number }
   | { code: "plugin-statusline-needs-newer-api"; brought: number; named: number }
@@ -265,6 +266,7 @@ export type HostProblem =
   | { code: "settings-profile-missing"; neededBy: string; profile: string }
   | { code: "settings-folder-missing"; path: string }
   | { code: "settings-plugin-not-portable"; plugin: string }
+  | { code: "settings-plugin-data-skipped"; plugin: string; workspace: string }
   | { code: "settings-item-failed"; name: string; cause: string; causeProblem?: HostProblem };
 
 /** Why the agent process went away, in English. */

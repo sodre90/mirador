@@ -615,7 +615,17 @@ voiceEngineInstaller.load().catch((error) => console.error(`reading how voice is
 const voice = new Voice(() => store.voiceSettings(), (profileId) => store.findProfile(profileId), voiceEngine.use);
 const keepAwake = new KeepAwakeHold(store.keepAwake());
 hub.whenRunningTurnsCounted((count) => keepAwake.setRunningTurns(count));
-const settingsImport = new SettingsImport({ dataDir: config.dataDir, store, hub, profiles, conversations, workspaceSandboxes, plugins, pluginSettings });
+const settingsImport = new SettingsImport({
+  dataDir: config.dataDir,
+  store,
+  hub,
+  profiles,
+  conversations,
+  workspaceSandboxes,
+  plugins,
+  pluginSettings,
+  pluginTransfers: () => canvasPlugins.workspaceTransferHosts(),
+});
 const configFile = config.userConfigFile === null ? null : await applyConfigFile(config.userConfigFile, settingsImport, store);
 if (configFile) reportConfigFile(configFile);
 const server = startServer({ config, store, hub, conversations, sandboxes, sandboxEngines: { now: sandboxEnginesNow, askAgain: () => enginesHere.askAgain() }, canvas, mcp, apps, plugins, canvasPlugins, pluginSettings, pluginLooks, catalog, profiles, statusline, terminals, images, droppedFiles, voice, voiceEngine, restart, desktopApp, newerVersion, pullNewerVersion: () => pullCheckout(sourceDir), pluginUpdates, readyPluginUpdates, revokedPluginsRunning, devices, ownerKey: ownersKey, joinRequests, signInCodes, search, relays, watch, tunnels, certificate, keepAwake, p2p, pushes, notifications, rooms, roomGifs, roomImages: roomImageStore, roomEmojis: roomEmojiStore, workspaceSandboxes, sandboxImageFiles, sandboxFolders, sandboxNetworkLog, networkQuestions, roomQuestions, roomReading, broughtAgents, settingsImport, configFile });

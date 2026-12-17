@@ -14,7 +14,11 @@ export async function applyConfigFile(path: string, settingsImport: SettingsImpo
   try {
     const { file, problems } = readSettingsFile(readFileSync(path, "utf8"));
     const { profiles, promptTemplates, workspaces } = file;
-    const report = await settingsImport.bringIn({ schemaVersion: file.schemaVersion, profiles, promptTemplates, workspaces }, problems, ({ kind }) => kind !== "sidebar-order");
+    const report = await settingsImport.bringIn(
+      { schemaVersion: file.schemaVersion, profiles, promptTemplates, workspaces },
+      problems,
+      ({ kind }) => kind !== "sidebar-order" && kind !== "plugin-data",
+    );
     return { path, found: true, ...report, ...idsOfNamed(file, store) };
   } catch (error) {
     return { path, found: true, ...NOTHING, problems: [problemReading(path, error)], profileIds: [], promptTemplateIds: [] };

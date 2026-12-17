@@ -215,6 +215,7 @@ export const problems: Messages["problems"] = {
     "canvas-need-activity-function": "activity solo como función",
     "canvas-need-window-shape": "window solo como { state, action }, con state como función y action también, si lo hay",
     "canvas-need-workspace-tab-shape": "workspaceTab solo como { shows, state, action }, con state como función y shows y action también, si los hay",
+    "canvas-need-workspace-transfer-shape": "workspaceTransfer solo como { exportWorkspace, planImportWorkspace, importWorkspace }, cada uno como función",
     "canvas-need-room-tab-shape": "roomTab solo como { shows, state, action }, con state como función y shows y action también, si los hay",
     "canvas-need-room-answer-function": "roomAnswer solo como función",
     "canvas-need-background-function": "background solo como función",
@@ -470,6 +471,8 @@ export const problems: Messages["problems"] = {
     `el módulo del host del lienzo dibuja datos en la línea de estado o comprueba perfiles, lo que llegó con la API de plugins ${brought}; plugin.json indica la API ${named}`,
   pluginDescribeSettingsNeedsNewerApi: (brought, named) =>
     `el módulo del host del lienzo dice qué harán sus ajustes, lo que llegó con la API de plugins ${brought}; plugin.json indica la API ${named}`,
+  pluginWorkspaceTransferNeedsNewerApi: (brought, named) =>
+    `el módulo del host del lienzo exporta e importa datos del espacio de trabajo, lo que llegó con la API de plugins ${brought}; plugin.json indica la API ${named}`,
   pluginContextHintNeedsNewerApi: (brought, named) =>
     `el módulo del host del lienzo da consejos sobre el contexto, lo que llegó con la API de plugins ${brought}; plugin.json indica la API ${named}`,
   pluginConversationSpendNeedsNewerApi: (brought, named) =>
@@ -528,6 +531,8 @@ export const problems: Messages["problems"] = {
   settingsProfileMissing: (neededBy, profile) => `${neededBy} usa el perfil “${profile}”, que no está aquí.`,
   settingsFolderMissing: (path) => `El espacio de trabajo ${path} se omite: esa carpeta no existe aquí.`,
   settingsPluginNotPortable: (plugin) => `El plugin ${plugin} se omite: viene de una carpeta, no de un repositorio.`,
+  settingsPluginDataSkipped: (plugin, workspace) =>
+    `Se omiten los datos del plugin ${plugin} para ${workspace}: el plugin no está instalado aquí o no admite la transferencia de espacios de trabajo.`,
   settingsItemFailed: (name, cause) => `${name}: ${cause}`,
   profileTestUnanswered: (seconds) => `El agente no respondió con su configuración en ${seconds} s, así que Mirador lo detuvo.`,
   prelaunch: {

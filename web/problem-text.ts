@@ -546,6 +546,8 @@ export function problemText(problem: HostProblem, words: ProblemWords): string {
       return words.pluginSettingLayoutNeedsNewerApi(problem.brought, problem.named);
     case "plugin-describe-settings-needs-newer-api":
       return words.pluginDescribeSettingsNeedsNewerApi(problem.brought, problem.named);
+    case "plugin-workspace-transfer-needs-newer-api":
+      return words.pluginWorkspaceTransferNeedsNewerApi(problem.brought, problem.named);
     case "plugin-guide-needs-newer-api":
       return words.pluginGuideNeedsNewerApi(problem.brought, problem.named);
     case "plugin-scope-needs-newer-api":
@@ -616,6 +618,8 @@ export function problemText(problem: HostProblem, words: ProblemWords): string {
       return words.settingsFolderMissing(problem.path);
     case "settings-plugin-not-portable":
       return words.settingsPluginNotPortable(problem.plugin);
+    case "settings-plugin-data-skipped":
+      return words.settingsPluginDataSkipped(problem.plugin, problem.workspace);
     case "settings-item-failed":
       return words.settingsItemFailed(problem.name, causeText(problem, words));
     case "export-path-is-folder":

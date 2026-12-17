@@ -8,13 +8,14 @@ import type { ProfileService } from "../profiles.ts";
 import { savePromptTemplate } from "../prompt-templates.ts";
 import type { Store } from "../store.ts";
 import type { WorkspaceSandboxes } from "../workspace-sandbox.ts";
+import { pluginDataSteps, type PluginWorkspaceTransferHost } from "./import-plugin-data.ts";
 import { pluginSettingsSteps, pluginsToInstall } from "./import-plugins.ts";
 import { preferenceSteps, type PreferenceWriters } from "./import-preferences.ts";
 import { profileSteps } from "./import-profiles.ts";
 import type { ImportContext, ImportStep } from "./import-step.ts";
 import { sidebarSteps } from "./import-sidebar.ts";
 import { templateSteps } from "./import-templates.ts";
-import { readSettingsFile } from "./read-settings-file.ts";
+import { readSettingsFile, workspacesUnder } from "./read-settings-file.ts";
 
 /** Where a workspace's profile was chosen, in the host's log. */
 const FROM_A_FILE = "a settings file";
@@ -28,11 +29,14 @@ export interface ImportServices {
   workspaceSandboxes: Pick<WorkspaceSandboxes, "setSandbox">;
   plugins: InstalledPlugins;
   pluginSettings: PluginSettingsStore;
+  /** Loaded canvas plugins that implement Plugin API 39 `workspaceTransfer`. */
+  pluginTransfers?: () => PluginWorkspaceTransferHost[];
 }
 
 /** What the server saves from Settings, with the checks it has there. */
 export interface SettingsWriters extends PreferenceWriters {
   updatesByItself(folder: string, updatesByItself: boolean): Promise<void>;
+  enableWorkspacePlugin?(workspaceId: string, plugin: string): void;
 }
 
 /** Brings a settings file into this Mirador: what is new, and what the user chose to overwrite. */
@@ -95,6 +99,7 @@ export class SettingsImport {
         settingsChanged: () => hub.broadcast({ type: "plugins.settings", pluginSettings: pluginSettings.all() }),
         updatesByItself: writers.updatesByItself,
       }),
+      ...(await pluginDataSteps(workspacesUnder(file.workspaces ?? []), this.services.pluginTransfers?.() ?? [], context, writers.enableWorkspacePlugin)),
     ];
   }
 

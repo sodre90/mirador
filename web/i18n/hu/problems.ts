@@ -215,6 +215,7 @@ export const problems: Messages["problems"] = {
     "canvas-need-activity-function": "activity csak függvényként",
     "canvas-need-window-shape": "window csak { state, action } alakban, ahol a state függvény, és az action is az, ha van",
     "canvas-need-workspace-tab-shape": "workspaceTab csak { shows, state, action } alakban, ahol a state függvény, és a shows meg az action is az, ha van",
+    "canvas-need-workspace-transfer-shape": "workspaceTransfer csak { exportWorkspace, planImportWorkspace, importWorkspace } alakban, ahol mindhárom függvény",
     "canvas-need-room-tab-shape": "roomTab csak { shows, state, action } alakban, ahol a state függvény, és a shows meg az action is az, ha van",
     "canvas-need-room-answer-function": "roomAnswer csak függvényként",
     "canvas-need-background-function": "background csak függvényként",
@@ -470,6 +471,8 @@ export const problems: Messages["problems"] = {
     `a vászon host modulja elemeket rajzol az állapotsorba vagy profilt ellenőriz, ami a bővítmény-API ${brought}. változatával jelent meg; a plugin.json-ban megadott API: ${named}`,
   pluginDescribeSettingsNeedsNewerApi: (brought, named) =>
     `a vászon host modulja elmondja, mit tesznek a beállításai, ami a bővítmény-API ${brought}. változatával jelent meg; a plugin.json-ban megadott API: ${named}`,
+  pluginWorkspaceTransferNeedsNewerApi: (brought, named) =>
+    `a vászon host modulja munkaterület-adatokat exportál és importál, ami a bővítmény-API ${brought}. változatával jelent meg; a plugin.json-ban megadott API: ${named}`,
   pluginContextHintNeedsNewerApi: (brought, named) =>
     `a vászon host modulja tanácsot ad a kontextusról, ami a bővítmény-API ${brought}. változatával jelent meg; a plugin.json-ban megadott API: ${named}`,
   pluginConversationSpendNeedsNewerApi: (brought, named) =>
@@ -528,6 +531,8 @@ export const problems: Messages["problems"] = {
   settingsProfileMissing: (neededBy, profile) => `${neededBy}: a(z) „${profile}” profilt használja, amely itt nincs meg.`,
   settingsFolderMissing: (path) => `A munkaterület (${path}) kimarad: itt nincs ilyen mappa.`,
   settingsPluginNotPortable: (plugin) => `A bővítmény (${plugin}) kimarad: mappából származik, nem tárolóból.`,
+  settingsPluginDataSkipped: (plugin, workspace) =>
+    `A bővítmény (${plugin}) munkaterületi adatai (${workspace}) kimaradnak: nincs itt telepítve, vagy még nem támogatja a munkaterületi átvitelt.`,
   settingsItemFailed: (name, cause) => `${name}: ${cause}`,
   profileTestUnanswered: (seconds) => `Az ágens ${seconds} másodpercen belül nem válaszolt a beállításaival, ezért a Mirador leállította.`,
   prelaunch: {

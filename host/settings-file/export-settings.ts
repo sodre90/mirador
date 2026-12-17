@@ -1,5 +1,6 @@
 import { basename } from "node:path";
 import { isProfileSetting, isTextSetting, variableReadBy, type PluginManifest, type PluginProfileSetting, type PluginSource } from "../../shared/apps.ts";
+import type { CanvasPluginStorage, PluginWorkspaceTransferContext } from "../../shared/canvas-plugins.ts";
 import type { Profile, Workspace } from "../../shared/model.ts";
 import { parseEnvironment } from "../../shared/profile-environment.ts";
 import { imageSetupOf } from "../../shared/sandbox.ts";
@@ -21,6 +22,7 @@ import { sidebarItems, type SidebarItem } from "../../shared/sidebar-order.ts";
 import type { CustomEndpoint, VoiceSettings } from "../../shared/voice.ts";
 import { sourceOf, withoutCredentials } from "../apps/installed-plugins.ts";
 import { pluginFolders, readManifest } from "../apps/plugins.ts";
+import { errorMessage } from "../conversations.ts";
 import type { Store } from "../store.ts";
 import { homePath } from "./home-path.ts";
 
@@ -40,11 +42,90 @@ export async function pluginsOnDisk(pluginsFolder: string): Promise<PluginOnDisk
   return (await Promise.all(read)).flat();
 }
 
+/** A plugin that exports portable per-workspace data into SettingsFile.workspaces[].pluginData. */
+export interface PluginWorkspaceExporter {
+  name: string;
+  exportWorkspace(
+    context: Pick<PluginWorkspaceTransferContext, "workspace" | "storage" | "sharedStorage">,
+    options: { includeSecrets: boolean },
+  ): Record<string, unknown> | null | undefined | Promise<Record<string, unknown> | null | undefined>;
+}
+
+const isPlainRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+function readOnlyPluginStorage(read: (key: string) => unknown): CanvasPluginStorage {
+  return {
+    get: read,
+    set() {
+      throw new Error("Plugin storage is read-only during settings export.");
+    },
+  };
+}
+
+const PLUGIN_EXPORT_TIMEOUT_MS = 10_000;
+
+async function withTimeout<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${what} timed out after ${Math.round(ms / 1000)}s.`)), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** Collects portable per-workspace plugin data across all own workspaces without letting one failing plugin block the export. */
+export async function collectPluginWorkspaceData(
+  store: Store,
+  exporters: PluginWorkspaceExporter[],
+  options: { includeSecrets: boolean },
+): Promise<Map<string, Record<string, Record<string, unknown>>>> {
+  const byWorkspace = new Map<string, Record<string, Record<string, unknown>>>();
+  if (exporters.length === 0) return byWorkspace;
+  const workspaces = store.listWorkspaces().filter(({ forBroughtAgents }) => !forBroughtAgents);
+
+  for (const ws of workspaces) {
+    for (const exporter of exporters) {
+      const sharedStorage = readOnlyPluginStorage((key) => store.canvasPluginStorageItem(exporter.name, key));
+      const storage = readOnlyPluginStorage((key) => store.canvasPluginStorageItem(exporter.name, `workspace:${ws.id}:${key}`));
+      try {
+        const exported = await withTimeout(
+          Promise.resolve(
+            exporter.exportWorkspace(
+              { workspace: { id: ws.id, name: ws.name, folder: ws.path }, storage, sharedStorage },
+              { includeSecrets: options.includeSecrets },
+            ),
+          ),
+          PLUGIN_EXPORT_TIMEOUT_MS,
+          `Exporting ${exporter.name} data`,
+        );
+        if (!isPlainRecord(exported) || Object.keys(exported).length === 0) continue;
+        const cloned = JSON.parse(JSON.stringify(exported)) as Record<string, unknown>;
+        if (!isPlainRecord(cloned) || Object.keys(cloned).length === 0) continue;
+        const existing = byWorkspace.get(ws.id) ?? {};
+        existing[exporter.name] = cloned;
+        byWorkspace.set(ws.id, existing);
+      } catch (error) {
+        console.error(`settings export: plugin ${exporter.name} failed for workspace ${ws.path}: ${errorMessage(error)}`);
+      }
+    }
+  }
+  return byWorkspace;
+}
+
 const LEFT_OUT: NeedsValue = { needsValue: true };
 
 /** The settings as a file another Mirador imports; secrets, and every value of an environment, stay out unless asked for. */
-export function exportedSettings(store: Store, plugins: PluginOnDisk[], options: { includeSecrets: boolean }): SettingsFile {
-  return new SettingsExport(store, plugins, options.includeSecrets).file();
+export function exportedSettings(
+  store: Store,
+  plugins: PluginOnDisk[],
+  options: { includeSecrets: boolean; pluginWorkspaceData?: Map<string, Record<string, Record<string, unknown>>> },
+): SettingsFile {
+  return new SettingsExport(store, plugins, options.includeSecrets, options.pluginWorkspaceData).file();
 }
 
 export const settingsFileText = (file: SettingsFile) => `${JSON.stringify(file, null, 2)}\n`;
@@ -56,6 +137,7 @@ class SettingsExport {
     private readonly store: Store,
     private readonly plugins: PluginOnDisk[],
     private readonly includeSecrets: boolean,
+    private readonly pluginWorkspaceData?: Map<string, Record<string, Record<string, unknown>>>,
   ) {
     this.profiles = store.listProfiles();
   }
@@ -136,8 +218,9 @@ class SettingsExport {
     return items.map((item) => (item.kind === "workspace" ? this.workspace(item.workspace) : { group: item.group.name, workspaces: this.sidebar(item.items) }));
   }
 
-  private workspace({ path, defaultLaunch, color, newConversationsIn, worktreeSetup, sideChatAccess, sandbox }: Workspace): FileWorkspace {
+  private workspace({ id, path, defaultLaunch, color, newConversationsIn, worktreeSetup, sideChatAccess, sandbox }: Workspace): FileWorkspace {
     const { on, workFreely, baseImage } = sandbox;
+    const pluginData = this.pluginWorkspaceData?.get(id);
     return {
       path: homePath(path),
       ...(defaultLaunch.profileId && this.reference(defaultLaunch.profileId)),
@@ -146,6 +229,7 @@ class SettingsExport {
       worktreeSetup,
       sideChatAccess,
       sandbox: { on, workFreely, baseImage, ...imageSetupOf(sandbox) },
+      ...(pluginData && Object.keys(pluginData).length > 0 && { pluginData }),
     };
   }
 

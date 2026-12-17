@@ -215,6 +215,7 @@ export const problems: Messages["problems"] = {
     "canvas-need-activity-function": "activity nur als Funktion",
     "canvas-need-window-shape": "window nur als { state, action }, mit state als Funktion und action, falls vorhanden, ebenfalls",
     "canvas-need-workspace-tab-shape": "workspaceTab nur als { shows, state, action }, mit state als Funktion und shows und action, falls vorhanden, ebenfalls",
+    "canvas-need-workspace-transfer-shape": "workspaceTransfer nur als { exportWorkspace, planImportWorkspace, importWorkspace }, jeweils als Funktion",
     "canvas-need-room-tab-shape": "roomTab nur als { shows, state, action }, mit state als Funktion und shows und action, falls vorhanden, ebenfalls",
     "canvas-need-room-answer-function": "roomAnswer nur als Funktion",
     "canvas-need-background-function": "background nur als Funktion",
@@ -475,6 +476,8 @@ export const problems: Messages["problems"] = {
     `das Canvas-Host-Modul zeigt Werte in der Statuszeile oder prüft Profile, was Plugin-API ${brought} eingeführt hat; plugin.json nennt API ${named}`,
   pluginDescribeSettingsNeedsNewerApi: (brought, named) =>
     `das Canvas-Host-Modul sagt, was seine Einstellungen bewirken, was Plugin-API ${brought} eingeführt hat; plugin.json nennt API ${named}`,
+  pluginWorkspaceTransferNeedsNewerApi: (brought, named) =>
+    `das Canvas-Host-Modul exportiert und importiert Arbeitsbereichsdaten, was Plugin-API ${brought} eingeführt hat; plugin.json nennt API ${named}`,
   pluginContextHintNeedsNewerApi: (brought, named) =>
     `das Canvas-Host-Modul gibt Hinweise zum Kontext, was Plugin-API ${brought} eingeführt hat; plugin.json nennt API ${named}`,
   pluginConversationSpendNeedsNewerApi: (brought, named) =>
@@ -533,6 +536,8 @@ export const problems: Messages["problems"] = {
   settingsProfileMissing: (neededBy, profile) => `${neededBy} nutzt das Profil „${profile}“, das es hier nicht gibt.`,
   settingsFolderMissing: (path) => `Der Arbeitsbereich ${path} bleibt weg: Diesen Ordner gibt es hier nicht.`,
   settingsPluginNotPortable: (plugin) => `Das Plugin ${plugin} bleibt weg: Es kam aus einem Ordner, nicht aus einem Repository.`,
+  settingsPluginDataSkipped: (plugin, workspace) =>
+    `Die Daten des Plugins ${plugin} für ${workspace} bleiben weg: Das Plugin ist hier nicht installiert oder unterstützt noch keine Übertragung von Arbeitsbereichen.`,
   settingsItemFailed: (name, cause) => `${name}: ${cause}`,
   profileTestUnanswered: (seconds) => `Der Agent hat nicht innerhalb von ${seconds} s mit seinen Einstellungen geantwortet, daher hat Mirador ihn gestoppt.`,
   prelaunch: {

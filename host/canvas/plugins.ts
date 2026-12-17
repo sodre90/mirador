@@ -1,5 +1,7 @@
 import { dirname, isAbsolute } from "node:path";
 import { launchEditor } from "../editor.ts";
+import type { PluginWorkspaceExporter } from "../settings-file/export-settings.ts";
+import type { PluginWorkspaceTransferHost } from "../settings-file/import-plugin-data.ts";
 import { fromJsonSchema, type McpServer, type ServerContext, type ToolAnnotations } from "@modelcontextprotocol/server";
 import type { BroughtPluginCallResult, BroughtPluginTool, BroughtRoomPluginCatalog } from "../../shared/brought-plugins.ts";
 import { agentStandIn, broughtAgentName } from "../../shared/rooms.ts";
@@ -1094,6 +1096,39 @@ export class CanvasPlugins {
     } catch (error) {
       return { ...about, shown: true, state: null, problem: messageOf(error) };
     }
+  }
+
+  /** The loaded canvas plugins whose host implements Plugin API 39 `workspaceTransfer`, for settings export. */
+  workspaceExporters(): PluginWorkspaceExporter[] {
+    return this.plugins.flatMap((plugin) =>
+      plugin.host.workspaceTransfer
+        ? [
+            {
+              name: plugin.manifest.name,
+              exportWorkspace: (context, options) => plugin.host.workspaceTransfer!.exportWorkspace(context, options),
+            },
+          ]
+        : [],
+    );
+  }
+
+  /** The loaded canvas plugins whose host implements Plugin API 39 `workspaceTransfer`, for settings import. */
+  workspaceTransferHosts(): PluginWorkspaceTransferHost[] {
+    return this.plugins.flatMap((plugin) =>
+      plugin.host.workspaceTransfer
+        ? [
+            {
+              name: plugin.manifest.name,
+              title: plugin.manifest.title,
+              planImportWorkspace: (data, context) => plugin.host.workspaceTransfer!.planImportWorkspace(data, context),
+              importWorkspace: (data, context) => plugin.host.workspaceTransfer!.importWorkspace(data, context),
+              notifyWorkspaceChanged: (workspaceId) => {
+                if (plugin.host.workspaceTab) this.workspaceTabChanged(plugin, workspaceId);
+              },
+            },
+          ]
+        : [],
+    );
   }
 
   /** The user's action in a plugin's workspace tab, for its host code; resolves to its reply. */

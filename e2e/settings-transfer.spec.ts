@@ -3,7 +3,7 @@ import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { SettingsFile } from "../shared/settings-file.ts";
-import { addWorkspaceFromSidebar, createProfile, openProfiles, openSettings, sendMessage, signIn, workspaceCard } from "./helpers.ts";
+import { addWorkspaceFromSidebar, createProfile, openProfiles, openSettings, sendMessage, signIn, untilFramePainted, workspaceCard } from "./helpers.ts";
 import { scratchPath, TestHost, writeBunProgram } from "./test-host.ts";
 
 const configFolder = scratchPath("config-file");
@@ -327,6 +327,162 @@ test.describe("an environment variable that is a command", () => {
     const written = join(host.projectDir, "token.txt");
     await sendMessage(page, `WRITE ${JSON.stringify([{ shell: written, content: "{{env:VAULT_TOKEN}}" }])}`);
     await expect.poll(() => readIfThere(written)).toBe("from the vault");
+  });
+});
+
+test.describe("per-workspace plugin data transfer (Plugin API 39)", () => {
+  const sourceHost = new TestHost({ fakePrograms: true });
+  const targetHost = new TestHost({ fakePrograms: true });
+
+  function installTransferPlugin(pluginsDir: string, defaultWorkspaces: "every" | "chosen") {
+    const dir = join(pluginsDir, "notebook");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "plugin.json"),
+      JSON.stringify({
+        name: "notebook",
+        title: "Notebook",
+        version: "1.0.0",
+        api: 39,
+        scope: "workspace",
+        defaultWorkspaces,
+        canvas: { host: "host.ts", view: "view.js" },
+      }),
+    );
+    writeFileSync(
+      join(dir, "host.ts"),
+      `export default {
+  items: {},
+  tools: {},
+  workspaceTab: {
+    state({ storage }) {
+      return storage.get("note") ?? { text: "", secret: "" };
+    },
+    action(action, { storage, changed }) {
+      if (action && action.type === "save") {
+        storage.set("note", { text: String(action.text ?? ""), secret: String(action.secret ?? "") });
+        changed();
+      }
+      return storage.get("note");
+    },
+  },
+  workspaceTransfer: {
+    exportWorkspace({ storage }, { includeSecrets }) {
+      const saved = storage.get("note");
+      if (!saved || !saved.text) return null;
+      return { text: saved.text, ...(saved.secret ? { secret: includeSecrets ? saved.secret : { needsValue: true } } : {}) };
+    },
+    planImportWorkspace(data, { storage }) {
+      const here = storage.get("note");
+      const needsSecret = data.secret && typeof data.secret === "object" && data.secret.needsValue === true;
+      const needs = needsSecret && !(here && here.secret) ? ["Notebook token"] : [];
+      if (!here || !here.text) return { state: "new", needs };
+      const differs = [];
+      if (here.text !== data.text) differs.push("text");
+      if (typeof data.secret === "string" && here.secret !== data.secret) differs.push("secret");
+      return differs.length > 0 ? { state: "different", differs, needs } : { state: "same", needs };
+    },
+    importWorkspace(data, { storage, changed }) {
+      const here = storage.get("note") ?? { text: "", secret: "" };
+      storage.set("note", {
+        text: String(data.text ?? here.text ?? ""),
+        secret: typeof data.secret === "string" ? data.secret : (here.secret ?? ""),
+      });
+      changed();
+    },
+  },
+};`,
+    );
+    writeFileSync(
+      join(dir, "view.js"),
+      `const root = document.getElementById("root") || document.body;
+const stateEl = document.createElement("div");
+stateEl.id = "note-view";
+const saveBtn = document.createElement("button");
+saveBtn.textContent = "Save sample";
+saveBtn.onclick = () => window.mirador.send({ type: "save", text: "SELECT 42", secret: "pw-secret" });
+root.append(stateEl, saveBtn);
+window.mirador.onState((s) => {
+  stateEl.textContent = s ? (s.text + "|" + (s.secret ? "has-secret" : "no-secret")) : "";
+});`,
+    );
+  }
+
+  const tabFrame = (page: Page) => page.locator(".canvas-panel:visible .canvas-frame.workspace-tab iframe");
+  const tabView = (page: Page) => page.frameLocator(".canvas-panel:visible .canvas-frame.workspace-tab iframe");
+  const tabToggle = (page: Page, title: string) => page.locator(".canvas-panel:visible .workspace-tab-toggle").filter({ hasText: new RegExp(`^${title}$`) });
+
+  test.beforeAll(async () => {
+    writeBunProgram(sourceHost.fakeProgramsDir, "opencode", fakeOpencode);
+    writeBunProgram(targetHost.fakeProgramsDir, "opencode", fakeOpencode);
+    installTransferPlugin(join(sourceHost.dataDir, "plugins"), "every");
+    // Target defaults to "chosen" (like Sequel): importing plugin data must turn it on in the workspace automatically.
+    installTransferPlugin(join(targetHost.dataDir, "plugins"), "chosen");
+    await sourceHost.start();
+    await targetHost.start();
+  });
+
+  test.afterAll(async () => {
+    await sourceHost.stop();
+    await targetHost.stop();
+    await sourceHost.cleanUp();
+    await targetHost.cleanUp();
+  });
+
+  test("exports workspace plugin data (optional secrets) and imports it into another Mirador", async ({ page }) => {
+    await signIn(page, sourceHost);
+    await addWorkspaceFromSidebar(page, sourceHost.projectDir);
+    await workspaceCard(page, sourceHost.projectDir).getByRole("button", { name: "+ New conversation" }).click();
+    await tabToggle(page, "Notebook").click();
+    await untilFramePainted(page, tabFrame(page));
+    await tabView(page).getByRole("button", { name: "Save sample" }).click();
+    await expect(tabView(page).locator("#note-view")).toHaveText("SELECT 42|has-secret");
+
+    // Export without secrets and with secrets from Settings UI, and verify CLI export too.
+    const srcSettings = await transferPage(page);
+    const withoutSecrets = await exported(page, srcSettings);
+    const exportedWs = withoutSecrets.workspaces!.find((w) => "path" in w && w.path.endsWith(sourceHost.projectDir.split("/").pop()!));
+    expect(exportedWs && "pluginData" in exportedWs ? exportedWs.pluginData : undefined).toEqual({
+      notebook: { text: "SELECT 42", secret: { needsValue: true } },
+    });
+    expect(JSON.stringify(withoutSecrets)).not.toContain("pw-secret");
+
+    await srcSettings.getByLabel("Include secrets").check();
+    const withSecrets = await exported(page, srcSettings);
+    expect(JSON.stringify(withSecrets)).toContain("pw-secret");
+
+    const cliOut = join(sourceHost.root, "cli-plugin-export.json");
+    sourceHost.mirador("export-settings", "--out", cliOut);
+    const cliFile: SettingsFile = JSON.parse(readFileSync(cliOut, "utf8"));
+    expect(JSON.stringify(cliFile)).toContain("SELECT 42");
+    expect(JSON.stringify(cliFile)).not.toContain("pw-secret");
+
+    // Import into the fresh target Mirador (whose workspace does not exist in its store yet, only folder on disk).
+    await signIn(page, targetHost);
+    const dstSettings = await transferPage(page);
+    await chooseFile(dstSettings, withoutSecrets);
+    await expect(dstSettings.getByRole("group", { name: "Plugin data" })).toBeVisible();
+    await expect(dstSettings.getByText("Fill in after the import: Notebook token")).toBeVisible();
+    await dstSettings.getByRole("button", { name: "Import", exact: true }).click();
+    await expect(dstSettings.getByText(/added/)).toBeVisible();
+    await closeSettings(page, dstSettings);
+
+    await workspaceCard(page, sourceHost.projectDir).getByRole("button", { name: "+ New conversation" }).click();
+    await tabToggle(page, "Notebook").click();
+    await untilFramePainted(page, tabFrame(page));
+    await expect(tabView(page).locator("#note-view")).toHaveText("SELECT 42|no-secret");
+
+    // Re-importing the with-secrets file shows "Plugin data" as different (overwriting secret) and updates the open tab.
+    const dstSettings2 = await transferPage(page);
+    await chooseFile(dstSettings2, withSecrets);
+    const pluginCheckbox = dstSettings2.getByRole("group", { name: "Plugin data" }).getByRole("checkbox");
+    await expect(pluginCheckbox).not.toBeChecked();
+    await pluginCheckbox.check();
+    await dstSettings2.getByRole("button", { name: "Import", exact: true }).click();
+    await expect(dstSettings2.getByText(/overwritten/)).toBeVisible();
+    await closeSettings(page, dstSettings2);
+
+    await expect(tabView(page).locator("#note-view")).toHaveText("SELECT 42|has-secret");
   });
 });
 

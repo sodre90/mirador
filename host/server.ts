@@ -132,7 +132,7 @@ import { completeDirectories, createsDirectory, directoryToAdd, existingDirector
 import { profileFor, type ProfileService } from "./profiles.ts";
 import { errorResponse, problemResponse } from "./problem-response.ts";
 import { savePromptTemplate } from "./prompt-templates.ts";
-import { exportedSettings, pluginsOnDisk, settingsFileText } from "./settings-file/export-settings.ts";
+import { collectPluginWorkspaceData, exportedSettings, pluginsOnDisk, settingsFileText } from "./settings-file/export-settings.ts";
 import type { SettingsImport } from "./settings-file/import-settings.ts";
 import type { ConfigFileStatus } from "../shared/settings-file.ts";
 import type { DesktopAppCheck } from "./desktop-app-check.ts";
@@ -2388,6 +2388,7 @@ export function startServer(services: HostServices) {
     sandboxBaseImage: setSandboxBaseImage,
     voice: saveVoiceSettings,
     updatesByItself: setUpdatesByItself,
+    enableWorkspacePlugin: (workspaceId, plugin) => setWorkspacePlugin(workspaceId, plugin, true),
   });
 
   /** Settings hold what profiles launch their agents with, so only the pages that may read that move them. */
@@ -2400,7 +2401,10 @@ export function startServer(services: HostServices) {
     }
   }
 
-  const settingsAsText = async (includeSecrets: boolean) => settingsFileText(exportedSettings(store, await pluginsOnDisk(plugins.folder), { includeSecrets }));
+  const settingsAsText = async (includeSecrets: boolean) => {
+    const pluginWorkspaceData = await collectPluginWorkspaceData(store, canvasPlugins.workspaceExporters(), { includeSecrets });
+    return settingsFileText(exportedSettings(store, await pluginsOnDisk(plugins.folder), { includeSecrets, pluginWorkspaceData }));
+  };
 
   function deletePromptTemplate(templateId: string) {
     store.deletePromptTemplate(templateId);

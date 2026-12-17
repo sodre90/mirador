@@ -1,25 +1,53 @@
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { offerRuns, offerSource, type PluginOffer } from "../../shared/apps.ts";
+import { PLUGIN_TRANSFER_API, offerRuns, offerSource, revokedReleasesOf, type PluginOffer } from "../../shared/apps.ts";
 import { englishProblem, type HostProblem } from "../../shared/host-problems.ts";
 import { hasCautions, type PluginToInstall, type SettingsCaution, type SettingsFile, type SettingsImportReport, type SettingsItem, type SettingsItemKind, type SettingsPlan } from "../../shared/settings-file.ts";
+import { loadCanvasHost } from "../apps/plugins.ts";
 import type { HostConfig } from "../config.ts";
+import { errorMessage } from "../conversations.ts";
 import { Store } from "../store.ts";
-import { exportedSettings, pluginsOnDisk, settingsFileText } from "./export-settings.ts";
+import { collectPluginWorkspaceData, exportedSettings, pluginsOnDisk, settingsFileText, type PluginWorkspaceExporter, type PluginOnDisk } from "./export-settings.ts";
 import { workspacesUnder } from "./read-settings-file.ts";
 
 /** A problem the command ends on, for the user to read. */
 export class SettingsCommandFailed extends Error {}
 
+async function exportersFromDisk(store: Store, plugins: PluginOnDisk[]): Promise<PluginWorkspaceExporter[]> {
+  const revokedCommits = new Set(revokedReleasesOf(store.pluginCatalog()).map(({ commit }) => commit));
+  const exporters: PluginWorkspaceExporter[] = [];
+  for (const { folder, manifest, source } of plugins) {
+    if (!manifest.canvas || manifest.api < PLUGIN_TRANSFER_API) continue;
+    if (source.kind === "git" && source.commit && revokedCommits.has(source.commit)) continue;
+    try {
+      const host = await loadCanvasHost(folder, manifest);
+      if (host?.workspaceTransfer) {
+        exporters.push({
+          name: manifest.name,
+          exportWorkspace: (context, options) => host.workspaceTransfer!.exportWorkspace(context, options),
+        });
+      }
+    } catch (error) {
+      console.error(`settings export: could not load plugin ${manifest.name} from ${folder}: ${errorMessage(error)}`);
+    }
+  }
+  return exporters;
+}
+
 /** Reads the database and the plugins folder directly, so it works with Mirador stopped too. */
 export async function exportSettings(config: HostConfig, options: { out: string | undefined; includeSecrets: boolean }) {
   const store = new Store(config.databasePath);
-  const file = exportedSettings(store, await pluginsOnDisk(join(config.dataDir, "plugins")), options);
-  store.close();
-  if (options.out === undefined) process.stdout.write(settingsFileText(file));
-  else writeForThisUserAlone(options.out, settingsFileText(file));
-  const written = options.out === undefined ? "" : `${summaryOf(file)} written to ${options.out}.\n`;
-  process.stderr.write(`${written}${whatItHolds(file, options.includeSecrets).join("\n")}\n`);
+  try {
+    const onDisk = await pluginsOnDisk(join(config.dataDir, "plugins"));
+    const pluginWorkspaceData = await collectPluginWorkspaceData(store, await exportersFromDisk(store, onDisk), options);
+    const file = exportedSettings(store, onDisk, { ...options, pluginWorkspaceData });
+    if (options.out === undefined) process.stdout.write(settingsFileText(file));
+    else writeForThisUserAlone(options.out, settingsFileText(file));
+    const written = options.out === undefined ? "" : `${summaryOf(file)} written to ${options.out}.\n`;
+    process.stderr.write(`${written}${whatItHolds(file, options.includeSecrets).join("\n")}\n`);
+  } finally {
+    store.close();
+  }
 }
 
 function writeForThisUserAlone(path: string, text: string) {
@@ -35,8 +63,8 @@ function summaryOf({ profiles = [], promptTemplates = [], workspaces = [], plugi
 
 const whatItHolds = ({ profiles = [] }: SettingsFile, includeSecrets: boolean) => [
   includeSecrets
-    ? "It holds your secrets: every value of the profiles' environments, plugins' secret settings and voice API keys. Keep it safe."
-    : "The values of the profiles' environments, plugins' secret settings and voice API keys are left out; --include-secrets puts them in.",
+    ? "It holds your secrets: every value of the profiles' environments, plugins' secret settings, plugin workspace secrets and voice API keys. Keep it safe."
+    : "The values of the profiles' environments, plugins' secret settings, plugin workspace secrets and voice API keys are left out; --include-secrets puts them in.",
   ...(profiles.some(({ prelaunch }) => prelaunch?.trim()) ? ["Pre-launch commands are in it as written, with any secret typed into them."] : []),
 ];
 
@@ -139,6 +167,7 @@ const kindNames: Record<SettingsItemKind, string> = {
   "sidebar-order": "the sidebar's order",
   preference: "preference",
   "plugin-settings": "the settings of plugin",
+  "plugin-data": "the data of plugin",
 };
 
 const described = ({ kind, name }: SettingsItem) => [kindNames[kind], ...(name ? [name] : [])].join(" ");
@@ -170,6 +199,8 @@ function cautionText(caution: SettingsCaution): string {
       return `Updates plugins without asking (${caution.mode})`;
     case "plugin-updates-by-itself":
       return "Updates this plugin without asking";
+    case "plugin-data":
+      return caution.text;
   }
 }
 

@@ -223,6 +223,7 @@ export const problems = {
     "canvas-need-activity-function": "activity only as a function",
     "canvas-need-window-shape": "window only as { state, action } with state a function and action, if any, one too",
     "canvas-need-workspace-tab-shape": "workspaceTab only as { shows, state, action } with state a function and shows and action, if any, ones too",
+    "canvas-need-workspace-transfer-shape": "workspaceTransfer only as { exportWorkspace, planImportWorkspace, importWorkspace } with each a function",
     "canvas-need-room-tab-shape": "roomTab only as { shows, state, action } with state a function and shows and action, if any, ones too",
     "canvas-need-room-answer-function": "roomAnswer only as a function",
     "canvas-need-background-function": "background only as a function",
@@ -478,6 +479,8 @@ export const problems = {
     `the canvas host module draws statusline chips or checks profiles, which plugin API ${brought} brought; plugin.json names API ${named}`,
   pluginDescribeSettingsNeedsNewerApi: (brought: number, named: number) =>
     `the canvas host module says what its settings will do, which plugin API ${brought} brought; plugin.json names API ${named}`,
+  pluginWorkspaceTransferNeedsNewerApi: (brought: number, named: number) =>
+    `the canvas host module exports and imports workspace data, which plugin API ${brought} brought; plugin.json names API ${named}`,
   pluginContextHintNeedsNewerApi: (brought: number, named: number) =>
     `the canvas host module gives advice on the context, which plugin API ${brought} brought; plugin.json names API ${named}`,
   pluginConversationSpendNeedsNewerApi: (brought: number, named: number) =>
@@ -535,6 +538,8 @@ export const problems = {
   settingsProfileMissing: (neededBy: string, profile: string) => `${neededBy} uses profile "${profile}", which is not here.`,
   settingsFolderMissing: (path: string) => `Workspace ${path} is left out: there is no such folder here.`,
   settingsPluginNotPortable: (plugin: string) => `Plugin ${plugin} is left out: it came from a folder, not from a repository.`,
+  settingsPluginDataSkipped: (plugin: string, workspace: string) =>
+    `Plugin ${plugin} data for ${workspace} is left out: the plugin isn't installed here or doesn't support workspace transfer.`,
   settingsItemFailed: (name: string, cause: string) => `${name}: ${cause}`,
   profileTestUnanswered: (seconds: number) => `The agent did not answer with its settings within ${seconds} s, so Mirador stopped it.`,
   prelaunch: {

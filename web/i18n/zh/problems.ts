@@ -214,6 +214,7 @@ export const problems: Messages["problems"] = {
     "canvas-need-activity-function": "activity 只能是函数",
     "canvas-need-window-shape": "window 只能是 { state, action }，其中 state 是函数，action（如果有）也是函数",
     "canvas-need-workspace-tab-shape": "workspaceTab 只能是 { shows, state, action }，其中 state 是函数，shows 和 action（如果有）也是函数",
+    "canvas-need-workspace-transfer-shape": "workspaceTransfer 只能是 { exportWorkspace, planImportWorkspace, importWorkspace }，且三个都必须是函数",
     "canvas-need-room-tab-shape": "roomTab 只能是 { shows, state, action }，其中 state 是函数，shows 和 action（如果有）也是函数",
     "canvas-need-room-answer-function": "roomAnswer 只能是函数",
     "canvas-need-background-function": "background 只能是函数",
@@ -442,6 +443,7 @@ export const problems: Messages["problems"] = {
   pluginScopeNeedsNewerApi: (brought, named) => `plugin.json 设置了 scope 或 defaultWorkspaces，这是插件 API ${brought} 引入的；它写的是 API ${named}`,
   pluginStatuslineNeedsNewerApi: (brought, named) => `画布 host 模块在状态栏中显示内容或检查配置，这是插件 API ${brought} 引入的；plugin.json 写的是 API ${named}`,
   pluginDescribeSettingsNeedsNewerApi: (brought, named) => `画布 host 模块说明它的设置会做什么，这是插件 API ${brought} 引入的；plugin.json 写的是 API ${named}`,
+  pluginWorkspaceTransferNeedsNewerApi: (brought, named) => `画布 host 模块导出和导入工作区数据，这是插件 API ${brought} 引入的；plugin.json 写的是 API ${named}`,
   pluginContextHintNeedsNewerApi: (brought, named) => `画布 host 模块对上下文给出建议，这是插件 API ${brought} 引入的；plugin.json 写的是 API ${named}`,
   pluginConversationSpendNeedsNewerApi: (brought, named) => `画布 host 模块报告对话费用，这是插件 API ${brought} 引入的；plugin.json 写的是 API ${named}`,
   canvasHostModuleNeeds: (needs) => `画布 host 模块需要：${needs.join("；")}`,
@@ -493,6 +495,8 @@ export const problems: Messages["problems"] = {
   settingsProfileMissing: (neededBy, profile) => `${neededBy} 使用配置“${profile}”，但这里没有它。`,
   settingsFolderMissing: (path) => `已略过工作区 ${path}：这里没有这个文件夹。`,
   settingsPluginNotPortable: (plugin) => `已略过插件 ${plugin}：它来自文件夹，而不是仓库。`,
+  settingsPluginDataSkipped: (plugin, workspace) =>
+    `已略过 ${workspace} 的插件 ${plugin} 数据：此处未安装该插件，或该插件尚不支持工作区传输。`,
   settingsItemFailed: (name, cause) => `${name}：${cause}`,
   profileTestUnanswered: (seconds) => `Agent 在 ${seconds} 秒内没有返回它的设置，Mirador 已将其停止。`,
   prelaunch: {

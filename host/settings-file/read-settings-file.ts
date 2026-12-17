@@ -83,7 +83,7 @@ const profileFields: Fields<FileProfile> = {
 
 const promptTemplateFields: Fields<FilePromptTemplate> = { name: isFilledText, text: isFilledText };
 
-const workspaceFields: Fields<FileWorkspace> = {
+const workspaceFields: Fields<Omit<FileWorkspace, "pluginData">> = {
   path: isFilledText,
   profile: isProfileReference,
   color: orNull(isPastel),
@@ -197,7 +197,19 @@ class EntryReader {
   }
 
   private workspace(value: Record<string, unknown>): FileWorkspace | null {
-    return this.entry<FileWorkspace>("workspace", value, value.path, workspaceFields, ["path"]);
+    const base = this.entry<Omit<FileWorkspace, "pluginData">>("workspace", value, value.path, workspaceFields, ["path"]);
+    if (!base) return null;
+    if (value.pluginData === undefined) return base;
+    if (!isObject(value.pluginData)) {
+      this.invalid("workspace", base.path, "pluginData");
+      return base;
+    }
+    const pluginData: Record<string, Record<string, unknown>> = {};
+    for (const [plugin, payload] of Object.entries(value.pluginData)) {
+      if (isObject(payload)) pluginData[plugin] = payload;
+      else this.invalid("workspace", base.path, `pluginData.${plugin}`);
+    }
+    return Object.keys(pluginData).length > 0 ? { ...base, pluginData } : base;
   }
 
   private listed(kind: SettingsEntryKind, values: unknown, part: string): Record<string, unknown>[] {

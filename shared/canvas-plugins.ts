@@ -829,6 +829,54 @@ export interface ProfileGuidance {
   reminder?: string;
 }
 
+/** What a plugin's workspace transfer hooks see for one workspace. */
+export interface PluginWorkspaceTransferContext {
+  workspace: PluginWorkspace;
+  /** Workspace-scoped plugin storage (`workspace:<id>:<key>`). Read-only during export and planImportWorkspace. */
+  storage: CanvasPluginStorage;
+  /** Shared plugin storage (not scoped to one workspace). Read-only during export and planImportWorkspace. */
+  sharedStorage: CanvasPluginStorage;
+  /** Refreshes open workspace tabs for this plugin after importWorkspace updates storage. */
+  changed(): void;
+}
+
+/** How imported plugin data compares with what the workspace already holds. */
+export interface PluginWorkspaceTransferPlan {
+  /** "new" adds without overwriting anything here; "different" would overwrite existing entries; "same" matches already. */
+  state: "new" | "same" | "different";
+  /** Short names of what differs when state is "different" (e.g. "connections", "saved queries"). */
+  differs?: string[];
+  /** Secrets left out of the file that aren't already stored here (e.g. "Prod PG (password)"). */
+  needs?: string[];
+  /** Safety warnings (e.g. turning off read-only or relaxing TLS); non-empty cautions require explicit user opt-in. */
+  cautions?: string[];
+}
+
+/**
+ * Per-workspace export and import hooks for Mirador's Settings › Export and import and `mirador export-settings` /
+ * `import-settings`. Plugin API 39 brought it.
+ */
+export interface PluginWorkspaceTransfer {
+  /**
+   * Returns portable JSON data for this workspace, or null/undefined when there is nothing to export.
+   * When `includeSecrets` is false, omit passwords and tokens (leave markers so `planImportWorkspace` can list them in `needs`).
+   */
+  exportWorkspace(
+    context: Pick<PluginWorkspaceTransferContext, "workspace" | "storage" | "sharedStorage">,
+    options: { includeSecrets: boolean },
+  ): Record<string, unknown> | null | undefined | Promise<Record<string, unknown> | null | undefined>;
+  /**
+   * Compares `data` from a settings file with what this workspace currently holds, without mutating storage.
+   * When planning a brand-new workspace not yet in Mirador, `context.workspace.id` is `""` and `context.storage` is empty.
+   */
+  planImportWorkspace(
+    data: Record<string, unknown>,
+    context: Pick<PluginWorkspaceTransferContext, "workspace" | "storage" | "sharedStorage">,
+  ): PluginWorkspaceTransferPlan | Promise<PluginWorkspaceTransferPlan>;
+  /** Brings `data` into this workspace's storage, preserving existing local secrets when the file left them out. */
+  importWorkspace(data: Record<string, unknown>, context: PluginWorkspaceTransferContext): void | Promise<void>;
+}
+
 /** What the agent hears with the user's next message; heard() runs once that message went. */
 export interface CanvasPluginNote {
   text: string;
@@ -918,6 +966,8 @@ export interface CanvasHost<Data = unknown> {
   /** A window of the plugin's own, which the user opens from the palette. */
   window?: PluginWindow;
   workspaceTab?: WorkspaceTab;
+  /** Per-workspace data included in Mirador's settings export and import. Plugin API 39 brought it. */
+  workspaceTransfer?: PluginWorkspaceTransfer;
   /** A tab of the plugin's in each room where it is enabled. Plugin API 28 brought it. */
   roomTab?: RoomTab;
   /**

@@ -365,7 +365,11 @@ function ItemChoices({ title, items, chosen, disabled, onToggle }: { title: stri
           <input type="checkbox" checked={chosen.includes(item.id)} onChange={() => onToggle(item.id)} />
           <span>
             <span className="transfer-item">{nameOf(item)}</span>
-            {item.state === "different" && <span className="transfer-overwrites">{item.differs.length > 0 ? words.overwritesFields(fieldList(item.differs)) : words.overwrites}</span>}
+            {item.state === "different" && (
+              <span className="transfer-overwrites">
+                {item.differs.length > 0 ? words.overwritesFields(item.kind === "plugin-data" ? item.differs.join(", ") : fieldList(item.differs)) : words.overwrites}
+              </span>
+            )}
             {item.cautions?.map((caution, index) => (
               <CautionLine key={index} caution={caution} />
             ))}
@@ -425,6 +429,8 @@ function CautionLine({ caution }: { caution: SettingsCaution }) {
       return <span className="transfer-caution">{words.cautions.pluginAutoUpdate}</span>;
     case "plugin-updates-by-itself":
       return <span className="transfer-caution">{words.cautions.pluginUpdatesByItself}</span>;
+    case "plugin-data":
+      return <span className="transfer-caution">{caution.text}</span>;
   }
 }
 

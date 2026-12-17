@@ -51,9 +51,13 @@ import { quoted } from "./quoted.ts";
  * API 37 lets `guidanceFor` put tools of the plugin's straight into a conversation's tool list (`directTools`) and give a
  * line the agent hears with each message the user sends (`reminder`); API 38 lets a profile setting's `shownWhen` name a
  * choice and the value it must hold (`{ setting, is }`), a choice of two or three values ask to be drawn as a switch
- * (`display: "segmented"`), and the host module say what the settings will do (`describeSettings`).
+ * (`display: "segmented"`), and the host module say what the settings will do (`describeSettings`); API 39 lets a
+ * canvas host module export and import per-workspace plugin data through Mirador's settings transfer (`workspaceTransfer`).
  */
-export const APP_PLUGIN_API = 38;
+export const APP_PLUGIN_API = 39;
+
+/** The first plugin API whose canvas host module may export and import per-workspace plugin data through settings transfer. */
+export const PLUGIN_TRANSFER_API = 39;
 
 /** The first plugin API whose profile settings may be shown by a choice's value, and drawn as a switch. */
 export const PROFILE_SETTING_LAYOUT_API = 38;

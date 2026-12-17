@@ -7,6 +7,7 @@ import { Hub } from "../host/hub.ts";
 import { PluginSettingsStore } from "../host/plugin-settings.ts";
 import { ProfileService } from "../host/profiles.ts";
 import { exportedSettings, settingsFileText, type PluginOnDisk } from "../host/settings-file/export-settings.ts";
+import type { PluginWorkspaceTransferHost } from "../host/settings-file/import-plugin-data.ts";
 import { SettingsImport, type SettingsWriters } from "../host/settings-file/import-settings.ts";
 import { Store } from "../host/store.ts";
 import type { PluginManifest } from "../shared/apps.ts";
@@ -50,7 +51,17 @@ export function addGroup(store: Store, name: string, parentId: string | null = n
 }
 
 /** What imports do on a running Mirador, over a store of its own. */
-export function importInto(store: Store, manifests: PluginManifest[] = [], { withoutServer = false, sandboxes = true, dataDir = aFolder() } = {}) {
+export function importInto(
+  store: Store,
+  manifests: PluginManifest[] = [],
+  {
+    withoutServer = false,
+    sandboxes = true,
+    dataDir = aFolder(),
+    pluginTransfers = [] as PluginWorkspaceTransferHost[],
+    enableWorkspacePlugin = undefined as ((workspaceId: string, plugin: string) => void) | undefined,
+  } = {},
+) {
   const hub = new Hub();
   const conversations = {
     restartProfile: () => {},
@@ -72,6 +83,7 @@ export function importInto(store: Store, manifests: PluginManifest[] = [], { wit
     workspaceSandboxes,
     plugins: new InstalledPlugins(aFolder(), []),
     pluginSettings: new PluginSettingsStore(store, manifests, new Set()),
+    pluginTransfers: () => pluginTransfers,
   });
   const writers: SettingsWriters = {
     canvasUse: (value) => store.setCanvasUse(value),
@@ -91,6 +103,7 @@ export function importInto(store: Store, manifests: PluginManifest[] = [], { wit
     sandboxBaseImage: (value) => store.setSandboxBaseImageSetting(value),
     voice: (settings) => store.setVoiceSettings(settings),
     updatesByItself: async (folder, updatesByItself) => store.setPluginUpdatesByItself(folder, updatesByItself),
+    ...(enableWorkspacePlugin && { enableWorkspacePlugin }),
   };
   if (!withoutServer) settingsImport.savesSettingsWith(writers);
   return settingsImport;

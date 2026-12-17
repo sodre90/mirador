@@ -57,6 +57,8 @@ export interface FileWorkspace {
   worktreeSetup?: string;
   sideChatAccess?: SideChatAccess | null;
   sandbox?: FileSandbox;
+  /** Portable per-workspace data contributed by installed plugins, keyed by plugin name. */
+  pluginData?: Record<string, Record<string, unknown>>;
 }
 
 /**
@@ -134,9 +136,9 @@ export interface SettingsFile {
 export type SettingsEntryKind = "profile" | "prompt-template" | "workspace" | "group" | "plugin" | "preference";
 
 /** What an import brings in as one thing: it is taken or left as a whole. */
-export type SettingsItemKind = "profile" | "prompt-template" | "group" | "workspace" | "sidebar-order" | "preference" | "plugin-settings";
+export type SettingsItemKind = "profile" | "prompt-template" | "group" | "workspace" | "sidebar-order" | "preference" | "plugin-settings" | "plugin-data";
 
-export const settingsItemKinds: SettingsItemKind[] = ["profile", "prompt-template", "group", "workspace", "sidebar-order", "preference", "plugin-settings"];
+export const settingsItemKinds: SettingsItemKind[] = ["profile", "prompt-template", "group", "workspace", "sidebar-order", "preference", "plugin-settings", "plugin-data"];
 
 /** A command an imported item would run, or a safety setting it would relax. */
 export type SettingsCaution =
@@ -150,7 +152,8 @@ export type SettingsCaution =
   | { kind: "sandbox-base-image"; image: string }
   | { kind: "sandbox-starts-afresh"; count: number; stopsTurn: boolean }
   | { kind: "plugin-auto-update"; mode: PluginUpdateMode }
-  | { kind: "plugin-updates-by-itself" };
+  | { kind: "plugin-updates-by-itself" }
+  | { kind: "plugin-data"; text: string };
 
 export interface SettingsItem {
   id: string;
