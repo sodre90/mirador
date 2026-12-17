@@ -22,8 +22,9 @@ import { END_OF_OTHERS_WORDS, ROOM_MESSAGES_HEADING } from "../shared/rooms.ts";
  * `{"usage": "<used> <size> [costUsd]"}` reports that usage as `USAGE ` does, and ends the turn with those tokens as
  * the turn's own, so a run's totals show them; `{"tokens": "<input> <output> <cachedRead> <cachedWrite>"}` ends it with
  * those as the turn's own instead, and `{"pause": "<ms>"}` takes that long before the next step. `CANVAS `, a canvas
- * tool's name and its JSON arguments call that tool of the canvas server the session was given, and answer with its
- * result. `SAY ` followed by text answers with that text, as markdown, `TITLE ` followed by text titles the session so,
+ * tool's name and its JSON arguments on the first line call that tool of the canvas server the session was given, and
+ * answer with its result; the lines after it, such as a routine plugin's footer, don't count. `SAY ` followed by text
+ * answers with that text, as markdown, `TITLE ` followed by text titles the session so,
  * as agents rename a conversation from its work, and answers,
  * `USAGE ` followed by the tokens used, the window's size and, if given, a cost in US dollars reports that usage,
  * and `/compact` reports the context shrunk to a tenth of the window last reported, as an agent's summary leaves it,
@@ -781,7 +782,7 @@ const agentConnection = acp
       return reportUsage(ctx.client, ctx.params.sessionId, size / 10, size);
     }
     if (startsWith(prompt, "SAY ")) return sayText(ctx.client, ctx.params.sessionId, text.slice("SAY ".length));
-    if (startsWith(prompt, "CANVAS ")) return sayCanvasAnswer(ctx.client, ctx.params.sessionId, text.slice("CANVAS ".length));
+    if (startsWith(prompt, "CANVAS ")) return sayCanvasAnswer(ctx.client, ctx.params.sessionId, text.slice("CANVAS ".length).split("\n")[0]!);
     if (startsWith(prompt, "TITLE ")) return titleSession(ctx.client, ctx.params.sessionId, text.slice("TITLE ".length));
     if (startsWith(prompt, "CHOICES")) return sayChoices(ctx.client, ctx.params.sessionId);
     if (startsWith(prompt, "FOLDER")) return sayText(ctx.client, ctx.params.sessionId, `Working in ${sessionFolders.get(ctx.params.sessionId)}`);
