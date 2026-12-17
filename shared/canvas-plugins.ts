@@ -836,6 +836,11 @@ export interface PluginWorkspaceTransferContext {
   storage: CanvasPluginStorage;
   /** Shared plugin storage (not scoped to one workspace). Read-only during export and planImportWorkspace. */
   sharedStorage: CanvasPluginStorage;
+  /**
+   * The profiles configured in this Mirador. During `planImportWorkspace`, profiles included in the same settings file
+   * are also listed (with `id: ""` when not created yet) so plugins can tell whether a referenced profile will be present.
+   */
+  profiles(): PluginProfile[];
   /** Refreshes open workspace tabs for this plugin after importWorkspace updates storage. */
   changed(): void;
 }
@@ -862,7 +867,7 @@ export interface PluginWorkspaceTransfer {
    * When `includeSecrets` is false, omit passwords and tokens (leave markers so `planImportWorkspace` can list them in `needs`).
    */
   exportWorkspace(
-    context: Pick<PluginWorkspaceTransferContext, "workspace" | "storage" | "sharedStorage">,
+    context: Pick<PluginWorkspaceTransferContext, "workspace" | "storage" | "sharedStorage" | "profiles">,
     options: { includeSecrets: boolean },
   ): Record<string, unknown> | null | undefined | Promise<Record<string, unknown> | null | undefined>;
   /**
@@ -871,7 +876,7 @@ export interface PluginWorkspaceTransfer {
    */
   planImportWorkspace(
     data: Record<string, unknown>,
-    context: Pick<PluginWorkspaceTransferContext, "workspace" | "storage" | "sharedStorage">,
+    context: Pick<PluginWorkspaceTransferContext, "workspace" | "storage" | "sharedStorage" | "profiles">,
   ): PluginWorkspaceTransferPlan | Promise<PluginWorkspaceTransferPlan>;
   /** Brings `data` into this workspace's storage, preserving existing local secrets when the file left them out. */
   importWorkspace(data: Record<string, unknown>, context: PluginWorkspaceTransferContext): void | Promise<void>;

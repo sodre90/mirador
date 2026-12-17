@@ -99,7 +99,7 @@ export class SettingsImport {
         settingsChanged: () => hub.broadcast({ type: "plugins.settings", pluginSettings: pluginSettings.all() }),
         updatesByItself: writers.updatesByItself,
       }),
-      ...(await pluginDataSteps(workspacesUnder(file.workspaces ?? []), this.services.pluginTransfers?.() ?? [], context, writers.enableWorkspacePlugin)),
+      ...(await pluginDataSteps(workspacesUnder(file.workspaces ?? []), this.services.pluginTransfers?.() ?? [], context, writers.enableWorkspacePlugin, file.profiles ?? [])),
     ];
   }
 

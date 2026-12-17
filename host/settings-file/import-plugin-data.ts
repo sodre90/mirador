@@ -1,10 +1,11 @@
 import { basename } from "node:path";
-import type { CanvasPluginStorage, PluginWorkspaceTransferContext, PluginWorkspaceTransferPlan } from "../../shared/canvas-plugins.ts";
+import type { CanvasPluginStorage, PluginProfile, PluginWorkspaceTransferContext, PluginWorkspaceTransferPlan } from "../../shared/canvas-plugins.ts";
 import { causeOf } from "../../shared/host-problems.ts";
-import type { FileWorkspace, SettingsCaution } from "../../shared/settings-file.ts";
+import type { FileProfile, FileWorkspace, SettingsCaution } from "../../shared/settings-file.ts";
 import { errorMessage } from "../conversations.ts";
 import { existingDirectory, onSameFolder } from "../paths.ts";
 import type { Store } from "../store.ts";
+import { transferProfilesOf } from "./export-settings.ts";
 import { homePath } from "./home-path.ts";
 import type { ImportContext, ImportStep } from "./import-step.ts";
 
@@ -16,10 +17,27 @@ export interface PluginWorkspaceTransferHost {
   title: string;
   planImportWorkspace(
     data: Record<string, unknown>,
-    context: Pick<PluginWorkspaceTransferContext, "workspace" | "storage" | "sharedStorage">,
+    context: Pick<PluginWorkspaceTransferContext, "workspace" | "storage" | "sharedStorage" | "profiles">,
   ): PluginWorkspaceTransferPlan | Promise<PluginWorkspaceTransferPlan>;
   importWorkspace(data: Record<string, unknown>, context: PluginWorkspaceTransferContext): void | Promise<void>;
   notifyWorkspaceChanged?(workspaceId: string): void;
+}
+
+function plannedProfilesOf(store: Store, incoming: FileProfile[]): PluginProfile[] {
+  const existing = transferProfilesOf(store);
+  const knownNames = new Set(existing.map(({ name }) => name.toLowerCase()));
+  const pending: PluginProfile[] = incoming
+    .filter(({ name }) => !knownNames.has(name.toLowerCase()))
+    .map(({ name, harness, model = null, effort = null, keepCacheWarm, freeModel }) => ({
+      id: "",
+      name,
+      agent: harness,
+      model: model ? { id: model, name: model } : null,
+      effort,
+      ...(keepCacheWarm && { keepCacheWarm: true }),
+      ...(freeModel && { freeModel: true }),
+    }));
+  return [...existing, ...pending];
 }
 
 function readOnlyStorage(read: (key: string) => unknown): CanvasPluginStorage {
@@ -82,6 +100,7 @@ export async function pluginDataSteps(
   hosts: PluginWorkspaceTransferHost[],
   context: ImportContext,
   enableWorkspacePlugin?: (workspaceId: string, pluginName: string) => void,
+  fileProfiles: FileProfile[] = [],
 ): Promise<ImportStep[]> {
   const { store, problems } = context;
   const hostByName = new Map(hosts.map((host) => [host.name, host]));
@@ -122,6 +141,7 @@ export async function pluginDataSteps(
                 : { id: "", name: basename(folder), folder },
               storage: workspaceReader,
               sharedStorage: sharedReader,
+              profiles: () => plannedProfilesOf(store, fileProfiles),
             }),
           ),
           PLUGIN_TRANSFER_TIMEOUT_MS,
@@ -160,6 +180,7 @@ export async function pluginDataSteps(
                 workspace: { id: target.id, name: target.name, folder: target.path },
                 storage,
                 sharedStorage,
+                profiles: () => transferProfilesOf(store),
                 changed: notify,
               }),
             ),

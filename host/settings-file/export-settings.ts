@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 import { isProfileSetting, isTextSetting, variableReadBy, type PluginManifest, type PluginProfileSetting, type PluginSource } from "../../shared/apps.ts";
-import type { CanvasPluginStorage, PluginWorkspaceTransferContext } from "../../shared/canvas-plugins.ts";
+import type { CanvasPluginStorage, PluginProfile, PluginWorkspaceTransferContext } from "../../shared/canvas-plugins.ts";
 import type { Profile, Workspace } from "../../shared/model.ts";
 import { parseEnvironment } from "../../shared/profile-environment.ts";
 import { imageSetupOf } from "../../shared/sandbox.ts";
@@ -46,9 +46,22 @@ export async function pluginsOnDisk(pluginsFolder: string): Promise<PluginOnDisk
 export interface PluginWorkspaceExporter {
   name: string;
   exportWorkspace(
-    context: Pick<PluginWorkspaceTransferContext, "workspace" | "storage" | "sharedStorage">,
+    context: Pick<PluginWorkspaceTransferContext, "workspace" | "storage" | "sharedStorage" | "profiles">,
     options: { includeSecrets: boolean },
   ): Record<string, unknown> | null | undefined | Promise<Record<string, unknown> | null | undefined>;
+}
+
+/** Mirador profiles in the shape `PluginWorkspaceTransferContext.profiles()` exposes (works offline too). */
+export function transferProfilesOf(store: Store): PluginProfile[] {
+  return store.listProfiles().map(({ id, name, harness, model, effort, keepCacheWarm, freeModel }) => ({
+    id,
+    name,
+    agent: harness,
+    model: model ? { id: model, name: model } : null,
+    effort,
+    ...(keepCacheWarm && { keepCacheWarm: true }),
+    ...(freeModel && { freeModel: true }),
+  }));
 }
 
 const isPlainRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -96,7 +109,7 @@ export async function collectPluginWorkspaceData(
         const exported = await withTimeout(
           Promise.resolve(
             exporter.exportWorkspace(
-              { workspace: { id: ws.id, name: ws.name, folder: ws.path }, storage, sharedStorage },
+              { workspace: { id: ws.id, name: ws.name, folder: ws.path }, storage, sharedStorage, profiles: () => transferProfilesOf(store) },
               { includeSecrets: options.includeSecrets },
             ),
           ),

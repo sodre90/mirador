@@ -271,4 +271,43 @@ describe("per-workspace plugin data export and import", () => {
     expect(cfgStore.findWorkspaceByPath(folder)).toBeDefined();
     expect(importedCalls).toBe(0);
   });
+
+  test("passes profiles() to workspaceTransfer hooks, including incoming file profiles during plan and real new ids during import", async () => {
+    const folder = tempDir("mirador-ws-profiles-");
+    const dstStore = aStore();
+    const seenPlanNames: string[] = [];
+    const resolvedIds: string[] = [];
+
+    const host: PluginWorkspaceTransferHost = {
+      name: "routines",
+      title: "Routines",
+      planImportWorkspace(data, { profiles }) {
+        seenPlanNames.push(...profiles().map((p) => p.name));
+        const wanted = String(data.profileName ?? "");
+        const exists = profiles().some((p) => p.name === wanted);
+        return { state: "new", needs: exists ? [] : [`profile "${wanted}"`] };
+      },
+      importWorkspace(data, { profiles }) {
+        const match = profiles().find((p) => p.name === String(data.profileName ?? ""));
+        if (match?.id) resolvedIds.push(match.id);
+      },
+    };
+
+    const importer = importInto(dstStore, [], { pluginTransfers: [host] });
+    const fileText = JSON.stringify({
+      schemaVersion: 1,
+      profiles: [{ name: "Work", harness: "claude" }],
+      workspaces: [{ path: folder, pluginData: { routines: { profileName: "Work" } } }],
+    });
+
+    const plan = await importer.plan(fileText);
+    expect(seenPlanNames).toContain("Work");
+    const pluginItem = plan.items.find((i) => i.kind === "plugin-data")!;
+    expect(pluginItem.needs).toEqual([]);
+
+    await importer.bringInChosen(fileText, plan.items.map((i) => i.id));
+    const createdProfile = dstStore.listProfiles().find((p) => p.name === "Work")!;
+    expect(createdProfile).toBeDefined();
+    expect(resolvedIds).toEqual([createdProfile.id]);
+  });
 });
