@@ -30,11 +30,16 @@ jobs:
         run: bun run test
       # Git for Windows puts only its cmd folder on PATH, so a user's Windows has no sh, sleep or openssl there; the
       # runner's PATH has them, from Git's other folders and from OpenSSL.
+      # Git Bash's /tmp is the TEMP of the first Git Bash started while none runs, for as long as any one runs, and
+      # tests/test-tmpdir.ts gives each test file a TEMP that it deletes when the file ends: a Git Bash that outlives
+      # the tests keeps /tmp at the runner's TEMP.
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $unixTools = "sh.exe", "sleep.exe", "openssl.exe"
           $env:Path = ($env:Path -split ";" | Where-Object { $folder = $_; $folder -and -not ($unixTools | Where-Object { Test-Path -LiteralPath (Join-Path $folder $_) }) }) -join ";"
+          $gitBash = bun -e 'console.log(require(`./host/command-shell.ts`).findGitBash(process.env))'
+          Start-Process -FilePath $gitBash -ArgumentList '-c "exec /usr/bin/sleep infinity"' -WindowStyle Hidden
           "::group::What the tests run with"
           "TEMP: $env:TEMP"
           "core.autocrlf: $(git config --get core.autocrlf)"

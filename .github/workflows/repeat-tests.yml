@@ -35,7 +35,7 @@ jobs:
           for run in $(seq "$RUNS"); do bun test --timeout 20000 $FILES || failed=$((failed + 1)); done
           echo "failed runs: $failed of $RUNS"
           test "$failed" = 0
-      # The same PATH as the Unit tests workflow gives Windows.
+      # The same PATH, and the same Git Bash keeping /tmp, as the Unit tests workflow gives Windows.
       - if: runner.os == 'Windows'
         shell: pwsh
         env:
@@ -44,6 +44,8 @@ jobs:
         run: |
           $unixTools = "sh.exe", "sleep.exe", "openssl.exe"
           $env:Path = ($env:Path -split ";" | Where-Object { $folder = $_; $folder -and -not ($unixTools | Where-Object { Test-Path -LiteralPath (Join-Path $folder $_) }) }) -join ";"
+          $gitBash = bun -e 'console.log(require(`./host/command-shell.ts`).findGitBash(process.env))'
+          Start-Process -FilePath $gitBash -ArgumentList '-c "exec /usr/bin/sleep infinity"' -WindowStyle Hidden
           $failed = 0
           foreach ($run in 1..[int]$env:RUNS) { bun test --timeout 20000 ($env:FILES -split " "); if ($LASTEXITCODE -ne 0) { $failed++ } }
           "failed runs: $failed of $env:RUNS"
