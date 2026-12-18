@@ -42,6 +42,7 @@ function serviceWithConversationOn(harness: HarnessId) {
     queuedMessages: [],
     usageLimit: null,
     jobWaits: [],
+    planUsageAlerts: [],
     asyncTasks: [],
     waitingFor: null,
     pendingRequest: null,

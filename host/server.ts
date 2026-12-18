@@ -43,6 +43,7 @@ import {
   workingCopyIdOf,
 } from "../shared/model.ts";
 import { readJobWaitRequest } from "../shared/job-waits.ts";
+import { readPlanUsageAlertRequest } from "../shared/plan-usage-alerts.ts";
 import { avatarProblem } from "../shared/avatar.ts";
 import { joinRequestNotification } from "../shared/system-notifications.ts";
 import { NOTIFICATION_KINDS, type PushNotifications } from "./push-notifications.ts";
@@ -1218,6 +1219,21 @@ export function startServer(services: HostServices) {
     } catch (error) {
       return new Response(errorMessage(error), { status: error instanceof JobWaitRefused ? 400 : 500 });
     }
+  }
+
+  /** From `mirador when-usage`, which an agent runs to hear when its plan's usage limit reaches a percent. */
+  async function receivePlanUsageAlert(request: Bun.BunRequest<"/sessions/:sessionId/plan-usage-alerts">) {
+    const refused = refusedAgentRequest(request, config.scriptToken);
+    if (refused) return refused;
+    const conversation = conversationRunning(request.params.sessionId);
+    if (!conversation) return noConversationRuns();
+    const body = await scriptRequestText(request);
+    if (body === null) return new Response("message too long", { status: 413 });
+    const alertRequest = readPlanUsageAlertRequest(parsedJson(body));
+    if (typeof alertRequest === "string") return new Response(alertRequest, { status: 400 });
+    const { reply, refused: notArmed } = conversations.planUsageAlertRequest(conversation.id, alertRequest);
+    if (notArmed) return new Response(reply, { status: 400 });
+    return Response.json({ conversationId: conversation.id, reply });
   }
 
   /**
@@ -2768,6 +2784,8 @@ export function startServer(services: HostServices) {
         return conversations.stopWaitingForUsageLimit(message.conversationId);
       case "conversation.job-wait.stop":
         return conversations.stopWaitingForJob(message.conversationId, message.waitId);
+      case "conversation.plan-usage-alert.stop":
+        return conversations.stopPlanUsageAlert(message.conversationId, message.alertId);
       case "conversation.async-task.stop":
         return conversations.stopAsyncTask(message.conversationId, message.asyncTaskId).catch((error) =>
           reply({ type: "error", ...failure(error) }),
@@ -3702,6 +3720,7 @@ export function startServer(services: HostServices) {
     "/mcp/opencode/:profileId/worktree": (request: Bun.BunRequest<"/mcp/opencode/:profileId/worktree">) => serveOpencodeProfileMcp(request, request.params.profileId, true),
     "/sessions/:sessionId/messages": { POST: receiveScriptMessage },
     "/sessions/:sessionId/job-waits": { POST: receiveJobWait },
+    "/sessions/:sessionId/plan-usage-alerts": { POST: receivePlanUsageAlert },
     "/devices": { GET: listDevicesForCommandLine },
     "/settings-import/plan": { POST: planImportForCommandLine },
     "/settings-import": { POST: importForCommandLine },

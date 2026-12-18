@@ -2,6 +2,7 @@ import type { McpServer, ServerContext, ToolAnnotations } from "@modelcontextpro
 import * as z from "zod/v4";
 import { chosenModel } from "../../shared/config-options.ts";
 import type { Conversation } from "../../shared/model.ts";
+import { reportedPercent } from "../../shared/plan-usage-alerts.ts";
 import type { ModelIdentity } from "../antigravity-quotas.ts";
 import type { ConversationService } from "../conversations.ts";
 import type { ReportedQuotaWindow } from "../plan-quotas.ts";
@@ -10,7 +11,7 @@ import { profileOf } from "../usage-stats.ts";
 import { PLAN_USAGE_TOOL } from "./tool-names.ts";
 
 const PLAN_USAGE_DESCRIPTION =
-  "The plan's usage limits as the agent last reported them: the five-hour and weekly windows, each with the percent used, when it starts over (ISO time and epoch seconds, or null before the window starts counting) and when it was reported, with the time now. This conversation's profile unless another is named. A window is null when the agent hasn't reported it since Mirador started, when it has started over since, or when the profile's agent reports none: only Claude Code, Codex and Antigravity do.";
+  "The plan's usage limits as the agent last reported them: the five-hour and weekly windows, each with the percent used, when it starts over (ISO time and epoch seconds, or null before the window starts counting) and when it was reported, with the time now. This conversation's profile unless another is named. A window is null when the agent hasn't reported it since Mirador started, when it has started over since, or when the profile's agent reports none: only Claude Code, Codex and Antigravity do. To hear when a window reaches a percent, arm plan_usage_alert.";
 
 class PlanUsageQueryError extends Error {}
 
@@ -22,12 +23,10 @@ interface AskedProfile {
 
 const isoTime = (epochMs: number) => new Date(epochMs).toISOString();
 
-const roundedToTenths = (percent: number) => Math.round(percent * 10) / 10;
-
 const windowReport = (window: ReportedQuotaWindow | null | undefined) =>
   window
     ? {
-        usedPercent: roundedToTenths(window.usedPercent),
+        usedPercent: reportedPercent(window.usedPercent),
         resetsAt: window.resetsAt === null ? null : isoTime(window.resetsAt),
         resetsAtEpochSeconds: window.resetsAt === null ? null : Math.floor(window.resetsAt / 1000),
         reportedAt: isoTime(window.reportedAt),

@@ -57,6 +57,7 @@ async function workspaceSandboxHarness() {
     openInTerminal: null,
     usageLimit: null,
     jobWaits: [],
+    planUsageAlerts: [],
     asyncTasks: [],
     waitingFor: null,
     pendingRequest: null,

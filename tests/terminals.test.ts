@@ -104,6 +104,7 @@ const conversationInWorkspace = (id: string): Omit<Conversation, "position"> => 
   queuedMessages: [],
   usageLimit: null,
   jobWaits: [],
+  planUsageAlerts: [],
   asyncTasks: [],
   waitingFor: null,
   pendingRequest: null,

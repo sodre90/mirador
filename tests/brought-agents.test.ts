@@ -56,6 +56,7 @@ const conversationOf = (workspaceId: string, { harness, profileId }: Launch, tit
   queuedMessages: [],
   usageLimit: null,
   jobWaits: [],
+  planUsageAlerts: [],
   asyncTasks: [],
   waitingFor: null,
   pendingRequest: null,

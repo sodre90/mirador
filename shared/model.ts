@@ -732,6 +732,42 @@ export interface JobWait {
 /** `gave-up`: the job could not be checked for too long, e.g. its machine stopped answering, so it may still run. */
 export type JobWaitEnd = "ended" | "gave-up" | "stopped";
 
+/** A plan usage limit window, named as plan_usage names it. */
+export type PlanWindowName = "fiveHour" | "sevenDay";
+
+/** How a fired alert reaches a working agent: at its next step (steered in), once its turn ends, or by stopping the turn. */
+export type PlanAlertDelivery = "next-step" | "after-turn" | "interrupt";
+
+/** What a fired alert does when its conversation is idle: start a turn, or go with the next message the agent gets. */
+export type PlanAlertWhenIdle = "wake" | "next-message";
+
+/** A reading that set an alert off, kept until the warning is delivered. */
+export interface PlanAlertFiring {
+  usedPercent: number;
+  resetsAt: number | null;
+  at: number;
+}
+
+/**
+ * Armed by an agent with plan_usage_alert or `mirador when-usage`: once a reading of its profile's window (with no profile, its harness's) is at or over
+ * `percent`, Mirador tells that conversation, once. Stored, so it outlasts a host restart.
+ */
+export interface PlanUsageAlert {
+  id: string;
+  window: PlanWindowName;
+  percent: number;
+  deliver: PlanAlertDelivery;
+  whenIdle: PlanAlertWhenIdle;
+  /** The agent's own instruction for when it fires; null for the standard one. */
+  message: string | null;
+  since: number;
+  /** Fired while the conversation was idle, with whenIdle "next-message": the warning waits for the next prompt. Null while armed. */
+  held: PlanAlertFiring | null;
+}
+
+/** `fired`: the agent was told then; `held`: it hears with the next message; `stopped`: the user stopped the alert. */
+export type PlanUsageAlertOutcome = "fired" | "held" | "stopped";
+
 export type AsyncTaskState = "running" | "paused" | "completed" | "failed" | "stopped";
 
 /**
@@ -824,6 +860,8 @@ export interface Conversation {
   queuedMessages: QueuedMessage[];
   usageLimit: UsageLimitWait | null;
   jobWaits: JobWait[];
+  /** Plan usage alerts the agent armed, and fired ones waiting for its next message. */
+  planUsageAlerts: PlanUsageAlert[];
   /** Claude Code's own background tasks it reported this agent process; kept in memory only, as they die with it. */
   asyncTasks: AsyncTask[];
   /** A question, a turn that ended unseen and an Unread mark outlast a host restart; a permission request ends with its agent. */
@@ -1023,7 +1061,9 @@ export type ConversationEvent =
   | { type: "usage-limit-wait-stopped" }
   /** The user put the workspace's files back to how they were before one of its turns. */
   | { type: "revert"; revertId: string; toSeq: number; restored: number; removed: number; submodulesLeft?: number; committed?: CommittedFiles }
-  | { type: "job-wait-ended"; wait: JobWait; end: JobWaitEnd };
+  | { type: "job-wait-ended"; wait: JobWait; end: JobWaitEnd }
+  /** A plan usage alert fired or was stopped; `usedPercent` is the reading that set it off, null when stopped. */
+  | { type: "plan-usage-alert"; alert: PlanUsageAlert; outcome: PlanUsageAlertOutcome; usedPercent: number | null };
 
 /** An event that ended a turn: its end, or the error the turn failed with. */
 export const endsTurnWithSpend = (event: ConversationEvent): event is Extract<ConversationEvent, { type: "turn-end" }> | (Extract<ConversationEvent, { type: "error" }> & { endsTurn: true }) =>

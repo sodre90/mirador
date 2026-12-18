@@ -120,6 +120,9 @@ export const chat: Messages["chat"] = {
     jobEndedSaying: (job, message) => `Véget ért: ${job}. ${message}`,
     gaveUpOnJob: (job, minutes) => `Leállt a várakozás erre: ${job}. ${minutes} percig nem lehetett ellenőrizni, ezért lehet, hogy még fut`,
     stoppedWaitingForJob: (job) => `Leállt a várakozás erre: ${job}`,
+    planAlertFired: (window, percent) => `${window === "fiveHour" ? "Az ötórás korlát" : "A heti korlát"} elérte a ${percent}%-ot: az ágens értesült róla`,
+    planAlertHeld: (window, percent) => `${window === "fiveHour" ? "Az ötórás korlát" : "A heti korlát"} elérte a ${percent}%-ot: az ágens a következő neki küldött üzenettel értesül róla`,
+    planAlertStopped: (window, percent) => `Leállítottad a riasztást: ${window === "fiveHour" ? "az ötórás korlát" : "a heti korlát"} ${percent}%-ánál`,
     contextCleared: "Kontextus törölve: az ágens tiszta lappal indul",
     agentReloaded: "Ágens újratöltve: átveszi a jelenlegi beállításait és MCP-szervereit",
     agentsOwnSetup: "Mostantól az ágens saját beállításai érvényesek, profil nélkül",
@@ -194,6 +197,12 @@ export const chat: Messages["chat"] = {
     container: (name) => `konténer (${name})`,
     onHost: (job, host) => `${job}, gép: ${host}`,
     stopWaiting: "Várakozás leállítása",
+  },
+  planAlerts: {
+    label: "Csomaghasználati riasztások",
+    armed: (window, percent) => `Szól az ágensnek, amikor ${window === "fiveHour" ? "az ötórás korlát" : "a heti korlát"} eléri a ${percent}%-ot`,
+    held: (window, percent) => `${window === "fiveHour" ? "Az ötórás korlát" : "A heti korlát"} elérte a ${percent}%-ot: az ágens a következő neki küldött üzenettel értesül róla`,
+    stop: "Leállítás",
   },
   tasks: {
     label: "Háttérfeladatok",

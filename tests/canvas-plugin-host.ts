@@ -33,6 +33,7 @@ export function storeWithConversation(path = ":memory:", worktree?: Conversation
     queuedMessages: [],
     usageLimit: null,
     jobWaits: [],
+    planUsageAlerts: [],
     asyncTasks: [],
     waitingFor: null,
     pendingRequest: null,

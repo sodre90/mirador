@@ -42,6 +42,7 @@ test("rejects browsers and clients without the right credentials", async ({ page
   for (const [path, body] of [
     ["messages", "hello"],
     ["job-waits", JSON.stringify({ job: { kind: "process", pid: process.pid } })],
+    ["plan-usage-alerts", JSON.stringify({ percent: 80 })],
   ]) {
     const scriptRequest = (headers: Record<string, string>) =>
       fetch(`${host.origin}/sessions/anything/${path}`, { method: "POST", headers, body }).then(({ status }) => status);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { busyTexts, UNTITLED, type JobWait } from "../shared/model.ts";
+import { busyTexts, UNTITLED, type JobWait, type PlanUsageAlert } from "../shared/model.ts";
 import { englishNoticeText, type NoticeAbout } from "../shared/notices.ts";
 import { en } from "../web/i18n/en/index.ts";
 import { noticeText } from "../web/notice-text.ts";
@@ -12,6 +12,18 @@ const wait = (overrides: Partial<JobWait> = {}): JobWait => ({
   message: "Run the tests",
   resume: true,
   since: 0,
+  ...overrides,
+});
+
+const alert = (overrides: Partial<PlanUsageAlert> = {}): PlanUsageAlert => ({
+  id: "a1",
+  window: "fiveHour",
+  percent: 80,
+  deliver: "next-step",
+  whenIdle: "next-message",
+  message: null,
+  since: 0,
+  held: null,
   ...overrides,
 });
 
@@ -31,6 +43,10 @@ const notices: NoticeAbout[] = [
   { kind: "job-wait-ended", wait: wait({ resume: false, job: { kind: "container", name: "db" }, sshHost: "me@box" }), end: "ended" },
   { kind: "job-wait-ended", wait: wait({ sshHost: "me@box" }), end: "gave-up" },
   { kind: "job-wait-ended", wait: wait(), end: "stopped" },
+  { kind: "plan-usage-alert", alert: alert(), outcome: "fired", usedPercent: 82 },
+  { kind: "plan-usage-alert", alert: alert({ window: "sevenDay" }), outcome: "held", usedPercent: 82.3 },
+  { kind: "plan-usage-alert", alert: alert(), outcome: "fired", usedPercent: null },
+  { kind: "plan-usage-alert", alert: alert({ window: "sevenDay" }), outcome: "stopped", usedPercent: null },
   { kind: "context-cleared" },
   { kind: "agent-reloaded" },
   { kind: "update-available", harness: "pi", installed: "1.5.2", latest: "1.6.0", command: "/home/me/.local/bin/pi update" },

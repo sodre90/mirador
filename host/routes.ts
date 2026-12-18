@@ -63,6 +63,7 @@ export const THIS_MACHINE_ROUTES = {
   "/mcp/opencode/:profileId/worktree": "any",
   "/sessions/:sessionId/messages": ["POST"],
   "/sessions/:sessionId/job-waits": ["POST"],
+  "/sessions/:sessionId/plan-usage-alerts": ["POST"],
   "/devices": ["GET"],
   "/settings-import/plan": ["POST"],
   "/settings-import": ["POST"],

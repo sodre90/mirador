@@ -523,6 +523,7 @@ describe("RoomGifStore and RoomGifService", () => {
       queuedMessages: [],
       usageLimit: null,
       jobWaits: [],
+      planUsageAlerts: [],
       asyncTasks: [],
       waitingFor: null,
       pendingRequest: null,

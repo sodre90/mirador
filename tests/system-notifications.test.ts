@@ -222,7 +222,7 @@ describe("delivery", () => {
     const [phone, ownPage] = [connect(hub, "page", "phone"), connect(hub, "page")];
     const syntheticWorkspace: Workspace = { id: "w-brought", name: "Workshop · Mac", path: "/tmp/brought", defaultLaunch: { harness: "claude", profileId: "p1" }, groupId: null, position: 0, color: null, newConversationsIn: "folder", worktreeSetup: "", sandbox: NO_SANDBOX, sandboxPlugins: [], sideChatAccess: null, createdAt: 1, forBroughtAgents: true };
     const ownWorkspace: Workspace = { ...syntheticWorkspace, id: "w-own", name: "Mine", forBroughtAgents: undefined };
-    const ownConversation = { ...conversation, workspaceId: "w-own", harness: "claude", profileId: "p1", acpSessionId: null, askMode: "next-message", bypassPermissions: false, status: "idle", statusDetail: null, openInTerminal: null, contextUsage: null, queuedMessages: [], usageLimit: null, jobWaits: [], asyncTasks: [], waitingFor: null, pendingRequest: null, lastWords: null, activity: null, configOptions: [], createdAt: 1, updatedAt: 1, position: 0 } as Conversation;
+    const ownConversation = { ...conversation, workspaceId: "w-own", harness: "claude", profileId: "p1", acpSessionId: null, askMode: "next-message", bypassPermissions: false, status: "idle", statusDetail: null, openInTerminal: null, contextUsage: null, queuedMessages: [], usageLimit: null, jobWaits: [], planUsageAlerts: [], asyncTasks: [], waitingFor: null, pendingRequest: null, lastWords: null, activity: null, configOptions: [], createdAt: 1, updatedAt: 1, position: 0 } as Conversation;
     const broughtConversation: Conversation = { ...ownConversation, id: "c-brought", broughtIntoRoom: true };
 
     hub.broadcast({ type: "workspace.upserted", workspace: syntheticWorkspace });
@@ -241,7 +241,7 @@ describe("delivery", () => {
     const pushed: SystemNotification[] = [];
     const notifications = new SystemNotifications(store, hub, { notify: async (each: SystemNotification) => void pushed.push(each) } as never);
     store.insertWorkspace({ id: "w1", name: "Mine", path: "/tmp/mine", defaultLaunch: { harness: "claude", profileId: "p1" }, createdAt: 1 });
-    store.insertConversation({ id: "c-brought", workspaceId: "w1", harness: "claude", profileId: "p1", title: "Workshop · Mac", titleSetByUser: true, acpSessionId: null, askMode: "next-message", bypassPermissions: false, status: "idle", statusDetail: null, openInTerminal: null, contextUsage: null, queuedMessages: [], usageLimit: null, jobWaits: [], asyncTasks: [], waitingFor: null, pendingRequest: null, lastWords: null, activity: null, configOptions: [], createdAt: 1, updatedAt: 1, broughtIntoRoom: true });
+    store.insertConversation({ id: "c-brought", workspaceId: "w1", harness: "claude", profileId: "p1", title: "Workshop · Mac", titleSetByUser: true, acpSessionId: null, askMode: "next-message", bypassPermissions: false, status: "idle", statusDetail: null, openInTerminal: null, contextUsage: null, queuedMessages: [], usageLimit: null, jobWaits: [], planUsageAlerts: [], asyncTasks: [], waitingFor: null, pendingRequest: null, lastWords: null, activity: null, configOptions: [], createdAt: 1, updatedAt: 1, broughtIntoRoom: true });
 
     notifications.notify("c-brought", { kind: "permission", ask: { kind: "task", by: "Ann" } });
 

@@ -8,7 +8,7 @@ import { SIGN_IN_CODE_LIFETIME_MINUTES, SignInCodes, signInLink } from "./sign-i
 import { exportSettings, SettingsImportCommand } from "./settings-file/command-line.ts";
 import { Store } from "./store.ts";
 import { connectedFrom, deviceStatus, joinedOn, whoseDevice, type DevicesAndPeople } from "../shared/devices.ts";
-import type { JoinRequest } from "../shared/model.ts";
+import type { JoinRequest, PlanWindowName } from "../shared/model.ts";
 import { isContainerName, isPid, isSshHost, waitSetUpReply, type JobWaitRequest } from "../shared/job-waits.ts";
 import { inviteLink } from "../shared/machines.ts";
 import { printableInTerminal } from "../shared/written-text.ts";
@@ -22,6 +22,7 @@ const usage = `usage: mirador <command>
   approve          Let in the devices that ask to join this Mirador, by typing the number each shows
   devices          List the devices that joined this Mirador, and which are connected now
   when-done        Have Mirador wait for a job an agent left running, then send the agent a message (run it from the agent)
+  when-usage       Have Mirador tell an agent when its plan's five-hour or weekly usage limit reaches a percent (run it from the agent)
   message          Send the agent's conversation a message as your next one (run it from the agent, or a script it started)
   usage            Show how you work with Mirador's agents: their tools and how often each succeeds, permissions, turns, tokens
   export-settings  Write profiles, prompt templates, workspaces, plugins and preferences to a file, to bring into another Mirador
@@ -57,6 +58,17 @@ const whenDoneUsage = `usage: mirador when-done (--pid <pid> | --container <name
   Mirador waits for the process or Docker/Podman container to end, on this machine or, with --host, on another one over ssh.
   Then the message goes to the agent's conversation as your next message, so the agent carries on;
   with --no-resume only you are told. Without a message, it says the job ended.
+  Run it from an agent in Mirador: it needs MIRADOR_URL, MIRADOR_SCRIPT_TOKEN and CLAUDE_CODE_SESSION_ID, PI_SESSION_ID or CODEX_SESSION_ID (or --session).`;
+
+const whenUsageUsage = `usage: mirador when-usage <percent> [--window five-hour|weekly] [--deliver next-step|after-turn|interrupt] [--when-idle wake|next-message] [--session <agent session id>] ["<message>"]
+       mirador when-usage --cancel [--window five-hour|weekly] [--session <agent session id>]
+
+  Mirador tells the agent once, when its plan's usage limit (the five-hour one unless --window weekly) is at or over the percent:
+  a number from 1 to 100, written without a % sign. It fires once, also after the window starts over; run it again after that for another.
+  --deliver says how it reaches the agent while it works: next-step (default) joins its running turn at its next step, after-turn
+  comes once its turn ends, interrupt stops its turn. --when-idle says what happens if it is idle then: wake starts a turn,
+  next-message (default) goes with the next message it gets. Without a message, the agent is told to wrap up.
+  Arming the same window again replaces the alert; --cancel removes it. Only Claude Code and Codex conversations report their limits.
   Run it from an agent in Mirador: it needs MIRADOR_URL, MIRADOR_SCRIPT_TOKEN and CLAUDE_CODE_SESSION_ID, PI_SESSION_ID or CODEX_SESSION_ID (or --session).`;
 
 const messageUsage = `usage: mirador message [--session <agent session id>] ["<message>"]   (no message: read it from stdin)
@@ -235,6 +247,40 @@ async function whenDone(args: string[]) {
   if (!response?.ok) return fail("when-done", response ? await response.text() : conversation.unreachable, 1);
   const { wait } = await response.json();
   console.log(waitSetUpReply(wait));
+}
+
+const WINDOW_NAMES: Record<string, PlanWindowName> = { "five-hour": "fiveHour", weekly: "sevenDay" };
+
+function planUsageAlertArguments(args: string[]): { session: string | undefined; body: Record<string, unknown> } {
+  const { values, positionals } = parseArgs({
+    args,
+    options: { window: { type: "string" }, deliver: { type: "string" }, "when-idle": { type: "string" }, cancel: { type: "boolean" }, session: { type: "string" } },
+    allowPositionals: true,
+  });
+  const windowName = values.window ?? "five-hour";
+  const window = Object.hasOwn(WINDOW_NAMES, windowName) ? WINDOW_NAMES[windowName] : undefined;
+  if (window === undefined) throw new Error(`"${values.window}" is not a window: give five-hour or weekly`);
+  if (values.cancel) return { session: values.session, body: { window, cancel: true } };
+  const [typedPercent, ...words] = positionals;
+  const percent = typedPercent !== undefined && /^\d+(\.\d+)?$/.test(typedPercent) ? Number(typedPercent) : NaN;
+  if (!(percent >= 1 && percent <= 100)) throw new Error(`give the percent to hear at, a number from 1 to 100 without a % sign${typedPercent === undefined ? "" : `, not "${typedPercent}"`}`);
+  return { session: values.session, body: { window, percent, deliver: values.deliver, whenIdle: values["when-idle"], message: words.join(" ") || null } };
+}
+
+/** Lets the agent end its turn instead of polling its limit: Mirador tells it when the limit reaches the percent. */
+async function whenUsage(args: string[]) {
+  let parsed: ReturnType<typeof planUsageAlertArguments>;
+  let conversation: ReturnType<typeof agentConversation>;
+  try {
+    parsed = planUsageAlertArguments(args);
+    conversation = agentConversation(parsed.session);
+  } catch (error) {
+    return fail("when-usage", problemWithUsage(error, whenUsageUsage), 2);
+  }
+  const response = await conversation.post("plan-usage-alerts", "application/json", JSON.stringify(parsed.body));
+  if (!response?.ok) return fail("when-usage", response ? await response.text() : conversation.unreachable, 1);
+  const { reply } = await response.json();
+  console.log(reply);
 }
 
 /** Like command substitution in a shell, which drops the newline a piped message ends with. */
@@ -428,6 +474,7 @@ const commands = new Map<string, (args: string[]) => void | Promise<void>>([
   ["approve", approve],
   ["devices", listDevices],
   ["when-done", whenDone],
+  ["when-usage", whenUsage],
   ["message", message],
   ["usage", showUsage],
   ["export-settings", exportSettingsCommand],

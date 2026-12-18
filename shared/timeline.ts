@@ -611,6 +611,8 @@ class TimelineBuilder {
         return this.push(noticeBlock(origin, { kind: event.signedIn ? "sandbox-signed-in" : "sandbox-sign-in-unfinished" }));
       case "usage-limit-wait-stopped":
         return this.push(noticeBlock(origin, { kind: "usage-limit-wait-stopped" }));
+      case "plan-usage-alert":
+        return this.push(noticeBlock(origin, { kind: "plan-usage-alert", alert: event.alert, outcome: event.outcome, usedPercent: event.usedPercent }));
       case "job-wait-ended":
         return this.push(noticeBlock(origin, { kind: "job-wait-ended", wait: event.wait, end: event.end }));
       case "context-cleared":

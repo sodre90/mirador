@@ -32,6 +32,7 @@ import { registerPluginInstallTool } from "./plugin-install-tool.ts";
 import { registerPluginEnableTool } from "./plugin-enable-tool.ts";
 import type { Store } from "../store.ts";
 import { registerUsageStatsTool } from "./usage-stats-tool.ts";
+import { registerPlanUsageAlertTool } from "./plan-usage-alert-tool.ts";
 import { registerPlanUsageTool } from "./plan-usage-tool.ts";
 import { registerProfilesTool } from "./profiles-tool.ts";
 import { registerLandTool } from "./land-tool.ts";
@@ -448,6 +449,7 @@ function registerOwnerTools(
   if (catalog && catalog.notInstalled().length > 0) registerPluginInstallTool(server, catalog, canvas, callingConversation);
   if (store) registerUsageStatsTool(server, store, callingConversation, () => canvasPlugins?.toolTitles() ?? {}, reviewFree);
   if (store) registerPlanUsageTool(server, store, conversations, callingConversation, reviewFree);
+  if (store) registerPlanUsageAlertTool(server, conversations, callingConversation, reviewFree);
   if (store) registerProfilesTool(server, store, conversations, callingConversation, reviewFree);
   if (includeLand) registerLandTool(server, conversations, callingConversation, loadedUpFront);
 }

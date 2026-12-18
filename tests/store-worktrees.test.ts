@@ -19,6 +19,7 @@ const conversation: Omit<Conversation, "position"> = {
   queuedMessages: [],
   usageLimit: null,
   jobWaits: [],
+  planUsageAlerts: [],
   asyncTasks: [],
   waitingFor: null,
   pendingRequest: null,

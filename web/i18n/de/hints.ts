@@ -322,6 +322,9 @@ export const hints: Messages["hints"] = {
   followJob:
     "Verfolge ihn in einem Terminal-Tab dieser Unterhaltung: was er ausführt, wie lange er schon läuft, dann seine Ausgabe, sobald sie kommt, aus der Datei, in die ein Prozess schreibt, oder aus den Logs des Containers. Der Tab meldet, wann der Job endet. Ctrl+C schließt ihn; der Job läuft weiter.",
   stopWaitingForJob: "Hör auf, auf diesen Job zu warten: Wenn er endet, erfährt es niemand. Er läuft weiter.",
+  planUsageAlert:
+    "Der Agent hat diesen Alarm mit plan_usage_alert oder mirador when-usage gesetzt. Erreicht ein Messwert des Limits deines Plans diesen Prozentsatz, sagt Mirador dem Agenten einmal Bescheid, und der Alarm ist weg. Claude Code und Codex melden ihre Limits.\n\nDer Alarm übersteht einen Neustart des Hosts.",
+  stopPlanUsageAlert: "Diesen Alarm entfernen: Niemand wird informiert, wenn das Limit diesen Prozentsatz erreicht.",
   asyncTask:
     "Claude Code selbst führt das im Hintergrund aus, damit der Agent nicht darauf warten muss: ein Befehl, den er mit run_in_background gestartet hat, oder ein Workflow. Claude Code sagt dem Agenten, wann er endet.\n\nDie Aufgabe lebt und stirbt mit dem Prozess des Agenten.",
   asyncTaskOutput:

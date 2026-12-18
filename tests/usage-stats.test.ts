@@ -63,6 +63,7 @@ const conversation = (id: string, workspaceId: string, harness: HarnessId, title
   queuedMessages: [],
   usageLimit: null,
   jobWaits: [],
+  planUsageAlerts: [],
   asyncTasks: [],
   waitingFor: null,
   pendingRequest: null,

@@ -16,6 +16,7 @@ import {
   type JobWait,
   type PendingPermissionRequest,
   type Person,
+  type PlanUsageAlert,
   type Profile,
   type PromptTemplate,
   type QueuedMessage,
@@ -1819,6 +1820,35 @@ function JobWaits({ conversationId, waits }: { conversationId: string; waits: Jo
   );
 }
 
+const planLimitWords = words.planAlerts;
+
+function PlanUsageAlerts({ conversationId, alerts }: { conversationId: string; alerts: PlanUsageAlert[] }) {
+  return (
+    <section className="job-waits" aria-label={planLimitWords.label}>
+      <ul>
+        {alerts.map((alert) => (
+          <li key={alert.id}>
+            <div className="job-wait-text">
+              <span className="job-wait-status" data-hint={hints.planUsageAlert}>
+                {alert.held ? planLimitWords.held(alert.window, alert.held.usedPercent) : planLimitWords.armed(alert.window, alert.percent)}
+              </span>
+              {alert.message && <JobWaitMessage text={`${words.jobs.agentGets}${alert.message}`} />}
+            </div>
+            <button
+              type="button"
+              className="link"
+              data-hint={hints.stopPlanUsageAlert}
+              onClick={() => connection.send({ type: "conversation.plan-usage-alert.stop", conversationId, alertId: alert.id })}
+            >
+              {planLimitWords.stop}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 const asyncTaskStateLabels: Record<AsyncTaskState, string> = words.tasks.state;
 
 const isFinishedTask = (task: AsyncTask) => task.state === "completed" || task.state === "failed" || task.state === "stopped" || !task.canStop;
@@ -2509,6 +2539,7 @@ function Composer({
       {conversation.asyncTasks.length > 0 && <BackgroundTasks conversationId={conversation.id} tasks={conversation.asyncTasks} />}
       {delegatedTasks.length > 0 && <DelegatedTasks conversationId={conversation.id} tasks={delegatedTasks} profiles={profiles} />}
       {conversation.jobWaits.length > 0 && <JobWaits conversationId={conversation.id} waits={conversation.jobWaits} />}
+      {conversation.planUsageAlerts.length > 0 && <PlanUsageAlerts conversationId={conversation.id} alerts={conversation.planUsageAlerts} />}
       {queued.length > 0 && <QueuedMessages conversationId={conversation.id} harness={conversation.harness} messages={queued} onEdit={pullBack} onRemove={remove} />}
       <CommandOutputsAttached commands={pendingCommands} conversationId={conversation.id} />
       <PastedImages conversationId={conversation.id} attachments={images.referenced} uploadingNumbers={images.uploadingNumbers} onRemove={images.detach} />

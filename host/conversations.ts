@@ -41,6 +41,9 @@ import {
   type HarnessId,
   type JobWait,
   type JobWaitEnd,
+  type PlanAlertFiring,
+  type PlanUsageAlert,
+  type PlanWindowName,
   type KeptWarm,
   type Launch,
   type PendingAsk,
@@ -68,6 +71,18 @@ import { MIN_SEARCH_LENGTH } from "../shared/find.ts";
 import { causeOf, englishProblem, HostProblemError, problemOf, type AgentGone, type HostProblem } from "../shared/host-problems.ts";
 import { CoalescedRuns } from "./coalesced-runs.ts";
 import { messageAtEnd, type JobWaitRequest } from "../shared/job-waits.ts";
+import {
+  alreadyOverReply,
+  armedReply,
+  cancelledReply,
+  msToLimitAtPace,
+  PLAN_PACE_LOOKBACK_MS,
+  planUsageAlertMessage,
+  type PlanUsageAlertRequest,
+  reportedPercent,
+  reportsNoLimitsReply,
+  reportsPlanLimitsLive,
+} from "../shared/plan-usage-alerts.ts";
 import { panelCommandRun } from "../shared/panel-commands.ts";
 import { historyEntry } from "../shared/prompt-history.ts";
 import { customOrderAfterDrag } from "../shared/conversation-order.ts";
@@ -156,6 +171,7 @@ import type { DroppedFiles } from "./dropped-files.ts";
 import type { ImageStore } from "./images.ts";
 import { asyncTaskUpdateOf, AsyncTasks, tailTaskOutput } from "./async-tasks.ts";
 import { followJobProgram, JobWaits } from "./job-waits.ts";
+import { PlanUsageAlerts } from "./plan-usage-alerts.ts";
 import type { NotifierMute } from "./notifier.ts";
 import { agentEditsIn, Changes } from "./changes.ts";
 import type { Landable, Landed } from "../shared/changes.ts";
@@ -688,6 +704,7 @@ export class ConversationService {
   private readonly claudeRequestLog = new ClaudeRequestLog();
   private readonly promptCacheKeepAlive: PromptCacheKeepAlive;
   private readonly jobWaits: JobWaits;
+  private readonly planUsageAlerts: PlanUsageAlerts;
   private readonly asyncTasks = new AsyncTasks();
   private readonly checkpoints: Checkpoints;
   private readonly worktrees: Worktrees;
@@ -765,6 +782,18 @@ export class ConversationService {
       },
       ended: (conversationId, wait, end) => this.jobWaitEnded(conversationId, wait, end),
     });
+    this.planUsageAlerts = new PlanUsageAlerts(
+      store,
+      {
+        changed: (conversationId) => this.republish(conversationId),
+        fired: (conversationId, alert, firing) => this.planUsageAlertFired(conversationId, alert, firing),
+      },
+      (conversationId) => {
+        const conversation = store.findConversation(conversationId);
+        return conversation && { profileId: conversation.profileId, harness: conversation.harness };
+      },
+    );
+    this.planUsageAlerts.startAll();
     this.promptCacheKeepAlive = new PromptCacheKeepAlive(this.keepAliveHost(), config.keepWarmEveryMs, config.keepWarmForMs);
   }
 
@@ -1984,6 +2013,7 @@ export class ConversationService {
     this.stopWaitingForUser(conversationId);
     this.asyncTasks.forget(conversationId);
     this.jobWaits.forget(conversationId);
+    this.planUsageAlerts.forget(conversationId);
     this.notifyBackground(conversationId);
     this.promptCacheKeepAlive.disarm(conversationId);
     this.networkAsks.conversationsLeft([conversationId]);
@@ -2410,6 +2440,7 @@ export class ConversationService {
       queuedMessages: [],
       usageLimit: null,
       jobWaits: [],
+      planUsageAlerts: [],
       asyncTasks: [],
       waitingFor: null,
       pendingRequest: null,
@@ -2582,6 +2613,7 @@ export class ConversationService {
     }
     this.stopDedicatedHarness(conversation.profileId, conversationId);
     this.jobWaits.forget(conversationId);
+    this.planUsageAlerts.forget(conversationId);
     this.notifyBackground(conversationId);
     this.runtimes.delete(conversationId);
     this.statusOverrides.delete(conversationId);
@@ -3064,10 +3096,13 @@ export class ConversationService {
         const sent = reintroducedToTheRoom ? this.roomRules.reintroduced(conversationId, turnSeq, text) : text;
         const handover = reintroducedToTheRoom ? [] : this.handoverWords(conversationId, turnSeq);
         const canvasGuidance = this.canvasGuidanceOwed(conversationId, text);
+        const heldAlerts = this.planUsageAlerts.heldIn(conversationId);
+        const heldAlertWords = heldAlerts.flatMap((alert) => (alert.held ? [textBlock(this.planUsageAlertText(conversationId, alert, alert.held))] : []));
         const prompt = [
           ...this.takeSideChatWords(conversationId),
           ...handover,
           ...this.takeRestartWords(conversationId),
+          ...heldAlertWords,
           ...(await this.promptContent(conversationId, withNotes(notes, sent), imageIds)),
           ...canvasGuidance,
         ];
@@ -3077,6 +3112,7 @@ export class ConversationService {
         turn.promptSent = { text, sentAt: Date.now() };
         turn.lastRequestAt = turn.promptSent.sentAt;
         const answered = harness.prompt(sessionId, prompt);
+        this.planUsageAlerts.delivered(conversationId, heldAlerts);
         if (turn.stoppedBeforePrompt) this.cancel(conversationId).catch((error) => console.error(`stopping the turn of conversation ${conversationId} failed:`, error));
         response = await answered;
         if (canvasGuidance.length > 0) runtime.owesCanvasGuidance = undefined;
@@ -3309,10 +3345,11 @@ export class ConversationService {
       fromMirador = false,
       fromPlugin,
       afterTurn = false,
+      first = false,
       roomMessageId,
       broughtTaskId,
       answersQuestion,
-    }: { authorId?: string; fromScript?: boolean; fromMirador?: boolean; fromPlugin?: string; afterTurn?: boolean; roomMessageId?: string; broughtTaskId?: string; answersQuestion?: string } = {},
+    }: { authorId?: string; fromScript?: boolean; fromMirador?: boolean; fromPlugin?: string; afterTurn?: boolean; first?: boolean; roomMessageId?: string; broughtTaskId?: string; answersQuestion?: string } = {},
   ) {
     const fromUser = !fromScript && !fromMirador && !fromPlugin;
     if (fromUser && this.tookReminderCommand(conversationId, text)) return;
@@ -3336,7 +3373,7 @@ export class ConversationService {
       writtenAt: Date.now(),
       ...(answersQuestion && { answersQuestion }),
     };
-    this.setQueue(conversationId, runtime, [...runtime.queuedMessages, message]);
+    this.setQueue(conversationId, runtime, first ? [message, ...runtime.queuedMessages] : [...runtime.queuedMessages, message]);
     this.publish(this.get(conversationId));
     if (!runtime.running) this.sendNextQueuedMessage(conversationId);
     else if (!afterTurn) this.steerQueuedMessages(conversationId);
@@ -3521,6 +3558,55 @@ export class ConversationService {
   /** `mirador when-done`: once the job ends, the agent gets the message as your next one, or only you are told. */
   waitForJob(conversationId: string, request: JobWaitRequest) {
     return this.jobWaits.add(conversationId, request);
+  }
+
+  /** plan_usage_alert and `mirador when-usage`: arms or cancels the conversation's alert; refused when it could never fire, or would at once. */
+  planUsageAlertRequest(conversationId: string, request: PlanUsageAlertRequest): { reply: string; refused: boolean } {
+    if (request.kind === "cancel") return { reply: cancelledReply(request.window, this.planUsageAlerts.cancel(conversationId, request.window)), refused: false };
+    const { harness, profileId } = this.get(conversationId);
+    if (!reportsPlanLimitsLive(harness)) return { reply: reportsNoLimitsReply(harness), refused: true };
+    const now = Date.now();
+    const current = this.ownPlanReading(profileId, request.window, now);
+    if (current && reportedPercent(current.usedPercent) >= request.percent) return { reply: alreadyOverReply(request.window, request.percent, current), refused: true };
+    const notReportedLately = profileId !== null && !current && !this.store.hasPlanQuotaSamples(profileId);
+    return { reply: armedReply(this.planUsageAlerts.arm(conversationId, request, now), current, now, notReportedLately), refused: false };
+  }
+
+  /** Readings with no profile are kept together for every harness, so none of them is surely this agent's own. */
+  private ownPlanReading(profileId: string | null, window: PlanWindowName, now: number) {
+    return profileId === null ? null : (this.planQuotasOfProfile(profileId, now)?.[window] ?? null);
+  }
+
+  stopPlanUsageAlert(conversationId: string, alertId: string) {
+    const alert = this.planUsageAlerts.stop(conversationId, alertId);
+    if (alert) this.append(conversationId, { type: "plan-usage-alert", alert, outcome: "stopped", usedPercent: null });
+  }
+
+  /**
+   * A working agent hears as the alert asked; an idle one is woken, or hears with its next message. Interrupting queues
+   * the warning first in line, since a stopped turn sends the queue on as it ends; a turn whose prompt hasn't gone out
+   * yet, such as one the user or another alert just started, is joined rather than stopped.
+   */
+  private planUsageAlertFired(conversationId: string, alert: PlanUsageAlert, firing: PlanAlertFiring) {
+    const { running, turn } = this.runtime(conversationId);
+    if (!running && alert.whenIdle === "next-message") {
+      this.planUsageAlerts.hold(conversationId, alert, firing);
+      this.append(conversationId, { type: "plan-usage-alert", alert, outcome: "held", usedPercent: firing.usedPercent });
+      return;
+    }
+    this.append(conversationId, { type: "plan-usage-alert", alert, outcome: "fired", usedPercent: firing.usedPercent });
+    const interrupts = running && alert.deliver === "interrupt" && turn?.promptSent !== undefined && !turn.ended;
+    const afterTurn = running && (interrupts || alert.deliver === "after-turn");
+    this.send(conversationId, this.planUsageAlertText(conversationId, alert, firing), [], { fromScript: true, fromMirador: true, afterTurn, first: interrupts }).catch(() => {});
+    if (interrupts) this.cancel(conversationId).catch((error) => console.error(`stopping the turn of conversation ${conversationId} for its plan usage alert failed:`, error));
+  }
+
+  private planUsageAlertText(conversationId: string, alert: PlanUsageAlert, firing: PlanAlertFiring) {
+    const now = Date.now();
+    const { profileId } = this.get(conversationId);
+    const current = this.ownPlanReading(profileId, alert.window, now);
+    const msToLimit = current ? msToLimitAtPace(alert.window, this.store.listPlanQuotaSamples(profileId, now - PLAN_PACE_LOOKBACK_MS), current, now) : null;
+    return planUsageAlertMessage(alert, firing, current, now, msToLimit);
   }
 
   stopWaitingForJob(conversationId: string, waitId: string) {
@@ -5541,8 +5627,9 @@ export class ConversationService {
       const quotas = reportedQuotas(update._meta);
       if (quotas) {
         const now = Date.now();
-        const profileId = this.get(conversationId).profileId;
+        const { profileId, harness } = this.get(conversationId);
         this.planQuotas.record(profileId, quotas, now);
+        this.planUsageAlerts.readingsArrived({ profileId, harness }, quotas, now);
         this.store.recordPlanQuota(profileId, quotas, now);
       }
       this.publish(this.get(conversationId));
@@ -6582,6 +6669,7 @@ export class ConversationService {
       queuedMessages: this.runtimes.get(conversation.id)?.queuedMessages ?? conversation.queuedMessages,
       usageLimit: this.runtimes.get(conversation.id)?.usageLimit?.wait ?? null,
       jobWaits: this.jobWaits.in(conversation.id),
+      planUsageAlerts: this.planUsageAlerts.in(conversation.id),
       asyncTasks: this.asyncTasks.in(conversation.id),
       waitingFor: this.waitingFor(conversation.id),
       pendingRequest: this.pendingRequest(conversation.id),

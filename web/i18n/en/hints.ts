@@ -298,6 +298,9 @@ export const hints = {
   followJob:
     "Follow it in a terminal tab of this conversation: what it runs, how long it has run, then its output as it comes, from the file a process writes to or from the container's logs. The tab says when the job ends. Ctrl+C closes it; the job keeps running.",
   stopWaitingForJob: "Stop waiting for this job: when it ends, nobody is told. It keeps running.",
+  planUsageAlert:
+    "The agent armed this alert with plan_usage_alert or mirador when-usage. When a reading of your plan's limit reaches the percent, Mirador tells the agent once, and the alert is gone. Claude Code and Codex are the agents that report their limits.\n\nThe alert survives a host restart.",
+  stopPlanUsageAlert: "Remove this alert: nobody is told when the limit reaches that percent.",
   asyncTask:
     "Claude Code itself runs this in the background, so the agent need not wait for it: a command it started with run_in_background, or a workflow. Claude Code tells the agent when it ends.\n\nThe task lives and dies with the agent's process.",
   asyncTaskOutput: "Show what the task has written so far: the end of the file Claude Code keeps its output in, refreshed while this stays open. Click again to hide it.",

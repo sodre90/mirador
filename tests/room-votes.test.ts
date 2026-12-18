@@ -54,6 +54,7 @@ const conversationIn = (roomId: string | undefined, workspaceId: string, { harne
   queuedMessages: [],
   usageLimit: null,
   jobWaits: [],
+  planUsageAlerts: [],
   asyncTasks: [],
   waitingFor: null,
   pendingRequest: null,

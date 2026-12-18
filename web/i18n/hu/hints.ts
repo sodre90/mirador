@@ -313,6 +313,9 @@ export const hints: Messages["hints"] = {
   followJob:
     "Kövesd a beszélgetés egy terminállapján: mit futtat, mióta fut, majd a kimenetét, ahogy érkezik, abból a fájlból, amelybe egy folyamat ír, vagy a konténer naplóiból. A lap jelzi, amikor a feladat véget ér. A Ctrl+C bezárja; a feladat tovább fut.",
   stopWaitingForJob: "A feladatra való várakozás leállítása: amikor véget ér, senki sem kap értesítést. Tovább fut.",
+  planUsageAlert:
+    "Az ágens a plan_usage_alert eszközzel vagy a mirador when-usage paranccsal állította be ezt a riasztást. Amikor a csomagod korlátjának mért értéke eléri a megadott százalékot, a Mirador egyszer szól az ágensnek, és a riasztás megszűnik. A Claude Code és a Codex jelenti a korlátait.\n\nA riasztás túléli a gazdagép újraindítását.",
+  stopPlanUsageAlert: "A riasztás eltávolítása: senki sem kap értesítést, amikor a korlát eléri azt a százalékot.",
   asyncTask:
     "Ezt maga a Claude Code futtatja a háttérben, így az ágensnek nem kell rá várnia: egy run_in_background-dal indított parancs vagy egy munkafolyamat. A Claude Code szól az ágensnek, amikor véget ér.\n\nA feladat az ágens folyamatával együtt él és hal.",
   asyncTaskOutput:

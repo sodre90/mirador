@@ -1,4 +1,4 @@
-import type { AskMode, AsyncTaskState, BusyWith, ConversationStatus, DelegatedReply, TerminalActivity } from "../../../shared/model.ts";
+import type { AskMode, AsyncTaskState, BusyWith, ConversationStatus, DelegatedReply, PlanWindowName, TerminalActivity } from "../../../shared/model.ts";
 import type { StopReason } from "@agentclientprotocol/sdk/unstable";
 import type { SubagentState } from "../../../shared/timeline.ts";
 
@@ -128,6 +128,9 @@ export const chat = {
     jobEndedSaying: (job: string, message: string) => `${capitalized(job)} ended: ${message}`,
     gaveUpOnJob: (job: string, minutes: number) => `Stopped waiting for ${job}: it could not be checked for ${minutes} minutes, so it may still run`,
     stoppedWaitingForJob: (job: string) => `Stopped waiting for ${job}`,
+    planAlertFired: (window: PlanWindowName, percent: number) => `${window === "fiveHour" ? "The 5-hour limit" : "The weekly limit"} reached ${percent}%: the agent was told`,
+    planAlertHeld: (window: PlanWindowName, percent: number) => `${window === "fiveHour" ? "The 5-hour limit" : "The weekly limit"} reached ${percent}%: the agent hears of it with the next message it gets`,
+    planAlertStopped: (window: PlanWindowName, percent: number) => `Stopped the alert at ${percent}% of ${window === "fiveHour" ? "the 5-hour limit" : "the weekly limit"}`,
     contextCleared: "Context cleared: the agent starts afresh",
     agentReloaded: "Agent reloaded: it picks up its current settings and MCP servers",
     agentsOwnSetup: "Now using the agent's own setup, without a profile",
@@ -202,6 +205,12 @@ export const chat = {
     container: (name: string) => `container ${name}`,
     onHost: (job: string, host: string) => `${job} on ${host}`,
     stopWaiting: "Stop waiting",
+  },
+  planAlerts: {
+    label: "Plan usage alerts",
+    armed: (window: PlanWindowName, percent: number) => `Tells the agent when ${window === "fiveHour" ? "the 5-hour limit" : "the weekly limit"} reaches ${percent}%`,
+    held: (window: PlanWindowName, percent: number) => `${window === "fiveHour" ? "The 5-hour limit" : "The weekly limit"} reached ${percent}%: the agent hears of it with the next message it gets`,
+    stop: "Stop",
   },
   tasks: {
     label: "Background tasks",

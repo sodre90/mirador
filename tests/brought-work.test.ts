@@ -25,6 +25,7 @@ const conversation = (id: string, marks: Pick<Conversation, "broughtIntoRoom" | 
   queuedMessages: [],
   usageLimit: null,
   jobWaits: [],
+  planUsageAlerts: [],
   asyncTasks: [],
   waitingFor: null,
   pendingRequest: null,

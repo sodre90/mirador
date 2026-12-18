@@ -302,6 +302,7 @@ const conversation = (id: string, workspaceId: string, createdAt: number, positi
     queuedMessages: [],
     usageLimit: null,
     jobWaits: [],
+    planUsageAlerts: [],
     asyncTasks: [],
     waitingFor: null,
     pendingRequest: null,

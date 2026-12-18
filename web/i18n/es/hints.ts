@@ -322,6 +322,9 @@ export const hints: Messages["hints"] = {
   followJob:
     "Síguelo en una pestaña de terminal de esta conversación: lo que ejecuta, cuánto lleva ejecutándose y luego su salida a medida que llega, desde el archivo en el que escribe un proceso o desde los registros del contenedor. La pestaña indica cuándo termina el trabajo. Ctrl+C la cierra; el trabajo sigue en ejecución.",
   stopWaitingForJob: "Deja de esperar este trabajo: cuando termine, no se avisa a nadie. Sigue en ejecución.",
+  planUsageAlert:
+    "El agente armó esta alerta con plan_usage_alert o mirador when-usage. Cuando una lectura del límite de tu plan llega a ese porcentaje, Mirador avisa al agente una vez y la alerta desaparece. Claude Code y Codex son los agentes que informan de sus límites.\n\nLa alerta sobrevive a un reinicio del host.",
+  stopPlanUsageAlert: "Quita esta alerta: no se avisa a nadie cuando el límite llegue a ese porcentaje.",
   asyncTask:
     "Claude Code mismo ejecuta esto en segundo plano, así que el agente no necesita esperarlo: un comando que inició con run_in_background, o un workflow. Claude Code avisa al agente cuando termina.\n\nLa tarea vive y muere con el proceso del agente.",
   asyncTaskOutput: "Muestra lo que la tarea ha escrito hasta ahora: el final del archivo en el que Claude Code guarda su salida, actualizado mientras esto sigue abierto. Haz clic de nuevo para ocultarlo.",

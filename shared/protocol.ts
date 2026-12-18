@@ -397,6 +397,7 @@ export type ClientMessage =
   | { type: "conversation.try-again"; conversationId: string; errorSeq: number }
   | { type: "conversation.usage-limit.stop-waiting"; conversationId: string }
   | { type: "conversation.job-wait.stop"; conversationId: string; waitId: string }
+  | { type: "conversation.plan-usage-alert.stop"; conversationId: string; alertId: string }
   /** Stops one of Claude Code's background tasks; the turn it started in keeps running. */
   | { type: "conversation.async-task.stop"; conversationId: string; asyncTaskId: string }
   /** Dismisses one finished background task from above the composer. */
