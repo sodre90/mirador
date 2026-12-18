@@ -2,6 +2,7 @@ import type { CanvasUse, ConversationsShown, KeepAwake, KeepDeletedCanvas, Older
 import type { PageLibraries } from "../../../shared/canvas-export.ts";
 import type { ShellOutputStyle } from "../../../shared/shell-output.ts";
 import type { EnterWhileBusy } from "../../busy-sending.ts";
+import type { EscStops } from "../../esc-stop.ts";
 import type { HideablePane, PaneId } from "../../layout.ts";
 import type { MachineColorStyle } from "../../machine-colors.ts";
 import type { FormatBarChoice, MessageBox } from "../../message-box.ts";
@@ -33,6 +34,7 @@ export const labels = {
   shellColour: { background: "Background", text: "Text", prompt: "Prompt" } satisfies Record<keyof ShellColours, string>,
   messageBox: { plain: "Plain text", formatted: "Formats as you type" } satisfies Record<MessageBox, string>,
   formatBar: { hidden: "Hidden until Aa", shown: "Shown" } satisfies Record<FormatBarChoice, string>,
+  escStops: { now: "Right away", twice: "On a second press", never: "Never" } satisfies Record<EscStops, string>,
   enterWhileBusy: { steer: "Adds the message to the running turn", "after-turn": "Sends the message after the turn ends" } satisfies Record<EnterWhileBusy, string>,
   cursorStyle: { block: "Block", underline: "Underline", bar: "Bar" } satisfies Record<TerminalCursorStyle, string>,
   canvasUse: { "as-needed": "As needed", often: "Often" } satisfies Record<CanvasUse, string>,

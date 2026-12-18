@@ -3,7 +3,7 @@ import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, createProfile, lastAgentMessage, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, createProfile, lastAgentMessage, sendMessage, signIn, startConversation, stopWithEsc, waitForTurnToEnd } from "./helpers.ts";
 import { forgetPiAcpSessionsUnder, piProgram } from "./scripted-model.ts";
 import { TestHost } from "./test-host.ts";
 
@@ -184,7 +184,7 @@ test("a pi turn stopped in the middle of its streamed reply keeps the words that
   await expect(lastAgentMessage(page)).toContainText(/\bw10\b/, { timeout: 60_000 });
   const beforeTheStop = wordsShown(await lastAgentMessage(page).textContent());
 
-  await page.locator(".composer:visible textarea").press("Escape");
+  await stopWithEsc(page.locator(".composer:visible textarea"));
   await expect(page.locator(".timeline:visible").getByText("Turn ended: cancelled")).toBeVisible({ timeout: 30_000 });
   await waitForTurnToEnd(page);
 

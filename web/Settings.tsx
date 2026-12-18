@@ -14,6 +14,7 @@ import type { NewerVersion } from "../shared/newer-version.ts";
 import type { ConfigFileStatus } from "../shared/settings-file.ts";
 import { engineFromNextStart, type SandboxEngines, type SandboxKind } from "../shared/sandbox.ts";
 import { FontSizePreview, MachineColorPreview, ShellLookPreview, ShellOutputPreview, ThemePreview, WaitingPreview, WorkspaceColorPreview } from "./appearance-previews.tsx";
+import { escStopsLabels, setEscStops, useEscStops, type EscStops } from "./esc-stop.ts";
 import { enterWhileBusyLabels, setEnterWhileBusy, useEnterWhileBusy, type EnterWhileBusy } from "./busy-sending.ts";
 import { formatBarLabels, messageBoxLabels, setFormatBar, setMessageBox, useFormatBar, useMessageBox, type FormatBarChoice, type MessageBox } from "./message-box.ts";
 import { AgentUpdateSettings } from "./AgentUpdateSettings.tsx";
@@ -773,6 +774,7 @@ function SpellingLanguages() {
 function SendingSettings() {
   const spellCheck = useSpellCheck();
   const enterWhileBusy = useEnterWhileBusy();
+  const escStops = useEscStops();
   const messageBox = useMessageBox();
   const formatBar = useFormatBar();
   const row = useSettingRow();
@@ -815,6 +817,16 @@ function SendingSettings() {
             {text.sending.enter}
             <select value={enterWhileBusy} onChange={(event) => setEnterWhileBusy(event.target.value as EnterWhileBusy)}>
               {Object.entries(enterWhileBusyLabels).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label {...row(text.sending.escStops, hints.escStops)}>
+            {text.sending.escStops}
+            <select value={escStops} onChange={(event) => setEscStops(event.target.value as EscStops)}>
+              {Object.entries(escStopsLabels).map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
                 </option>

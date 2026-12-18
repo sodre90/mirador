@@ -68,6 +68,7 @@ export const settings = {
     whileAgentWorks: "Sending while the agent works",
     whileAgentWorksHint: "⌥Enter (Alt+Enter) does the other; each queued message shows which way it goes out.",
     enter: "Enter",
+    escStops: "Esc stops the turn",
     spellCheck: "Check spelling",
     spellingLanguages: "Spelling languages",
     spellingLanguagesHint: "The desktop app checks the languages chosen here. With none chosen, it checks your system's language if it has a dictionary for it, and nothing otherwise.",

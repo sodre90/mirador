@@ -3,7 +3,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { FakeClaudeApi, subscriptionEnvironment } from "./fake-claude-api.ts";
-import { addWorkspace, createProfile, lastAgentMessage, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, createProfile, lastAgentMessage, sendMessage, signIn, startConversation, stopWithEsc, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
@@ -48,7 +48,7 @@ async function stopWhileWorking(page: Page, task: string, meanwhile = () => {}) 
   await expect(userMessages(page).last()).toContainText(task.split("\n")[0]!);
   await expect.poll(() => api.held.some((entry) => entry.includes(task)), { timeout: 60_000 }).toBe(true);
   meanwhile();
-  await composer(page).press("Escape");
+  await stopWithEsc(composer(page));
   await waitForTurnToEnd(page);
   api.answerHeld();
 }

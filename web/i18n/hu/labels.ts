@@ -21,6 +21,7 @@ export const labels: Messages["labels"] = {
   shellColour: { background: "Háttér", text: "Szöveg", prompt: "Prompt" },
   messageBox: { plain: "Egyszerű szöveg", formatted: "Formáz gépelés közben" },
   formatBar: { hidden: "Rejtve, amíg az Aa-ra nem kattintasz", shown: "Látható" },
+  escStops: { now: "Azonnal", twice: "Második nyomásra", never: "Soha" },
   enterWhileBusy: { steer: "A futó körhöz adja az üzenetet", "after-turn": "A kör végén küldi el az üzenetet" },
   cursorStyle: { block: "Blokk", underline: "Aláhúzás", bar: "Függőleges vonal" },
   canvasUse: { "as-needed": "Szükség szerint", often: "Gyakran" },

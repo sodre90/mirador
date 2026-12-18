@@ -66,6 +66,7 @@ export const settings: Messages["settings"] = {
     whileAgentWorks: "Küldés, amíg az ágens dolgozik",
     whileAgentWorksHint: "Az ⌥Enter (Alt+Enter) a másikat teszi; minden sorba állított üzenetnél látszik, melyik módon megy ki.",
     enter: "Enter",
+    escStops: "Az Esc leállítja a kört",
     spellCheck: "Helyesírás-ellenőrzés",
     spellingLanguages: "Helyesírási nyelvek",
     spellingLanguagesHint: "Az asztali alkalmazás az itt kiválasztott nyelveken ellenőriz. Ha egyik sincs kiválasztva, a rendszer nyelvén ellenőriz, ha van hozzá szótár; ha nincs, nem ellenőriz.",

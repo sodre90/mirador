@@ -62,9 +62,9 @@ export const hints: Messages["hints"] = {
   pullToUpdate: "Lehúzza az új commitokat ebbe a checkoutba, csak fast-forward módon, így a saját commitjaid és a nem commitolt munkád változatlan marad. Utána a host újraindul, hogy futtassa őket; a futó körök utána folytatódnak.",
   restartHost:
     "Helyben újraindítja a hostot, így a kódját a mostani állapotában futtatja. A dolgozó ágensek leállnak, majd ott folytatják, ahol abbahagyták; a sorba állított üzenetek megmaradnak. A terminálok új shellként térnek vissza a korábbi kimenetük alatt. A megnyitott oldalak maguktól újratöltődnek.",
-  stop: "Megkéri az ágenst, hogy állítsa le a körét, ahogy az Esc is. Ha néhány másodpercen belül nem áll le, ebből Kényszerített leállítás lesz, amely inkább az ágensfolyamatot állítja le; az ugyanazon a profilon futó többi beszélgetés ott folytatja, ahol abbahagyta.",
+  stop: "Megkéri az ágenst, hogy állítsa le a körét. Ha néhány másodpercen belül nem áll le, ebből Kényszerített leállítás lesz, amely inkább az ágensfolyamatot állítja le; az ugyanazon a profilon futó többi beszélgetés ott folytatja, ahol abbahagyta.",
   stopEndsCommands: (commands: string[]) =>
-    `Megkéri az ágenst, hogy állítsa le a körét, ahogy az Esc is, és ezzel ${commands.length === 1 ? "a futó parancsa is leáll" : "a futó parancsai is leállnak"}:\n${commands.join("\n")}\n\nEz az ágens munka közben nem fogadja az üzeneteidet. A Leállítás előbb még egyszer rákérdez.`,
+    `Megkéri az ágenst, hogy állítsa le a körét, és ezzel ${commands.length === 1 ? "a futó parancsa is leáll" : "a futó parancsai is leállnak"}:\n${commands.join("\n")}\n\nEz az ágens munka közben nem fogadja az üzeneteidet. A Leállítás előbb még egyszer rákérdez.`,
   stopEndsCommandsArmed: (commands: string[]) =>
     `Kattints újra, vagy nyomj Entert, hogy leállítsd az ágenst, és vele ${commands.length === 1 ? "a futó parancsát" : "a futó parancsait"}:\n${commands.join("\n")}\n\nAz Esc tovább futni hagyja.`,
   promptTemplates: "Gyakran küldött üzenetek, azokkal az értékekkel, amelyeket minden alkalommal kitöltesz. A Beállításokban adhatsz hozzá, módosíthatod és törölheted őket.",
@@ -387,6 +387,8 @@ export const hints: Messages["hints"] = {
   formatNumbers: "Számozott lista, vagy kezdj egy sort 1. jellel és szóközzel. Az Enter új elemet ad hozzá; a ⌘Enter (Ctrl+Enter) elküldi.",
   formatQuote: "Idézet, vagy kezdj egy sort > jellel és szóközzel",
   formatCodeBlock: "Kódblokk, vagy gépelj ```-t egy sor elején. Az Enter új sort ad hozzá, a végén a ↓ kilép belőle, a ⌘Enter (Ctrl+Enter) elküldi.",
+  escStops:
+    "Mit tesz az Esc az üzenetmezőben, amíg az ágens dolgozik: azonnal leállítja a kört, két másodpercen belüli második nyomásra állítja le, vagy nem tesz semmit. A Leállítás gomb mindig azonnal leállít.",
   enterWhileBusy: "Mit tesz az Enter egy üzenettel, amíg az ágens dolgozik; az ⌥Enter (Alt+Enter) a másikat teszi. Az opencode-dal az üzenetek mindig a kör végéig várnak.",
   openFile:
     "Megnyitja a fájlt abban a programban, amelyet a host rendszere használ hozzá, azon a gépen, amelyen a Mirador fut. Egy szkript szövegként nyílik meg, abban a programban, amelyet a Beállítások › Fájlok és linkek részben választasz. Egy programfájl nem nyílik meg. Másik számítógépen vagy telefonon a fájl ehelyett ott, a vásznon jelenik meg, és letölthető.",

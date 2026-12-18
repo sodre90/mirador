@@ -343,7 +343,7 @@ export const shell: Messages["shell"] = {
       restartHost: "A host újraindítása, hogy a kódját a mostani állapotában futtassa; a dolgozó ágensek leállnak, majd ott folytatják, ahol abbahagyták",
       sendWhileBusy:
         "Amíg az ágens dolgozik: az üzenet hozzáadása a futó köréhez, vagy elküldése a kör vége után (a Beállításokban választod meg, melyik billentyű mit csinál)",
-      escape: "Párbeszédablak bezárása; az üzenetmezőben a futó kör leállítása",
+      escape: "Párbeszédablak bezárása; az üzenetmezőben a futó kör leállítása (alapból kétszer, lásd Beállítások › Beszélgetések)",
       help: "Ez a lista (szövegmezőn kívül)",
       terminalSplit: "Terminálban: felosztás, az új shell tőle jobbra / alatta",
       terminalGoToSplit: "Terminálban: ugrás az arra lévő részre · az előző / következő rész",

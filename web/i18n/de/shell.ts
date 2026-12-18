@@ -386,7 +386,7 @@ export const shell: Messages["shell"] = {
         "Host neu starten, um seinen Code in der aktuellen Fassung auszuführen; arbeitende Agenten stoppen und machen dann dort weiter, wo sie aufgehört haben",
       sendWhileBusy:
         "Während der Agent arbeitet: die Nachricht an seine laufende Runde anhängen oder nach dem Ende der Runde senden (in den Einstellungen wählst du, welche Taste was tut)",
-      escape: "Dialog schließen; im Nachrichtenfeld die laufende Runde stoppen",
+      escape: "Dialog schließen; im Nachrichtenfeld die laufende Runde stoppen (standardmäßig zweimal, siehe Einstellungen › Unterhaltungen)",
       help: "Diese Liste (außerhalb von Textfeldern)",
       terminalSplit: "In einem Terminal: es teilen, die neue Shell rechts davon / darunter",
       terminalGoToSplit: "In einem Terminal: zum Teilbereich in dieser Richtung gehen · vorheriger / nächster Teilbereich",

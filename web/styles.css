@@ -6458,6 +6458,16 @@ button.jump-to-latest svg {
   background: color-mix(in srgb, var(--danger) 88%, black);
 }
 
+.composer .stop-armed {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.composer .stop-armed:hover {
+  background: color-mix(in srgb, var(--danger) 22%, transparent);
+}
+
 .composer .stop-stopping {
   background: transparent;
   color: var(--danger);

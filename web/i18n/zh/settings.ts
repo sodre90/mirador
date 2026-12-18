@@ -66,6 +66,7 @@ export const settings: Messages["settings"] = {
     whileAgentWorks: "Agent 工作时发送",
     whileAgentWorksHint: "⌥Enter（Alt+Enter）执行另一种方式；每条已排队的消息都会显示它将以哪种方式发出。",
     enter: "Enter",
+    escStops: "Esc 停止轮次",
     spellCheck: "检查拼写",
     spellingLanguages: "拼写检查语言",
     spellingLanguagesHint: "桌面应用会检查此处选择的语言。如果一个都不选，且系统语言有词典，则检查系统语言，否则不检查。",
