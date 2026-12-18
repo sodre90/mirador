@@ -8,10 +8,10 @@ describe("modelServerEnvironment", () => {
     expect(modelServerEnvironment({}, SAVED)).toEqual({
       ANTHROPIC_BASE_URL: "https://models.example:8443",
       ANTHROPIC_AUTH_TOKEN: "saved-key",
-      ANTHROPIC_DEFAULT_HAIKU_MODEL: "deepseek-v4.1-flash",
-      ANTHROPIC_DEFAULT_SONNET_MODEL: "deepseek-v4.1-flash",
-      ANTHROPIC_DEFAULT_OPUS_MODEL: "deepseek-v4.1-flash",
-      ANTHROPIC_SMALL_FAST_MODEL: "deepseek-v4.1-flash",
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: "mistral-5-nano",
+      ANTHROPIC_DEFAULT_SONNET_MODEL: "mistral-5-nano",
+      ANTHROPIC_DEFAULT_OPUS_MODEL: "mistral-5-nano",
+      ANTHROPIC_SMALL_FAST_MODEL: "mistral-5-nano",
       ENABLE_TOOL_SEARCH: "false",
     });
   });
@@ -108,15 +108,15 @@ describe("toolCallCheck", () => {
   };
 
   test("succeeds when the model emits a tool_use block", async () => {
-    const payload = { model: "deepseek-v4.1-flash", stop_reason: "tool_use", content: [{ type: "tool_use", id: "t1", name: "ping", input: { value: "ok" } }] };
+    const payload = { model: "mistral-5-nano", stop_reason: "tool_use", content: [{ type: "tool_use", id: "t1", name: "ping", input: { value: "ok" } }] };
     const result = await withFetchAnswering(async () => new Response(JSON.stringify(payload), { status: 200 }), () => toolCallCheck(5_000));
-    expect(result).toMatchObject({ ok: true, model: "deepseek-v4.1-flash", tool: "ping" });
+    expect(result).toMatchObject({ ok: true, model: "mistral-5-nano", tool: "ping" });
   });
 
   test("reports no-tool-call with what came back when the model answers in text instead", async () => {
-    const payload = { model: "deepseek-v4.1-flash", stop_reason: "end_turn", content: [{ type: "text", text: "ok, pinged!" }] };
+    const payload = { model: "mistral-5-nano", stop_reason: "end_turn", content: [{ type: "text", text: "ok, pinged!" }] };
     const result = await withFetchAnswering(async () => new Response(JSON.stringify(payload), { status: 200 }), () => toolCallCheck(5_000));
-    expect(result).toMatchObject({ ok: false, reason: "no-tool-call", model: "deepseek-v4.1-flash", stopReason: "end_turn", content: "ok, pinged!" });
+    expect(result).toMatchObject({ ok: false, reason: "no-tool-call", model: "mistral-5-nano", stopReason: "end_turn", content: "ok, pinged!" });
   });
 
   test("reports no-answer on non-200 status or network failure", async () => {

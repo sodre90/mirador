@@ -100,10 +100,10 @@ jobs:
         env:
           ANTHROPIC_BASE_URL: ${{ secrets.LLM_SERVER_URL }}
           ANTHROPIC_AUTH_TOKEN: ${{ secrets.LLM_SERVER_KEY }}
-          ANTHROPIC_DEFAULT_HAIKU_MODEL: deepseek-v4.1-flash
-          ANTHROPIC_DEFAULT_SONNET_MODEL: deepseek-v4.1-flash
-          ANTHROPIC_DEFAULT_OPUS_MODEL: deepseek-v4.1-flash
-          ANTHROPIC_SMALL_FAST_MODEL: deepseek-v4.1-flash
+          ANTHROPIC_DEFAULT_HAIKU_MODEL: mistral-5-nano
+          ANTHROPIC_DEFAULT_SONNET_MODEL: mistral-5-nano
+          ANTHROPIC_DEFAULT_OPUS_MODEL: mistral-5-nano
+          ANTHROPIC_SMALL_FAST_MODEL: mistral-5-nano
           ENABLE_TOOL_SEARCH: "false"
           MIRADOR_E2E_CODEX: "1"
           SPECS: ${{ inputs.specs }}

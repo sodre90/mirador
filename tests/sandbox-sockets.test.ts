@@ -16,7 +16,7 @@ const OAUTH_TOKEN = "sk-ant-oat01-the-setup-token-3456";
 const GATEWAY_KEY = "gw-the-gateways-own-key-9012";
 const MODEL_PORT = 7702;
 /** A model a gateway serves under its own name, which a Claude profile's environment names. */
-const GATEWAYS_MODEL = "deepseek-v4.1-flash";
+const GATEWAYS_MODEL = "mistral-5-nano";
 const CLAUDE_MODEL = "claude-opus-5-5";
 const asking = (model: string, rest: object = {}) => JSON.stringify({ model, ...rest });
 const CANVAS_PORT = 7701;

@@ -20,7 +20,7 @@ const sandboxesRunHere = process.platform === "darwin" && process.arch === "arm6
 const optedIn = process.env.MIRADOR_SANDBOX_VM_E2E === "1";
 /** The pi installed in the sandbox's tools folder, as npm has it; the host asks the profile's pi for it. */
 const PI_VERSION = "1.6.0";
-const MODEL = "deepseek-v4.1-flash";
+const MODEL = "mistral-5-nano";
 
 const host = new TestHost({ environment: () => ({ MIRADOR_SANDBOX: containerProgram ?? "off" }) });
 const modelKey = () => ownersModelServer().ANTHROPIC_AUTH_TOKEN ?? "";
