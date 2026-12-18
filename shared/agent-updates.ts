@@ -24,3 +24,11 @@ export interface AgentProgram {
   /** A profile that runs it, whose environment its updater runs with. */
   profileId: string;
 }
+
+/** An agent updater currently running in a standalone terminal from Settings › Host, so a reopened panel can follow it. */
+export interface RunningAgentUpdate {
+  harness: UpdatableHarness;
+  program: string;
+  profileId: string;
+  terminalId: string;
+}

@@ -810,6 +810,65 @@ test("a standalone program that outlives its socket, such as an agent's update, 
   expect(await started.exited).toBe(7);
 });
 
+test("another socket can replay and follow a standalone program that outlives its socket, including after it exited", async () => {
+  const owner = fakeBrowser();
+  const follower = fakeBrowser();
+  const lateFollower = fakeBrowser();
+  const started = terminals.openStandaloneProgram(
+    owner.socket,
+    undefined,
+    80,
+    24,
+    {
+      tabName: "Codex update",
+      command: [
+        process.execPath,
+        "-e",
+        `process.stdout.write("step-1\\n"); process.stdin.once("data", () => { process.stdout.write("step-2\\n"); process.exit(4); });`,
+      ],
+    },
+    { outlivesItsSocket: true },
+  );
+
+  expect(await outputContaining(owner.received, "step-1")).toContain("step-1");
+  hub.remove(owner.socket);
+  terminals.socketClosed(owner.socket);
+
+  terminals.replay(follower.socket, started.terminalId);
+  expect(replayed(follower.received, started.terminalId)).toContain("step-1");
+
+  terminals.input(started.terminalId, "\r");
+  expect(await started.exited).toBe(4);
+  const exited = await eventually(
+    () => follower.received.find((message) => message.type === "terminal.exited" && message.terminalId === started.terminalId),
+    Boolean,
+  );
+  expect(outputOf(follower.received)).toContain("step-2");
+  expect(exited).toMatchObject({ exitCode: 4 });
+
+  // A socket that replays after the outliving standalone program has already exited still gets its output and exit code.
+  terminals.replay(lateFollower.socket, started.terminalId);
+  expect(replayed(lateFollower.received, started.terminalId)).toContain("step-1");
+  expect(replayed(lateFollower.received, started.terminalId)).toContain("step-2");
+  expect(lateFollower.received.find((message) => message.type === "terminal.exited" && message.terminalId === started.terminalId)).toMatchObject({ exitCode: 4 });
+});
+
+test("another socket cannot replay a single-owner standalone program that does not outlive its socket", async () => {
+  const owner = fakeBrowser();
+  const other = fakeBrowser();
+  const started = terminals.openStandaloneProgram(owner.socket, undefined, 80, 24, {
+    tabName: "Sandbox sign-in",
+    command: [process.execPath, "-e", `process.stdout.write("private-prompt\\n"); process.stdin.once("data", () => process.exit(0));`],
+  });
+
+  expect(await outputContaining(owner.received, "private-prompt")).toContain("private-prompt");
+  terminals.replay(other.socket, started.terminalId);
+  expect(other.received).toEqual([]);
+
+  terminals.socketClosed(owner.socket);
+  await started.exited;
+});
+
 test.skipIf(process.platform === "win32")("terminal tabs use the shell stored in Settings, and a one-off tab can open with another shell without changing open tabs", () => {
   const browser = fakeBrowser();
   terminals.attach(browser.socket, "c1");

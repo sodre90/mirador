@@ -1,7 +1,7 @@
 import type { EditorSetting, EditorState, MachineEditorSetting } from "./editors.ts";
 import type { KnownTerminalShellId, TerminalShellSetting, TerminalShellState } from "./terminal-shells.ts";
 import type { Reminder } from "./reminders.ts";
-import type { AgentProgram, UpdatableHarness } from "./agent-updates.ts";
+import type { AgentProgram, RunningAgentUpdate, UpdatableHarness } from "./agent-updates.ts";
 import type { ClaudeSetup } from "./room-agent-setup.ts";
 import type { HeldChange, HeldChangeAnswer, HeldChangeText, OwnedSetup, SandboxCheck, SandboxEngines, SandboxFolderRefusal, SandboxFolders, SandboxKind, SandboxNetwork, SandboxOwner, SandboxSetting, SandboxSetup, WorkspaceSandboxCheck } from "./sandbox.ts";
 import type { NetworkQuestion, SandboxConnection, TurnNetwork } from "./sandbox-network.ts";
@@ -1119,7 +1119,7 @@ export type ServerMessage =
   | { type: "sandbox-sign-in.started"; requestId: string; terminalId: string }
   | { type: "sandbox-sign-in.failed"; requestId: string; message: string; problem?: HostProblem }
   | { type: "sandbox-sign-in.ended"; terminalId: string; signedIn: boolean }
-  | { type: "agents.programs"; requestId: string; programs: AgentProgram[] }
+  | { type: "agents.programs"; requestId: string; programs: AgentProgram[]; runningUpdates?: RunningAgentUpdate[] }
   | { type: "agent-update.started"; requestId: string; terminalId: string }
   | { type: "agent-update.failed"; requestId: string; message: string; problem?: HostProblem }
   | { type: "terminal.replayed"; terminalId: string; data: string }

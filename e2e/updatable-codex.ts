@@ -11,6 +11,11 @@ if (command === "--version") {
   process.exit(0);
 }
 if (command === "update") {
+  const gateFile = process.env.GATE_FILE;
+  if (gateFile) {
+    console.log("Downloading Codex…");
+    while (!existsSync(gateFile)) await Bun.sleep(20);
+  }
   writeFileSync(versionFile, process.env.NEW_CODEX_VERSION!);
   console.log(`Updated Codex to ${process.env.NEW_CODEX_VERSION}`);
   process.exit(0);

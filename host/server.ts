@@ -3139,15 +3139,23 @@ export function startServer(services: HostServices) {
         return;
       }
       case "agents.look-up-programs": {
+        // Capture running updates before agentProgramsOf so an updater that finishes mid-lookup (leaving programs stale)
+        // is still returned; TerminalService keeps its final output and exit code in exitedStandalone for replay.
+        const runningBefore = conversations.runningAgentUpdates();
         const programs = await agentProgramsOf(store.listProfiles(), store.claudeProgramSetting(), conversations.agentReleases);
-        return reply({ type: "agents.programs", requestId: message.requestId, programs });
+        const runningAfter = conversations.runningAgentUpdates();
+        const runningUpdates = [...runningBefore, ...runningAfter.filter((update) => !runningBefore.some((before) => before.terminalId === update.terminalId))];
+        return reply({ type: "agents.programs", requestId: message.requestId, programs, runningUpdates });
       }
       case "terminal.open-agent-update": {
         try {
           const { harness, updated, terminalProgram } = await conversations.agentUpdateProgram(message.profileId);
           if (!hub.isConnected(socket)) return;
-          const opened = conversations.whileUpdatingAgent(harness, updated, () =>
-            terminals.openStandaloneProgram(socket, undefined, message.columns, message.rows, terminalProgram, { outlivesItsSocket: true }),
+          const opened = conversations.whileUpdatingAgent(
+            harness,
+            updated,
+            () => terminals.openStandaloneProgram(socket, undefined, message.columns, message.rows, terminalProgram, { outlivesItsSocket: true }),
+            message.profileId,
           );
           return reply({ type: "agent-update.started", requestId: message.requestId, terminalId: opened.terminalId });
         } catch (error) {

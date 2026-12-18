@@ -84,9 +84,11 @@ interface Shell {
   id: string;
   conversationId: string | null;
   tabId: string | null;
-  /** Set when running standalone outside any conversation's tabs; its output goes only to this socket. */
+  /** Set when running standalone outside any conversation's tabs and bound to one socket alone; its output goes only to this socket. */
   ownerSocket: BrowserSocket | null;
   outlivesItsSocket: boolean;
+  /** Sockets following a standalone shell that outlives its socket: the opener first, plus any socket that replays it. */
+  followers: Set<BrowserSocket> | null;
   /** None for a shell in its conversation's sandbox while that starts, and for good where it couldn't: its terminal then says why. */
   child: Subprocess | null;
   job: WindowsProcessJob | null;
@@ -231,8 +233,12 @@ export interface OpenedTerminal {
   terminalId: string;
 }
 
+/** Recent exited outliving standalone shells kept in memory so a socket replaying right after exit still gets the output and exit code. */
+const EXITED_STANDALONE_LIMIT = 10;
+
 export class TerminalService {
   private readonly shells = new Map<string, Shell>();
+  private readonly exitedStandalone = new Map<string, { output: string; exitCode: number }>();
   private readonly tabs = new Map<string, Tab>();
   private readonly restartedConversations = new Set<string>();
   private readonly newTabsWaitingForFolder = new WeakMap<BrowserSocket, Map<string, Promise<OpenedTerminal | null>>>();
@@ -260,7 +266,17 @@ export class TerminalService {
 
   replay(socket: BrowserSocket, terminalId: string) {
     const shell = this.shells.get(terminalId);
-    if (shell) this.hub.send(socket, { type: "terminal.replayed", terminalId, data: replayedOutput(shell) });
+    if (shell) {
+      if (shell.ownerSocket && shell.ownerSocket !== socket) return;
+      shell.followers?.add(socket);
+      this.hub.send(socket, { type: "terminal.replayed", terminalId, data: replayedOutput(shell) });
+      return;
+    }
+    const exited = this.exitedStandalone.get(terminalId);
+    if (exited) {
+      this.hub.send(socket, { type: "terminal.replayed", terminalId, data: exited.output });
+      this.hub.send(socket, { type: "terminal.exited", terminalId, exitCode: exited.exitCode });
+    }
   }
 
   /**
@@ -318,9 +334,9 @@ export class TerminalService {
   }
 
   /**
-   * Runs `program` in a terminal owned by `socket` alone, outside any conversation's tabs (such as sandbox sign-in
-   * before a conversation starts). Ends with the program, or when the socket closes unless it `outlivesItsSocket`, as an
-   * install cut short can leave a program that no longer runs.
+   * Runs `program` in a standalone terminal outside any conversation's tabs (such as sandbox sign-in or an agent's
+   * updater). By default it belongs to `socket` alone and closes when `socket` disconnects; with `outlivesItsSocket` it
+   * keeps running after `socket` closes and any owner socket that replays it follows its output and exit.
    */
   openStandaloneProgram(
     socket: BrowserSocket,
@@ -335,9 +351,12 @@ export class TerminalService {
     return { terminalId: shell.id, exited: shell.child.exited };
   }
 
-  /** Closes the standalone terminals opened by a browser socket that just disconnected, but those that outlive it. */
+  /** Closes the standalone terminals opened by a browser socket that just disconnected, and unsubscribes it from those that outlive it. */
   socketClosed(socket: BrowserSocket) {
-    [...this.shells.values()].filter(({ ownerSocket, outlivesItsSocket }) => ownerSocket === socket && !outlivesItsSocket).forEach(({ id }) => void this.close(id));
+    for (const shell of [...this.shells.values()]) {
+      if (shell.followers) shell.followers.delete(socket);
+      else if (shell.ownerSocket === socket) void this.close(shell.id);
+    }
   }
 
   input(terminalId: string, data: string) {
@@ -457,6 +476,7 @@ export class TerminalService {
     const exits = [...this.shells.values()].flatMap(({ child }) => (child ? [child.exited] : []));
     const closes = [...this.shells.values()].map(({ id }) => this.close(id));
     await Promise.all([...exits, ...closes]);
+    this.exitedStandalone.clear();
   }
 
   private folderOf(conversationId: string) {
@@ -595,8 +615,9 @@ export class TerminalService {
       id: restarting?.terminalId ?? crypto.randomUUID(),
       conversationId: tab?.conversationId ?? null,
       tabId: tab?.id ?? null,
-      ownerSocket: ownerSocket ?? null,
+      ownerSocket: outlivesItsSocket ? null : (ownerSocket ?? null),
       outlivesItsSocket,
+      followers: outlivesItsSocket ? new Set(ownerSocket ? [ownerSocket] : []) : null,
       child: null,
       job: null,
       inSandbox: null,
@@ -665,14 +686,24 @@ export class TerminalService {
     this.publishListing(shell.conversationId);
   }
 
+  private rememberExitedStandalone(terminalId: string, output: string, exitCode: number) {
+    this.exitedStandalone.set(terminalId, { output, exitCode });
+    while (this.exitedStandalone.size > EXITED_STANDALONE_LIMIT) {
+      const oldest = this.exitedStandalone.keys().next().value;
+      if (oldest !== undefined) this.exitedStandalone.delete(oldest);
+    }
+  }
+
   private ended(shell: Shell, exitCode: number) {
     if (shell.printsSecret) this.show(shell, shell.printsSecret.masked(shell.heldOutput, false).shown);
+    const finalOutput = shell.outlivesItsSocket ? replayedOutput(shell) : null;
     shell.child?.terminal?.close();
     shell.job?.close();
     shell.job = null;
     this.shells.delete(shell.id);
     this.unsavedScrollback.delete(shell);
     this.removeFromTab(shell);
+    if (finalOutput !== null && !this.stopping) this.rememberExitedStandalone(shell.id, finalOutput, exitCode);
     this.publishToShell(shell, { type: "terminal.exited", terminalId: shell.id, exitCode });
     if (shell.conversationId !== null) this.publishListing(shell.conversationId);
   }
@@ -718,6 +749,13 @@ export class TerminalService {
   }
 
   private publishToShell(shell: Shell, message: ServerMessage) {
+    if (shell.followers) {
+      for (const socket of [...shell.followers]) {
+        if (this.hub.isConnected(socket)) this.hub.send(socket, message);
+        else shell.followers.delete(socket);
+      }
+      return;
+    }
     if (shell.ownerSocket) {
       if (this.hub.isConnected(shell.ownerSocket)) this.hub.send(shell.ownerSocket, message);
       return;

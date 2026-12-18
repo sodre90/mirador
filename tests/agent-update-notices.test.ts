@@ -217,6 +217,32 @@ test("an update that finished is heard of, one that failed is not", async () => 
   expect(heard).toEqual(["claude"]);
 });
 
+test("runningAgentUpdates lists standalone updates while running and clears them on exit", async () => {
+  const { conversations } = setUp("codex");
+  expect(conversations.runningAgentUpdates()).toEqual([]);
+
+  const first = Promise.withResolvers<number>();
+  conversations.whileUpdatingAgent("codex", program, () => ({ terminalId: "term-1", exited: first.promise }), "p-codex");
+  expect(conversations.runningAgentUpdates()).toEqual([{ harness: "codex", program, profileId: "p-codex", terminalId: "term-1" }]);
+
+  // An update started without a standalone terminalId/profileId is not listed as a followable standalone update.
+  const withoutTerminal = Promise.withResolvers<number>();
+  conversations.whileUpdatingAgent("claude", "/bin/claude", () => ({ exited: withoutTerminal.promise }));
+  expect(conversations.runningAgentUpdates()).toEqual([{ harness: "codex", program, profileId: "p-codex", terminalId: "term-1" }]);
+
+  first.resolve(0);
+  await waitFor(() => conversations.runningAgentUpdates().length === 0);
+
+  const failing = Promise.withResolvers<number>();
+  conversations.whileUpdatingAgent("codex", program, () => ({ terminalId: "term-2", exited: failing.promise }), "p-codex");
+  expect(conversations.runningAgentUpdates()).toEqual([{ harness: "codex", program, profileId: "p-codex", terminalId: "term-2" }]);
+  failing.resolve(2);
+  await waitFor(() => conversations.runningAgentUpdates().length === 0);
+
+  withoutTerminal.resolve(1);
+  await withoutTerminal.promise;
+});
+
 test("an agent without a notice in the conversation has no updater to run from it", async () => {
   const { conversations } = setUp("codex");
   const conversation = conversations.create("w1");

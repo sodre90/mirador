@@ -1,3 +1,4 @@
+import { existsSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -15,6 +16,9 @@ const hostEnvironment: Record<string, string> = {};
 const host = new TestHost({ environment: hostEnvironment });
 
 let updatableCodex: string;
+let slowCodex: string;
+let slowCodexGate: string;
+let slowCodexVersion: string;
 let updatableClaude: string;
 test.beforeAll(async () => {
   await new Promise<void>((resolve) => releases.listen(0, "127.0.0.1", resolve));
@@ -24,6 +28,14 @@ test.beforeAll(async () => {
     OLD_CODEX_VERSION,
     NEW_CODEX_VERSION,
     VERSION_FILE: join(host.root, "updatable-codex-version"),
+  });
+  slowCodexGate = join(host.root, "slow-codex-gate");
+  slowCodexVersion = join(host.root, "slow-codex-version");
+  slowCodex = writeCompiledBunProgram(host.root, "slow-codex", join(import.meta.dirname, "updatable-codex.ts"), {
+    OLD_CODEX_VERSION,
+    NEW_CODEX_VERSION,
+    VERSION_FILE: slowCodexVersion,
+    GATE_FILE: slowCodexGate,
   });
   updatableClaude = writeCompiledBunProgram(host.root, "updatable-claude", join(import.meta.dirname, "updatable-claude.ts"), {
     OLD_CLAUDE_VERSION,
@@ -78,4 +90,67 @@ test("updating Claude Code from Settings › Host shows the new version it runs"
   const panel = reopened.locator(".agent-update-panel");
   await expect(panel.getByRole("status")).toHaveText("The update finished.");
   await expect(reopened.locator(".claude-program-found")).toHaveText(`Runs ${updatableClaude}, ${NEW_CLAUDE_VERSION} (Claude Code)`);
+});
+
+test("reloading or reconnecting keeps a running agent update alive and Settings › Host follows it to its end", async ({ page }) => {
+  let dropConnection: (() => void) | null = null;
+  let blockReconnect = false;
+  await page.routeWebSocket(/\/ws\?/, (socket) => {
+    if (blockReconnect) return void socket.close();
+    const server = socket.connectToServer();
+    socket.onMessage((message) => server.send(message));
+    server.onMessage((message) => socket.send(message));
+    dropConnection = () => {
+      server.close();
+      socket.close();
+    };
+  });
+
+  await signIn(page, host);
+  const profiles = await createProfile(page, "slow codex", `CODEX_PATH=${slowCodex}`, "", "Codex");
+  await profiles.getByRole("button", { name: "Close" }).click();
+
+  let settings = await openSettings(page, "Host");
+  let row = settings.locator(".agent-program", { hasText: slowCodex });
+  await expect(row.locator(".agent-program-version")).toHaveText(`Codex ${OLD_CODEX_VERSION}`);
+  await row.getByRole("button", { name: "Update" }).click();
+
+  let panel = settings.locator(".agent-update-panel");
+  await expect(panel.getByRole("region", { name: "Codex update" }).locator(".xterm-rows")).toContainText("Downloading Codex…");
+  await expect(panel.getByRole("status")).toHaveText("Updating Codex…");
+
+  await test.step("closing and reopening Settings keeps following the running update", async () => {
+    await settings.getByRole("button", { name: "Close" }).first().click();
+    settings = await openSettings(page, "Host");
+    panel = settings.locator(".agent-update-panel");
+    await expect(panel.getByRole("region", { name: "Codex update" }).locator(".xterm-rows")).toContainText("Downloading Codex…");
+    await expect(panel.getByRole("status")).toHaveText("Updating Codex…");
+    await expect(panel.getByRole("button", { name: "Close" })).toBeDisabled();
+  });
+
+  await test.step("reloading the page keeps the updater running and reopening Settings › Host replays and follows it", async () => {
+    await page.reload();
+    settings = await openSettings(page, "Host");
+    panel = settings.locator(".agent-update-panel");
+    await expect(panel.getByRole("region", { name: "Codex update" }).locator(".xterm-rows")).toContainText("Downloading Codex…");
+    await expect(panel.getByRole("status")).toHaveText("Updating Codex…");
+    await expect(settings.locator(".agent-program button", { hasText: "Update" }).first()).toBeDisabled();
+  });
+
+  await test.step("dropping and reconnecting the socket while the updater finishes still replays its output and exit in the open panel", async () => {
+    blockReconnect = true;
+    dropConnection?.();
+    writeFileSync(slowCodexGate, "go");
+    await expect.poll(() => existsSync(slowCodexVersion), "the updater finished on the host while the socket was down").toBe(true);
+    blockReconnect = false;
+
+    await expect(panel.getByRole("region", { name: "Codex update" }).locator(".xterm-rows")).toContainText(`Updated Codex to ${NEW_CODEX_VERSION}`);
+    await expect(panel.getByRole("status")).toHaveText("The update finished.");
+    await panel.getByRole("button", { name: "Close" }).click();
+    await expect(panel).toHaveCount(0);
+
+    row = settings.locator(".agent-program", { hasText: slowCodex });
+    await expect(row.locator(".agent-program-version")).toHaveText(`Codex ${NEW_CODEX_VERSION}`);
+    await expect(row.locator(".agent-program-newer")).toHaveCount(0);
+  });
 });

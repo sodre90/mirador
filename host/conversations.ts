@@ -188,7 +188,7 @@ import { claudeTranscript, claudeTranscriptEndAt, claudeTranscriptFile, lastAnsw
 import { claudeTranscriptPaths, codexSessionFile, deepseekSessionExists, distinctSessionLaunches, messageSnippetOf, openOpencodeDatabase, opencodeDatabasePath, opencodeHoldsSession, sessionStoreKeyFor, vibeSessionPath } from "./session-transcripts.ts";
 import { UserCommandRunner } from "./user-commands.ts";
 import { AgentReleases } from "./agent-updates.ts";
-import { isUpdatableHarness, type UpdatableHarness } from "../shared/agent-updates.ts";
+import { isUpdatableHarness, type RunningAgentUpdate, type UpdatableHarness } from "../shared/agent-updates.ts";
 import { commandShell, shellInvocation } from "./command-shell.ts";
 import { isInWorktreesDirectory, Worktrees, workingCopyOf } from "./worktrees.ts";
 import { ConversationSessions } from "./conversation-sessions.ts";
@@ -705,6 +705,8 @@ export class ConversationService {
   private readonly asksWaitedOn = new Map<string, PendingAsk>();
   private readonly commands = new UserCommandRunner();
   private readonly agentsBeingUpdated = new Set<UpdatableHarness>();
+  /** Standalone agent updaters running from Settings › Host, by harness, so a reopened panel can follow them. */
+  private readonly runningStandaloneUpdates = new Map<UpdatableHarness, RunningAgentUpdate>();
   private readonly subagentUsageReader = new SubagentUsageReader();
   private readonly claudeRequestLog = new ClaudeRequestLog();
   private readonly promptCacheKeepAlive: PromptCacheKeepAlive;
@@ -4775,14 +4777,32 @@ export class ConversationService {
     }
   }
 
+  /** Standalone agent updaters currently running from Settings › Host, in start order. */
+  runningAgentUpdates(): RunningAgentUpdate[] {
+    return [...this.runningStandaloneUpdates.values()];
+  }
+
   /** Runs the agent's updater that `start` opens unless another of that agent's runs, which it would race; see claimAgentUpdate. */
-  whileUpdatingAgent<Opened extends { exited: Promise<number> }>(harness: UpdatableHarness, program: string, start: () => Opened): Opened {
+  whileUpdatingAgent<Opened extends { exited: Promise<number>; terminalId?: string }>(
+    harness: UpdatableHarness,
+    program: string,
+    start: () => Opened,
+    profileId?: string,
+  ): Opened {
     const ended = this.claimAgentUpdate(harness, program);
     try {
       const opened = start();
-      void opened.exited.then(ended, () => ended(null));
+      if (opened.terminalId && profileId) {
+        this.runningStandaloneUpdates.set(harness, { harness, program, profileId, terminalId: opened.terminalId });
+      }
+      const finish = (exitCode: number | null) => {
+        this.runningStandaloneUpdates.delete(harness);
+        ended(exitCode);
+      };
+      void opened.exited.then(finish, () => finish(null));
       return opened;
     } catch (error) {
+      this.runningStandaloneUpdates.delete(harness);
       ended(null);
       throw error;
     }

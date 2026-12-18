@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AgentProgram } from "../shared/agent-updates.ts";
+import type { AgentProgram, UpdatableHarness } from "../shared/agent-updates.ts";
 import { harnessLabels } from "../shared/model.ts";
 import { setAgentUpdateNotices, useAgentsWithoutUpdateNotices } from "./agent-update-notices.ts";
 import { connection } from "./connection.ts";
@@ -19,14 +19,34 @@ const programKey = ({ harness, program }: AgentProgram) => `${harness} ${program
 const lookUpPrograms = () =>
   connection.sendAndAwait(
     (requestId) => ({ type: "agents.look-up-programs", requestId }),
-    (message, requestId) => (message.type === "agents.programs" && message.requestId === requestId ? message.programs : undefined),
+    (message, requestId) =>
+      message.type === "agents.programs" && message.requestId === requestId
+        ? { programs: message.programs, runningUpdates: message.runningUpdates ?? [] }
+        : undefined,
   );
+
+type ActiveUpdate =
+  | { kind: "start"; harness: UpdatableHarness; profileId: string }
+  | { kind: "follow"; harness: UpdatableHarness; profileId: string; terminalId: string };
 
 /** Each agent program the profiles run, at its version, with the newer release out and a button that runs its updater. */
 export function AgentUpdateSettings() {
   const [programs, setPrograms] = useState<AgentProgram[] | null>(null);
-  const [updating, setUpdating] = useState<AgentProgram | null>(null);
-  const lookUp = useCallback(() => lookUpPrograms().then(setPrograms, () => setPrograms([])), []);
+  const [updating, setUpdating] = useState<ActiveUpdate | null>(null);
+  const lookUp = useCallback(
+    () =>
+      lookUpPrograms().then(
+        ({ programs: listed, runningUpdates }) => {
+          setPrograms(listed);
+          const followed = runningUpdates[0];
+          if (followed) {
+            setUpdating((current) => current ?? { kind: "follow", harness: followed.harness, profileId: followed.profileId, terminalId: followed.terminalId });
+          }
+        },
+        () => setPrograms([]),
+      ),
+    [],
+  );
   useEffect(() => void lookUp(), [lookUp]);
   const updated = () => {
     setUpdating(null);
@@ -41,11 +61,16 @@ export function AgentUpdateSettings() {
       ) : (
         <ul className="agent-programs">
           {programs.map((agent) => (
-            <AgentProgramRow key={programKey(agent)} agent={agent} updateBusy={updating !== null} onUpdate={() => setUpdating(agent)} />
+            <AgentProgramRow
+              key={programKey(agent)}
+              agent={agent}
+              updateBusy={updating !== null}
+              onUpdate={() => setUpdating({ kind: "start", harness: agent.harness, profileId: agent.profileId })}
+            />
           ))}
         </ul>
       )}
-      {updating && <AgentUpdatePanel agent={updating} onClose={updated} />}
+      {updating && <AgentUpdatePanel key={updating.kind === "follow" ? updating.terminalId : updating.profileId} update={updating} onClose={updated} />}
     </SettingsSection>
   );
 }
@@ -74,47 +99,54 @@ function AgentProgramRow({ agent, updateBusy, onUpdate }: { agent: AgentProgram;
 type UpdateRun = { stage: "starting" } | { stage: "failed"; error: string } | { stage: "running"; terminalId: string } | { stage: "ended"; terminalId: string; exitCode: number };
 
 /**
- * The agent's updater in a terminal, which stays to read once it ends. Leaving it while it runs lets it finish, since an
- * install cut short can leave the agent without a working program; only one that has not started yet is closed.
+ * The agent's updater in a terminal, which stays to read once it ends. Leaving it while it runs lets it finish on the
+ * host, since an install cut short can leave the agent without a working program; reopening Settings follows it again.
  */
-function AgentUpdatePanel({ agent, onClose }: { agent: AgentProgram; onClose: () => void }) {
-  const label = harnessLabels[agent.harness];
-  const [run, setRun] = useState<UpdateRun>({ stage: "starting" });
+function AgentUpdatePanel({ update, onClose }: { update: ActiveUpdate; onClose: () => void }) {
+  const label = harnessLabels[update.harness];
+  const [run, setRun] = useState<UpdateRun>(() => (update.kind === "follow" ? { stage: "running", terminalId: update.terminalId } : { stage: "starting" }));
   const [focus, setFocus] = useState<{ terminalId: string } | undefined>(undefined);
-  const running = useRef<string | null>(null);
+  const running = useRef<string | null>(update.kind === "follow" ? update.terminalId : null);
   const events = useRef<TerminalEvents>({ command: () => {}, focused: () => {} });
+  const followTerminalId = update.kind === "follow" ? update.terminalId : null;
 
   useEffect(() => {
     let left = false;
-    connection
-      .sendAndAwait(
-        (requestId) => ({ type: "terminal.open-agent-update", requestId, profileId: agent.profileId, columns: UPDATE_COLUMNS, rows: UPDATE_ROWS }),
-        (message, requestId) => {
-          if (message.type === "agent-update.started" && message.requestId === requestId) return { ok: true as const, terminalId: message.terminalId };
-          if (message.type === "agent-update.failed" && message.requestId === requestId) return { ok: false as const, error: hostErrorText(message) };
-          return undefined;
-        },
-      )
-      .then(
-        (opened) => {
-          if (left) return opened.ok && connection.send({ type: "terminal.close", terminalId: opened.terminalId });
-          if (!opened.ok) return setRun({ stage: "failed", error: opened.error });
-          running.current = opened.terminalId;
-          setRun({ stage: "running", terminalId: opened.terminalId });
-          setFocus({ terminalId: opened.terminalId });
-        },
-        (caught) => !left && setRun({ stage: "failed", error: caught instanceof Error ? caught.message : String(caught) }),
-      );
     const stopListening = connection.onMessage((message) => {
       if (message.type !== "terminal.exited" || message.terminalId !== running.current) return;
       running.current = null;
       setRun({ stage: "ended", terminalId: message.terminalId, exitCode: message.exitCode });
     });
+    const stopStatus = connection.onStatus((status) => {
+      if (status === "open" && running.current) connection.send({ type: "terminal.replay", terminalId: running.current });
+    });
+    if (update.kind === "start") {
+      connection
+        .sendAndAwait(
+          (requestId) => ({ type: "terminal.open-agent-update", requestId, profileId: update.profileId, columns: UPDATE_COLUMNS, rows: UPDATE_ROWS }),
+          (message, requestId) => {
+            if (message.type === "agent-update.started" && message.requestId === requestId) return { ok: true as const, terminalId: message.terminalId };
+            if (message.type === "agent-update.failed" && message.requestId === requestId) return { ok: false as const, error: hostErrorText(message) };
+            return undefined;
+          },
+        )
+        .then(
+          (opened) => {
+            if (left) return;
+            if (!opened.ok) return setRun({ stage: "failed", error: opened.error });
+            running.current = opened.terminalId;
+            setRun({ stage: "running", terminalId: opened.terminalId });
+            setFocus({ terminalId: opened.terminalId });
+          },
+          (caught) => !left && setRun({ stage: "failed", error: caught instanceof Error ? caught.message : String(caught) }),
+        );
+    }
     return () => {
       left = true;
       stopListening();
+      stopStatus();
     };
-  }, [agent.profileId]);
+  }, [update.kind, update.profileId, followTerminalId]);
 
   return (
     <div className="agent-update-panel">
