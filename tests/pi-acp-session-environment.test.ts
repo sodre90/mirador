@@ -33,6 +33,15 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 });
 `;
 
+/**
+ * Mirador starts pi-acp without its startup notes and its check for a newer pi (piAcpEnvironment in
+ * host/acp/harnesses.ts): each would run another program, pi --version or npm, while a session starts.
+ */
+const asMiradorStartsIt = { PI_ACP_QUIET_STARTUP: "true", PI_ACP_UPDATE_CHECK: "off" };
+
+/** Well under the test's own timeout, so a call left unanswered fails naming its method, and pi-acp is stopped. */
+const answerWithinMs = 10_000;
+
 type Answer = { result?: { sessionId?: string }; error?: unknown };
 
 /** pi-acp over its stdio, as a client calls it: each call answered by its id. */
@@ -46,7 +55,13 @@ function piAcpWith(environment: Record<string, string | undefined>) {
   let lastId = 0;
   const call = (method: string, params: object) => {
     const id = ++lastId;
-    const answered = new Promise<Answer>((resolve) => waiting.set(id, resolve));
+    const answered = new Promise<Answer>((resolve, reject) => {
+      const giveUp = setTimeout(() => reject(new Error(`pi-acp gave no answer to ${method} in ${answerWithinMs} ms`)), answerWithinMs);
+      waiting.set(id, (answer) => {
+        clearTimeout(giveUp);
+        resolve(answer);
+      });
+    });
     agent.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
     return answered;
   };
@@ -56,7 +71,7 @@ function piAcpWith(environment: Record<string, string | undefined>) {
 test("pi-acp starts pi with the variables a session's _meta.env gives, as the session starts and as it is loaded again, and with none where it gives none", async () => {
   const cwd = join(scratch, "work");
   mkdirSync(cwd);
-  const agent = piAcpWith({ ...process.env, HOME: scratch, USERPROFILE: scratch, PI_ACP_PI_COMMAND: fakeProgram(scratch, "pi", standInPi) });
+  const agent = piAcpWith({ ...process.env, ...asMiradorStartsIt, HOME: scratch, USERPROFILE: scratch, PI_ACP_PI_COMMAND: fakeProgram(scratch, "pi", standInPi) });
   try {
     await agent.call("initialize", { protocolVersion: 1, clientCapabilities: {} });
     const started = await agent.call("session/new", { cwd, mcpServers: [], _meta: { env: { MIRADOR_GIVEN: "as it started" } } });
