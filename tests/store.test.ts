@@ -854,12 +854,14 @@ describe("Store", () => {
     expect(store.pluginUpdateMode()).toBe("ask");
     expect(store.pluginUpdatesByItself()).toEqual({});
     expect(store.pluginUpdatesUndone()).toEqual({});
+    expect(store.pluginUpdatesCatchingUp()).toEqual([]);
     expect(store.miradorStartedAs()).toBeNull();
     store.setPluginUpdateMode("with-mirador");
     store.setPluginUpdatesByItself("review", false);
     store.setPluginUpdatesByItself("counter", true);
     store.rememberPluginUpdateUndone("review", "1.0.12");
     store.rememberPluginUpdateUndone("counter", "2.0.0", "didnt-load");
+    store.setPluginUpdatesCatchingUp(["review", "counter", "review", ""]);
     store.rememberMiradorStartedAs("0.9.0");
     store.close();
     const reopened = new Store(path);
@@ -867,6 +869,11 @@ describe("Store", () => {
     expect(reopened.pluginUpdatesByItself()).toEqual({ review: false, counter: true });
     expect(reopened.pluginUpdatesUndone()).toEqual({ review: "1.0.12", counter: "2.0.0" });
     expect(reopened.pluginUpdatesThatDidntLoad()).toEqual({ counter: "2.0.0" });
+    expect(reopened.pluginUpdatesCatchingUp()).toEqual(["review", "counter"]);
+    reopened.forgetPluginUpdateChoices("review");
+    expect(reopened.pluginUpdatesCatchingUp()).toEqual(["counter"]);
+    reopened.setPluginUpdatesCatchingUp([]);
+    expect(reopened.pluginUpdatesCatchingUp()).toEqual([]);
     reopened.rememberPluginUpdateUndone("counter", "2.0.0");
     expect(reopened.pluginUpdatesThatDidntLoad(), "undone by the user since").toEqual({});
     expect(reopened.miradorStartedAs()).toBe("0.9.0");

@@ -1658,6 +1658,23 @@ export class Store {
     this.setSetting("plugin_updates_by_itself", JSON.stringify(byItself));
     this.setSetting("plugin_updates_undone", JSON.stringify(undone));
     this.setSetting("plugin_updates_didnt_load", JSON.stringify(didntLoad));
+    const catchingUp = this.pluginUpdatesCatchingUp();
+    if (catchingUp.includes(folder)) this.setPluginUpdatesCatchingUp(catchingUp.filter((each) => each !== folder));
+  }
+
+  /** Plugin folders waiting to catch up at the next restart after a start that brought a newer Mirador. */
+  pluginUpdatesCatchingUp(): string[] {
+    try {
+      const parsed: unknown = JSON.parse(this.setting("plugin_updates_catching_up") ?? "[]");
+      return Array.isArray(parsed) ? [...new Set(parsed.filter((value): value is string => typeof value === "string" && value !== ""))] : [];
+    } catch {
+      return [];
+    }
+  }
+
+  setPluginUpdatesCatchingUp(folders: string[]) {
+    const unique = [...new Set(folders.filter((folder) => folder !== ""))];
+    this.setSetting("plugin_updates_catching_up", unique.length > 0 ? JSON.stringify(unique) : null);
   }
 
   /** The Mirador version, or a checkout's commit, the host last started as; null before it ever recorded one. */

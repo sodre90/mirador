@@ -266,5 +266,52 @@ test("plugins ask before each update until the user lets them update by themselv
     counter = await detailsOf(plugins, "Counter");
     await expect(counter.locator(".plugin-upkeep dl")).toContainText("Version1.0.2");
     await expect(counter.locator(".plugin-upkeep dl")).toContainText(movedRepo);
+    await page.keyboard.press("Escape");
+  });
+
+  await test.step("with Mirador updates, an update first found right after a Mirador update says it installs at the next restart and goes in then, while a later one waits for another Mirador update", async () => {
+    const movedRepo = repoOf("counter-moved");
+    let plugins = await openPlugins(page);
+    await plugins.getByLabel("Plugin updates").selectOption({ label: "With Mirador updates" });
+    await expect(plugins.getByLabel("Plugin updates")).toHaveValue("with-mirador");
+    await page.keyboard.press("Escape");
+
+    // Simulate a Mirador update arriving right alongside Counter 1.0.3 (not pre-staged yet).
+    await host.stop();
+    execFileSync("bun", [
+      "-e",
+      `import { Database } from "bun:sqlite";
+       const db = new Database(process.argv[1]);
+       db.run("INSERT OR REPLACE INTO settings (key, value) VALUES ('mirador_started_as', ?)", ["commit 0000000000000000000000000000000000000000"]);
+       db.close();`,
+      join(host.dataDir, "state.sqlite"),
+    ]);
+    release("counter-moved", "1.0.3");
+    publishCatalog("1.0.3", movedRepo, [repoOf("counter")]);
+    await host.start();
+    await reloadFromRestartedHost(page);
+
+    plugins = await openPlugins(page);
+    let counter = await openPluginDetail(plugins, "Counter");
+    await expect(counter.getByText("Installs at the next restart."), "catches up at the next restart instead of waiting for another Mirador update").toBeVisible({ timeout: 60_000 });
+    await page.keyboard.press("Escape");
+
+    await restartAndReload(page);
+    await expect(updatedNotice(page).getByRole("listitem").filter({ hasText: "Counter" })).toHaveText("Updated Counter 1.0.2 → 1.0.3 Undo");
+
+    // A release published after that catch-up settles waits for the next Mirador update again.
+    release("counter-moved", "1.0.4");
+    publishCatalog("1.0.4", movedRepo, [repoOf("counter")]);
+    await restartAndReload(page);
+    plugins = await openPlugins(page);
+    counter = await openPluginDetail(plugins, "Counter");
+    await expect(counter.getByText("Installs with the next Mirador update.")).toBeVisible({ timeout: 60_000 });
+    await page.keyboard.press("Escape");
+
+    await restartAndReload(page);
+    await expect(updatedNotice(page)).toHaveCount(0);
+    plugins = await openPlugins(page);
+    counter = await detailsOf(plugins, "Counter");
+    await expect(counter.locator(".plugin-upkeep dl")).toContainText("Version1.0.3");
   });
 });

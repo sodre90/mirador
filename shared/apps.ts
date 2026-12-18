@@ -498,8 +498,10 @@ const PLUGIN_KINDS: readonly PluginKind[] = ["app", "canvas"];
 
 const isPluginApi = (api: unknown): api is number => typeof api === "number" && Number.isInteger(api) && api >= 1;
 
+const runsWithinApi = ({ api }: Pick<CatalogPlugin, "api">, maxApi: number) => !isPluginApi(api) || api <= maxApi;
+
 /** Whether this Mirador speaks the plugin API the release needs. */
-export const runsOnThisMirador = ({ api }: Pick<CatalogPlugin, "api">) => !isPluginApi(api) || api <= APP_PLUGIN_API;
+export const runsOnThisMirador = (plugin: Pick<CatalogPlugin, "api">) => runsWithinApi(plugin, APP_PLUGIN_API);
 
 const CATALOG_RELEASE_FIELDS = ["release", "commit", "api", "description", "tagline", "kinds", "icon", "screenshots"] as const;
 
@@ -512,12 +514,17 @@ function isOlderCatalogRelease(value: unknown): value is OlderCatalogRelease {
 }
 
 /** The entry at its newest release that runs on this Mirador, as that release describes itself; at its own release when none does. */
-function atNewestThatRuns({ older, ...entry }: CatalogPlugin & { older?: unknown }): CatalogPlugin {
-  if (runsOnThisMirador(entry) || !Array.isArray(older)) return entry;
-  const [newest] = older.filter(isOlderCatalogRelease).filter(runsOnThisMirador).sort((one, other) => newestFirst(one.release, other.release));
+function atNewestThatRuns({ older, ...entry }: CatalogPlugin & { older?: unknown }, maxApi = APP_PLUGIN_API): CatalogPlugin {
+  if (runsWithinApi(entry, maxApi) || !Array.isArray(older)) return entry;
+  const [newest] = older
+    .filter(isOlderCatalogRelease)
+    .filter((release) => runsWithinApi(release, maxApi))
+    .sort((one, other) => newestFirst(one.release, other.release));
   if (!newest) return entry;
   return { ...entry, ...Object.fromEntries(CATALOG_RELEASE_FIELDS.flatMap((field) => (newest[field] === undefined ? [] : [[field, newest[field]]]))) };
 }
+
+const withoutOlder = ({ older: _older, ...entry }: CatalogPlugin & { older?: unknown }): CatalogPlugin => entry;
 
 const isRepoAddress = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
 
@@ -580,9 +587,15 @@ export function revokedReleasesOf(catalog: unknown): RevokedRelease[] {
 export const isCommit = (commit: unknown): commit is string => typeof commit === "string" && /^[0-9a-f]{40}$/.test(commit);
 
 /** The catalog's plugins, each at its newest release that runs on this Mirador, leaving out entries this Mirador can't read, as a newer catalog may have. */
-export function catalogPluginsOf(catalog: unknown): CatalogPlugin[] | null {
+export function catalogPluginsOf(catalog: unknown, maxApi = APP_PLUGIN_API): CatalogPlugin[] | null {
   const plugins = (catalog as { plugins?: unknown } | null)?.plugins;
-  return Array.isArray(plugins) ? plugins.filter(isCatalogPlugin).map(atNewestThatRuns).map(withShowableExtras) : null;
+  return Array.isArray(plugins) ? plugins.filter(isCatalogPlugin).map((entry) => atNewestThatRuns(entry, maxApi)).map(withShowableExtras) : null;
+}
+
+/** The catalog's plugins at each entry's newest release, before falling back to `older` for this Mirador's plugin API. */
+export function latestCatalogPluginsOf(catalog: unknown): CatalogPlugin[] | null {
+  const plugins = (catalog as { plugins?: unknown } | null)?.plugins;
+  return Array.isArray(plugins) ? plugins.filter(isCatalogPlugin).map(withoutOlder).map(withShowableExtras) : null;
 }
 
 /** A commit an update would bring. */
@@ -640,6 +653,8 @@ export interface PluginUpdate extends PluginNews {
   from: string;
   /** Cloned and built, waiting in the ready folder to go in at a start the plugin update mode says. */
   ready: boolean;
+  /** When ready in "with-mirador" mode, goes in at the next restart to catch up with the Mirador update that just started. */
+  appliesAtNextStart?: boolean;
   /** Why it waits for the user instead; null when it is ready, being prepared, or the mode is "ask". */
   heldBack: PluginUpdateHeldBack | null;
 }
@@ -1310,6 +1325,29 @@ const haveDistinctIds = (settings: { id: string }[]) => new Set(settings.map(({ 
 
 /** A release number as plugins give it: x.y.z, nothing after. */
 export const isPluginVersion = (version: unknown): version is string => typeof version === "string" && /^\d+\.\d+\.\d+$/.test(version);
+
+/**
+ * What a release for a newer plugin API needs in plugin.json to be cloned and built ahead of a Mirador update: a newer
+ * API may add manifest fields this Mirador doesn't recognise yet, so the newer Mirador runs `isPluginManifest` before
+ * swapping it in.
+ */
+export function isFutureApiManifest(value: unknown, maxApi = APP_PLUGIN_API): value is PluginManifest {
+  if (typeof value !== "object" || value === null) return false;
+  const { name, title, version, api, app, canvas, build } = value as Partial<PluginManifest>;
+  return (
+    typeof name === "string" &&
+    /^[a-z0-9][a-z0-9-]*$/.test(name) &&
+    typeof title === "string" &&
+    isPluginVersion(version) &&
+    typeof api === "number" &&
+    Number.isInteger(api) &&
+    api > maxApi &&
+    (app !== undefined || canvas !== undefined) &&
+    (app === undefined || isHostAndView(app)) &&
+    (canvas === undefined || isHostAndView(canvas)) &&
+    (build === undefined || typeof build === "string")
+  );
+}
 
 export function isPluginManifest(value: unknown): value is PluginManifest {
   if (typeof value !== "object" || value === null) return false;

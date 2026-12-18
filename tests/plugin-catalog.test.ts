@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { APP_PLUGIN_API, catalogPluginsOf, revokedReleasesOf, type PluginKind } from "../shared/apps.ts";
+import { APP_PLUGIN_API, catalogPluginsOf, latestCatalogPluginsOf, revokedReleasesOf, type PluginKind } from "../shared/apps.ts";
 import { offeredPluginsGuidance } from "../host/canvas/guidance.ts";
 import { answerPluginsList, PluginCatalog, revokedWhileRunning } from "../host/plugin-catalog.ts";
 import { HostProblemError, type HostProblem } from "../shared/host-problems.ts";
@@ -62,6 +62,7 @@ test("the catalog has each plugin at its newest release this Mirador runs, descr
   expect(catalogPluginsOf({ plugins: [{ ...newest, older: [earlier, { ...previous, release: "1.9.0", api: needsNewerMirador }, previous] }] })).toEqual([{ ...newest, ...previous }]);
   const { release, commit, api } = previous;
   expect(catalogPluginsOf({ plugins: [{ ...newest, older: [{ release, commit, api }] }] }), "a field it leaves out is the entry's").toEqual([{ ...newest, release, commit, api }]);
+  expect(latestCatalogPluginsOf({ plugins: [{ ...newest, older: [previous] }] }), "latest keeps the top-level release before older fallback").toEqual([newest]);
 });
 
 test("an older release the catalog doesn't name in full, by version, commit and plugin API, is never taken, and it can't change which plugin the entry is", () => {
@@ -179,7 +180,29 @@ test("tells change listeners when a plugin's pin moves, even when revocations st
   await catalog.refresh();
   expect(revocationsTold, "a repo migration doesn't fire revocation listeners").toBe(0);
   expect(changesTold, "a repo migration fires change listeners so existing clones recount and heal").toBe(3);
+
+  served = { plugins: [{ ...newest, older: [previous] }, checklist] };
+  await catalog.refresh();
+  expect(catalog.all.find(({ name }) => name === "media")?.release).toBe("1.1.4");
+  expect(catalog.latest.find(({ name }) => name === "media")?.release).toBe("2.0.0");
+  const beforeLatestMove = changesTold;
+  served = { plugins: [{ ...newest, release: "2.1.0", commit: "d".repeat(40), older: [previous] }, checklist] };
+  await catalog.refresh();
+  expect(changesTold, "moving the future-API top-level pin fires change listeners even while older stays the same").toBe(beforeLatestMove + 1);
+  expect(catalog.latest.find(({ name }) => name === "media")?.release).toBe("2.1.0");
   served = { plugins: [media, checklist] };
+});
+
+test("tracks whether the catalog was fetched since startup, treating a catalog without a URL as already refreshed", async () => {
+  expect(new PluginCatalog(new Store(":memory:"), null, () => false).refreshed).toBe(true);
+  const catalog = new PluginCatalog(new Store(":memory:"), url, () => false);
+  expect(catalog.refreshed).toBe(false);
+  served = null;
+  await catalog.refresh();
+  expect(catalog.refreshed, "a failed fetch doesn't count as refreshed").toBe(false);
+  served = { plugins: [media, checklist] };
+  await catalog.refresh();
+  expect(catalog.refreshed).toBe(true);
 });
 
 test("a plugin running since the start at a release revoked since is named once, with why; one at a commit that's fine, or not in git, isn't", () => {

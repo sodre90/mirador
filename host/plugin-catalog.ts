@@ -1,5 +1,5 @@
 import { basename } from "node:path";
-import { catalogPluginsOf, revokedReleasesOf, runsOnThisMirador, type CatalogPlugin, type RevokedPlugin, type RevokedRelease } from "../shared/apps.ts";
+import { catalogPluginsOf, latestCatalogPluginsOf, revokedReleasesOf, runsOnThisMirador, type CatalogPlugin, type RevokedPlugin, type RevokedRelease } from "../shared/apps.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
 import { shownProblemOf, withoutCredentials, type InstalledPlugins, type Revocations } from "./apps/installed-plugins.ts";
 import { messageOf } from "./apps/plugins.ts";
@@ -18,7 +18,9 @@ export interface PluginScreenshotImage {
 /** The official plugins and the releases revoked, as the catalog lists them; the last one fetched stands while Mirador can't fetch it. */
 export class PluginCatalog implements Revocations {
   private plugins: CatalogPlugin[];
+  private latestPlugins: CatalogPlugin[];
   private revoked: RevokedRelease[];
+  private hasRefreshed = false;
   private readonly revocationListeners: (() => void)[] = [];
   private readonly changeListeners: (() => void)[] = [];
   /** Pictures fetched once and kept while the host runs, so the page loads them from the host however it blocks other sites' images. */
@@ -31,6 +33,7 @@ export class PluginCatalog implements Revocations {
   ) {
     const stored = store.pluginCatalog();
     this.plugins = catalogPluginsOf(stored) ?? [];
+    this.latestPlugins = latestCatalogPluginsOf(stored) ?? [];
     this.revoked = revokedReleasesOf(stored);
   }
 
@@ -51,6 +54,16 @@ export class PluginCatalog implements Revocations {
   /** Every official plugin, those that need a newer Mirador too, as their pins hold for the ones installed. */
   get all(): CatalogPlugin[] {
     return this.plugins;
+  }
+
+  /** Every official plugin at the newest release the catalog lists, before falling back to `older` for this Mirador's API. */
+  get latest(): CatalogPlugin[] {
+    return this.latestPlugins;
+  }
+
+  /** Whether the catalog was fetched since the host started, or has no remote URL to fetch. */
+  get refreshed(): boolean {
+    return this.url === null || this.hasRefreshed;
   }
 
   private get thatRun(): CatalogPlugin[] {
@@ -95,12 +108,17 @@ export class PluginCatalog implements Revocations {
       if (!response.ok) throw new Error(`it answered ${response.status}`);
       const catalog: unknown = await response.json();
       const plugins = catalogPluginsOf(catalog);
-      if (!plugins) throw new Error("it lists no plugins");
+      const latest = latestCatalogPluginsOf(catalog);
+      if (!plugins || !latest) throw new Error("it lists no plugins");
       const revoked = revokedReleasesOf(catalog);
       const revocationsChanged = JSON.stringify(revoked) !== JSON.stringify(this.revoked);
-      const pinsChanged = JSON.stringify(pinsOf(plugins)) !== JSON.stringify(pinsOf(this.plugins));
+      const pinsChanged =
+        JSON.stringify(pinsOf(plugins)) !== JSON.stringify(pinsOf(this.plugins)) ||
+        JSON.stringify(pinsOf(latest)) !== JSON.stringify(pinsOf(this.latestPlugins));
       this.plugins = plugins;
+      this.latestPlugins = latest;
       this.revoked = revoked;
+      this.hasRefreshed = true;
       this.store.savePluginCatalog(catalog);
       if (revocationsChanged) for (const listener of this.revocationListeners) listener();
       if (revocationsChanged || pinsChanged) for (const listener of this.changeListeners) listener();

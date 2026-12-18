@@ -199,7 +199,7 @@ function whenItGoesIn(found: FoundUpdate | undefined, mode: PluginUpdateMode): s
   if (mode === "ask" || !found) return null;
   if (found.heldBack) return words.heldBack[found.heldBack];
   if (!found.ready) return null;
-  return mode === "with-mirador" ? words.goesInWithMirador : words.goesInAtRestart;
+  return mode === "with-mirador" && !found.appliesAtNextStart ? words.goesInWithMirador : words.goesInAtRestart;
 }
 
 function PluginUpdate({ plugin, found, goesIn, startUpdating }: { plugin: PluginInfo; found: PluginNews | undefined; goesIn: string | null; startUpdating: boolean }) {

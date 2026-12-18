@@ -1,13 +1,13 @@
 import { existsSync, lstatSync, mkdirSync, readlinkSync, realpathSync, rmSync, statSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
-import { MAX_PLUGIN_ICON_BYTES, isPluginIcon, isPluginVersion, isTagline, type PluginKind, type PluginLook, type PluginManifest, type PluginManifestPicture, type PluginNews, type PluginInfo, type PluginOffer, type PluginSource, type PluginTool, type PluginUpdate, type TakenBackBecause } from "../../shared/apps.ts";
+import { APP_PLUGIN_API, MAX_PLUGIN_ICON_BYTES, isPluginIcon, isPluginVersion, isTagline, type PluginKind, type PluginLook, type PluginManifest, type PluginManifestPicture, type PluginNews, type PluginInfo, type PluginOffer, type PluginSource, type PluginTool, type PluginUpdate, type TakenBackBecause } from "../../shared/apps.ts";
 import { isNewerVersion, newestFirst } from "../../shared/newer-version.ts";
 import { environmentWithoutPrompts, GIT_WITHOUT_REPOSITORY_PROGRAMS, resolvedGit } from "../git-environment.ts";
 import { localImage } from "../local-images.ts";
 import { renameWhenFree } from "../rename-when-free.ts";
 import { parkedFolderOf, swapPlugin } from "./plugin-swaps.ts";
-import { AppProblem, messageOf, newerApiOf, pluginFiles, pluginFolders, readManifest, refuseUnversioned, type CanvasPlugin, type PluginLoadProblem } from "./plugins.ts";
+import { AppProblem, messageOf, newerApiOf, pluginFiles, pluginFolders, readManifest, readManifestForStaging, refuseUnversioned, type CanvasPlugin, type PluginLoadProblem } from "./plugins.ts";
 import { causeOf, HostProblemError, problemFieldsOf, type HostProblem } from "../../shared/host-problems.ts";
 import type { PluginPin } from "./ready-plugin-updates.ts";
 
@@ -212,10 +212,10 @@ async function releasesOf(url: string): Promise<string[]> {
 const taggedReleaseRef = (release: string) => `refs/tags/${releaseTag(release)}`;
 
 /** The newest of the releases, listed newest first, whose plugin.json names a plugin API this Mirador speaks; null when none does. */
-async function newestThatRuns(folder: string, releases: string[], refOf: (release: string) => string): Promise<string | null> {
+async function newestThatRuns(folder: string, releases: string[], refOf: (release: string) => string, maxApi = APP_PLUGIN_API): Promise<string | null> {
   for (const release of releases) {
     const manifest = parsedOrNull(await gitOutput(folder, ["show", `${refOf(release)}:plugin.json`]));
-    if (manifest !== null && newerApiOf(manifest) === null) return release;
+    if (manifest !== null && newerApiOf(manifest, maxApi) === null) return release;
   }
   return null;
 }
@@ -383,12 +383,12 @@ const newsOf = async (folder: string, release: string | null, rollsBack = false)
  * An official plugin's news: the release it is pinned to, once past the installed one, and never a newer tag nobody
  * read. A plugin at a release the catalog revoked gets the pin even when it is older, for the user to roll back to.
  */
-async function pinnedNews(folder: string, installed: string, pin: PluginPin, installedIsRevoked: boolean): Promise<PluginNews> {
+async function pinnedNews(folder: string, installed: string, pin: PluginPin, installedIsRevoked: boolean, maxApi = APP_PLUGIN_API): Promise<PluginNews> {
   const rollsBack = !isNewerVersion(pin.release, installed);
   if (rollsBack && !installedIsRevoked) return NO_NEWS;
   await fetchReleases(folder);
   await refuseUnlessFetchedAtPin(folder, pin);
-  return newsOf(folder, await newestThatRuns(folder, [pin.release], fetchedReleaseRef), rollsBack);
+  return newsOf(folder, await newestThatRuns(folder, [pin.release], fetchedReleaseRef, maxApi), rollsBack);
 }
 
 /** Every text in a problem, without credentials, as the page may show any of them. */
@@ -417,6 +417,17 @@ export type UpdatesByItself = (plugin: { folder: string; name: string | null; re
 export interface PluginPins {
   ofPlugin(plugin: { name: string | null; remote: string | null }): PluginPin | null;
   ofRepo(url: string): PluginPin | null;
+  /** The newest release the catalog pins for this plugin, even when it needs a newer Mirador. */
+  latestOfPlugin?(plugin: { name: string | null; remote: string | null }): PluginPin | null;
+}
+
+/** A newer release of an auto-updating plugin whose plugin API is newer than this Mirador speaks, to stage ahead of a Mirador update. */
+export interface FuturePluginUpdate {
+  folder: string;
+  title: string;
+  from: string;
+  release: string;
+  pin: PluginPin | null;
 }
 
 const NO_PINS: PluginPins = { ofPlugin: () => null, ofRepo: () => null };
@@ -470,6 +481,7 @@ export class InstalledPlugins {
     readonly folder: string,
     private readonly loadProblems: PluginLoadProblem[],
     private readonly loadedCanvases: CanvasPlugin[] = [],
+    private readonly maxApi = APP_PLUGIN_API,
   ) {
     this.staging = `${folder}-staging`;
     rmSync(this.staging, { recursive: true, force: true });
@@ -683,16 +695,18 @@ export class InstalledPlugins {
 
   /** What updating would bring: the newer release, or the commits on the plugin's branch it doesn't have yet. */
   news(folderName: string): Promise<PluginNews> {
+    return this.serializedNews(folderName, async () => {
+      await this.lastChange;
+      const folder = this.clonedPlugin(folderName);
+      const followed = await this.followed(folder);
+      if (followed.branch === null) return await this.releaseNews(folder, followed.remote, followed.release);
+      return { release: null, commits: await this.fetchedCommits(folder, followed.branch), rollsBack: false };
+    });
+  }
+
+  private serializedNews<T>(folderName: string, read: () => Promise<T>): Promise<T> {
     const previous = this.newsTail.get(folderName) ?? Promise.resolve();
-    const check = previous
-      .catch(() => {})
-      .then(async () => {
-        await this.lastChange;
-        const folder = this.clonedPlugin(folderName);
-        const followed = await this.followed(folder);
-        if (followed.branch === null) return await this.releaseNews(folder, followed.remote, followed.release);
-        return { release: null, commits: await this.fetchedCommits(folder, followed.branch), rollsBack: false };
-      });
+    const check = previous.catch(() => {}).then(read);
     this.newsTail.set(folderName, check);
     const clear = () => {
       if (this.newsTail.get(folderName) === check) this.newsTail.delete(folderName);
@@ -708,12 +722,12 @@ export class InstalledPlugins {
       const canonical = canonicalRepoFor(remote, pin);
       if (canonical !== remote) await pointOriginAt(folder, canonical);
       if (this.revocations.revocationOf(pin.commit) !== null) return NO_NEWS;
-      return pinnedNews(folder, installed, pin, this.revocations.revocationOf(await headOf(folder)) !== null);
+      return pinnedNews(folder, installed, pin, this.revocations.revocationOf(await headOf(folder)) !== null, this.maxApi);
     }
     const newer = (await releasesOf(remote)).filter((release) => isNewerVersion(release, installed));
     if (newer.length === 0) return NO_NEWS;
     await fetchReleases(folder);
-    return newsOf(folder, await newestThatRuns(folder, await this.unrevokedReleases(folder, newer), fetchedReleaseRef));
+    return newsOf(folder, await newestThatRuns(folder, await this.unrevokedReleases(folder, newer), fetchedReleaseRef, this.maxApi));
   }
 
   /** The fetched releases, in their order, but those at a commit the catalog revoked. */
@@ -732,34 +746,112 @@ export class InstalledPlugins {
     const fetched = await run(["git", ...GIT_WITHOUT_REPOSITORY_PROGRAMS, "fetch", "--quiet", "--no-tags", "origin", ref], folder, environmentWithoutPrompts(), GIT_GIVES_UP_AFTER_MS);
     if (!fetched.ok) throw new HostProblemError({ code: "git-fetch-failed", output: fetched.output });
     const [log, manifest] = await Promise.all([gitOutput(folder, ["log", "--format=%h%x09%s", "HEAD..FETCH_HEAD"]), gitOutput(folder, ["show", "FETCH_HEAD:plugin.json"])]);
-    return newerApiOf(parsedOrNull(manifest)) === null ? commitsOfLog(log ?? "") : [];
+    return newerApiOf(parsedOrNull(manifest), this.maxApi) === null ? commitsOfLog(log ?? "") : [];
   }
 
-  /** The plugins from git repos with news; one whose fetch fails, offline for one, keeps what was last found for it. */
-  async updatesFound(last: PluginUpdate[] | null): Promise<PluginUpdate[]> {
+  /** Like updatesFound, also reporting which folders were checked without failing. */
+  async findUpdates(last: PluginUpdate[] | null): Promise<{ found: PluginUpdate[]; checked: Set<string> }> {
     const fromGit = (await this.list()).flatMap(({ folder, title, source }) => (source.kind === "git" ? [{ folder, title, from: source.commit }] : []));
+    const checked = new Set<string>();
     const found = await Promise.all(
       fromGit.map(async ({ folder, title, from }) => {
         try {
-          return { folder, title: title ?? folder, from, ...(await this.news(folder)), ready: false, heldBack: null };
+          const news = await this.news(folder);
+          checked.add(folder);
+          return { folder, title: title ?? folder, from, ...news, ready: false, heldBack: null };
         } catch {
           return last?.find((update) => update.folder === folder) ?? null;
         }
       }),
     );
-    return found.filter((update): update is PluginUpdate => update !== null && (update.release !== null || update.commits.length > 0));
+    return {
+      found: found.filter((update): update is PluginUpdate => update !== null && (update.release !== null || update.commits.length > 0)),
+      checked,
+    };
+  }
+
+  /** The plugins from git repos with news; one whose fetch fails, offline for one, keeps what was last found for it. */
+  async updatesFound(last: PluginUpdate[] | null): Promise<PluginUpdate[]> {
+    return (await this.findUpdates(last)).found;
+  }
+
+  /**
+   * Newer releases of auto-updating plugins that need a newer plugin API than this Mirador speaks, to stage ahead of a
+   * Mirador update. Plugins that already have a compatible update in `skipFolders` keep that one first.
+   */
+  async futureUpdatesFound(skipFolders: ReadonlySet<string>): Promise<FuturePluginUpdate[]> {
+    const candidates = (await this.list()).filter(
+      (plugin) =>
+        !skipFolders.has(plugin.folder) &&
+        plugin.updatesByItself &&
+        plugin.source.kind === "git" &&
+        plugin.source.branch === null &&
+        plugin.source.release !== null,
+    );
+    const found = await Promise.all(
+      candidates.map((plugin) =>
+        this.serializedNews(plugin.folder, async (): Promise<FuturePluginUpdate | null> => {
+          await this.lastChange;
+          const folder = this.clonedPlugin(plugin.folder);
+          const followed = await this.followed(folder);
+          if (followed.branch !== null) return null;
+          const { name } = await manifestFields(folder);
+          const from = plugin.source.kind === "git" ? plugin.source.commit : "";
+          const title = plugin.title ?? plugin.folder;
+          const latestPin = this.pins.latestOfPlugin
+            ? this.pins.latestOfPlugin({ name, remote: followed.remote })
+            : this.pins.ofPlugin({ name, remote: followed.remote });
+          if (latestPin) {
+            if (!isNewerVersion(latestPin.release, followed.release)) return null;
+            if (this.revocations.revocationOf(latestPin.commit) !== null) return null;
+            const canonical = canonicalRepoFor(followed.remote, latestPin);
+            if (canonical !== followed.remote) await pointOriginAt(folder, canonical);
+            const fetchedCommit = await gitOutput(folder, ["rev-parse", "--verify", "--quiet", `${fetchedReleaseRef(latestPin.release)}^{commit}`]);
+            if (fetchedCommit !== latestPin.commit) {
+              await fetchReleases(folder);
+              await refuseUnlessFetchedAtPin(folder, latestPin);
+            }
+            const manifest = parsedOrNull(await gitOutput(folder, ["show", `${fetchedReleaseRef(latestPin.release)}:plugin.json`]));
+            if (newerApiOf(manifest, this.maxApi) === null) return null;
+            return { folder: plugin.folder, title, from, release: latestPin.release, pin: latestPin };
+          }
+          const refs = (await gitOutput(folder, ["for-each-ref", "--format=%(refname)", FETCHED_RELEASES])) ?? "";
+          const newer = refs
+            .split("\n")
+            .flatMap((ref) => (ref.startsWith(FETCHED_RELEASES) ? (releaseOfTag(ref.slice(FETCHED_RELEASES.length)) ?? []) : []))
+            .filter((release) => isNewerVersion(release, followed.release))
+            .sort(newestFirst);
+          if (newer.length === 0) return null;
+          let best: { release: string; api: number } | null = null;
+          for (const release of await this.unrevokedReleases(folder, newer)) {
+            const manifest = parsedOrNull(await gitOutput(folder, ["show", `${fetchedReleaseRef(release)}:plugin.json`]));
+            const api = newerApiOf(manifest, this.maxApi);
+            if (api !== null && (best === null || api < best.api)) best = { release, api };
+          }
+          return best ? { folder: plugin.folder, title, from, release: best.release, pin: null } : null;
+        }).catch((error) => {
+          console.warn(`checking newer-API releases of the ${plugin.folder} plugin failed: ${withoutCredentials(messageOf(error))}`);
+          return null;
+        }),
+      ),
+    );
+    return found.filter((update): update is FuturePluginUpdate => update !== null);
   }
 
   /**
    * Clones the plugin's release into the staging folder, without building it, for an update that may go in without
    * asking; the caller builds it or removes it.
    */
-  async cloneRelease(folderName: string, release: string): Promise<ClonedRelease> {
+  async cloneRelease(
+    folderName: string,
+    release: string,
+    { allowNewerApi = false, pin: explicitPin }: { allowNewerApi?: boolean; pin?: PluginPin | null } = {},
+  ): Promise<ClonedRelease> {
     const folder = this.clonedPlugin(folderName);
-    const [followed, installed, installedCommit] = await Promise.all([this.followed(folder), readManifest(folder).catch(() => null), headOf(folder)]);
+    const [followed, installed, installedCommit] = await Promise.all([this.followed(folder), readManifest(folder, this.maxApi).catch(() => null), headOf(folder)]);
     if (followed.branch !== null) throw new HostProblemError({ code: "plugin-has-nothing-to-update-from", folder: folderName });
-    const pin = this.pins.ofPlugin({ name: installed?.name ?? null, remote: followed.remote });
-    const { staged, manifest, commit } = await this.cloned(canonicalRepoFor(followed.remote, pin), releaseTag(release), pin?.commit ?? null);
+    const pin = explicitPin !== undefined ? explicitPin : this.pins.ofPlugin({ name: installed?.name ?? null, remote: followed.remote });
+    const { staged, manifest, commit } = await this.cloned(canonicalRepoFor(followed.remote, pin), releaseTag(release), pin?.commit ?? null, allowNewerApi);
     return { staged, remote: followed.remote, manifest, installed, installedCommit, commit };
   }
 
@@ -813,8 +905,8 @@ export class InstalledPlugins {
    * none of its code. A clone that isn't at the pinned commit given, or that is at a commit the catalog revoked, is
    * refused before anything reads it.
    */
-  private cloned(url: string, branchOrTag: string | null, pinnedCommit: string | null): Promise<{ staged: string; manifest: PluginManifest; commit: string | null }> {
-    return this.inStagedClone(url, branchOrTag, async (staged) => ({ staged, ...(await this.manifestOfClone(staged, branchOrTag, pinnedCommit)) }));
+  private cloned(url: string, branchOrTag: string | null, pinnedCommit: string | null, allowNewerApi = false): Promise<{ staged: string; manifest: PluginManifest; commit: string | null }> {
+    return this.inStagedClone(url, branchOrTag, async (staged) => ({ staged, ...(await this.manifestOfClone(staged, branchOrTag, pinnedCommit, allowNewerApi)) }));
   }
 
   /** Clones the repo, as `cloned` does, at its newest release that runs on this Mirador; at its newest of all when none does, whose plugin.json says why it is refused. */
@@ -822,7 +914,7 @@ export class InstalledPlugins {
     const releases = await releasesOf(url);
     const newest = releases[0] ?? null;
     return this.inStagedClone(url, newest && releaseTag(newest), async (staged) => {
-      const release = (await newestThatRuns(staged, releases, taggedReleaseRef)) ?? newest;
+      const release = (await newestThatRuns(staged, releases, taggedReleaseRef, this.maxApi)) ?? newest;
       if (release !== newest) await checkOutRelease(staged, release);
       const { manifest } = await this.manifestOfClone(staged, release && releaseTag(release), null);
       return { staged, manifest, release };
@@ -848,14 +940,14 @@ export class InstalledPlugins {
     }
   }
 
-  private async manifestOfClone(staged: string, branchOrTag: string | null, pinnedCommit: string | null): Promise<{ manifest: PluginManifest; commit: string | null }> {
+  private async manifestOfClone(staged: string, branchOrTag: string | null, pinnedCommit: string | null, allowNewerApi = false): Promise<{ manifest: PluginManifest; commit: string | null }> {
     const head = await headOf(staged);
     if (pinnedCommit && head !== pinnedCommit) {
       throw new HostProblemError({ code: "plugin-release-moved", release: releaseOfTag(branchOrTag) ?? String(branchOrTag), pinned: pinnedCommit, found: head });
     }
     const revoked = this.revocations.revocationOf(head);
     if (revoked !== null) throw new HostProblemError({ code: "plugin-release-revoked", reason: revoked });
-    const manifest = await readManifest(staged)
+    const manifest = await (allowNewerApi ? readManifestForStaging(staged, this.maxApi) : readManifest(staged, this.maxApi))
       .then((read) => (refuseUnversioned(read), read))
       .catch((error) => {
         throw new HostProblemError({ code: "repo-is-not-a-plugin", ...causeOf(error, messageOf(error)) });

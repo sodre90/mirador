@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, realpathSync, watch } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import { APP_PLUGIN_API, CANVAS_PLUGIN_API, CONTEXT_HINT_API, CONVERSATION_SPEND_API, DESCRIBE_SETTINGS_API, PLUGIN_COMMAND_API, PLUGIN_GUIDE_API, PLUGIN_SCOPE_API, PLUGIN_SWITCH_API, PLUGIN_TRANSFER_API, PLUGIN_WINDOW_API, PROFILE_SETTING_GROUPS_API, PROFILE_SETTING_LAYOUT_API, PROFILE_SETTINGS_PLUGIN_API, REQUIRED_SETTING_API, ROOM_TAB_API, STARTS_CONVERSATIONS_PLUGIN_API, STATUSLINE_PLUGIN_API, WORKSPACE_TAB_API, hasRequiredSetting, isPluginManifest, resolvedPluginScope, switchOf, usesProfileSettingGroupsApi, usesProfileSettingLayoutApi, usesTypedProfileSettings, type AppHost, type AppTask, type InstalledApp, type PluginManifest, type PluginSetting } from "../../shared/apps.ts";
+import { APP_PLUGIN_API, CANVAS_PLUGIN_API, CONTEXT_HINT_API, CONVERSATION_SPEND_API, DESCRIBE_SETTINGS_API, PLUGIN_COMMAND_API, PLUGIN_GUIDE_API, PLUGIN_SCOPE_API, PLUGIN_SWITCH_API, PLUGIN_TRANSFER_API, PLUGIN_WINDOW_API, PROFILE_SETTING_GROUPS_API, PROFILE_SETTING_LAYOUT_API, PROFILE_SETTINGS_PLUGIN_API, REQUIRED_SETTING_API, ROOM_TAB_API, STARTS_CONVERSATIONS_PLUGIN_API, STATUSLINE_PLUGIN_API, WORKSPACE_TAB_API, hasRequiredSetting, isFutureApiManifest, isPluginManifest, resolvedPluginScope, switchOf, usesProfileSettingGroupsApi, usesProfileSettingLayoutApi, usesTypedProfileSettings, type AppHost, type AppTask, type InstalledApp, type PluginManifest, type PluginSetting } from "../../shared/apps.ts";
 import { itemRooms, PLUGIN_TOOL_NAME, pluginItemPlacements, type CanvasHost } from "../../shared/canvas-plugins.ts";
 import { BUILT_IN_CANVAS_TOOLS } from "../canvas/tool-names.ts";
 import { HostProblemError, type HostProblem } from "../../shared/host-problems.ts";
@@ -116,23 +116,47 @@ function refuseTakenToolNames(plugin: CanvasPlugin, loadedBefore: CanvasPlugin[]
 }
 
 /** The plugin API a plugin.json names, when it is newer than this Mirador speaks; null for any other, a broken one too. */
-export function newerApiOf(manifest: unknown): number | null {
+export function newerApiOf(manifest: unknown, maxApi = APP_PLUGIN_API): number | null {
   const api = typeof manifest === "object" && manifest !== null && "api" in manifest ? (manifest as { api?: unknown }).api : undefined;
-  return typeof api === "number" && Number.isInteger(api) && api > APP_PLUGIN_API ? api : null;
+  return typeof api === "number" && Number.isInteger(api) && api > maxApi ? api : null;
 }
 
-/** The folder's plugin.json, held to what this Mirador loads; throws what is wrong with it. */
-export async function readManifest(folder: string): Promise<PluginManifest> {
+/** The folder's plugin.json, parsed as JSON without validating it; null when it is missing or unreadable. */
+export async function readRawManifest(folder: string): Promise<unknown> {
+  const file = join(folder, "plugin.json");
+  if (!existsSync(file)) return null;
+  try {
+    return await Bun.file(file).json();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Like readManifest, but also accepts a release for a newer plugin API so it can be cloned and built ahead of a Mirador
+ * update; the newer Mirador validates the full manifest with readManifest before swapping it in.
+ */
+export async function readManifestForStaging(folder: string, maxApi = APP_PLUGIN_API): Promise<PluginManifest> {
   const file = join(folder, "plugin.json");
   if (!existsSync(file)) throw new HostProblemError({ code: "plugin-json-missing" });
   const manifest: unknown = await Bun.file(file).json();
-  const api = newerApiOf(manifest);
-  if (api !== null) throw new HostProblemError({ code: "plugin-api-too-new", api, newest: APP_PLUGIN_API });
+  if (newerApiOf(manifest, maxApi) === null) return readManifest(folder);
+  if (!isFutureApiManifest(manifest, maxApi)) throw new HostProblemError({ code: "plugin-json-invalid" });
+  return manifest;
+}
+
+/** The folder's plugin.json, held to what this Mirador loads; throws what is wrong with it. */
+export async function readManifest(folder: string, maxApi = APP_PLUGIN_API): Promise<PluginManifest> {
+  const file = join(folder, "plugin.json");
+  if (!existsSync(file)) throw new HostProblemError({ code: "plugin-json-missing" });
+  const manifest: unknown = await Bun.file(file).json();
+  const api = newerApiOf(manifest, maxApi);
+  if (api !== null) throw new HostProblemError({ code: "plugin-api-too-new", api, newest: maxApi });
   if (!isPluginManifest(manifest)) {
     throw new HostProblemError({ code: "plugin-json-invalid" });
   }
-  if (!Number.isInteger(manifest.api) || manifest.api < 1 || manifest.api > APP_PLUGIN_API) {
-    throw new HostProblemError({ code: "plugin-api-too-new", api: manifest.api, newest: APP_PLUGIN_API });
+  if (!Number.isInteger(manifest.api) || manifest.api < 1 || manifest.api > maxApi) {
+    throw new HostProblemError({ code: "plugin-api-too-new", api: manifest.api, newest: maxApi });
   }
   if (manifest.canvas && manifest.api < CANVAS_PLUGIN_API) throw new HostProblemError({ code: "plugin-canvas-needs-newer-api", brought: CANVAS_PLUGIN_API, named: manifest.api });
   if (manifest.profileSettings && manifest.api < PROFILE_SETTINGS_PLUGIN_API) {

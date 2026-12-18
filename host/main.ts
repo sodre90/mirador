@@ -137,8 +137,12 @@ if (defaultPlugins.length > 0) {
   defaultsInstaller.refusesRevokedFrom(catalog);
   await installDefaultPlugins(defaultPlugins, defaultsInstaller, store);
 }
-const officialPlugins = () => [...catalog.all, ...defaultPlugins.map(({ name, repo, previousRepos, tag, commit }) => ({ name, repo, previousRepos, release: tag.replace(/^v/, ""), commit }))];
-const pluginsUpdatedAtStart = await applyReadyUpdatesAtStart(pluginsFolder, store, sourceDir, catalog, officialPlugins());
+const officialDefaults = () => defaultPlugins.map(({ name, repo, previousRepos, tag, commit }) => ({ name, repo, previousRepos, release: tag.replace(/^v/, ""), commit }));
+const officialPlugins = () => [...catalog.all, ...officialDefaults()];
+const latestOfficialPlugins = () => [...catalog.latest, ...officialDefaults()];
+const pluginsUpdatedAtStart = await applyReadyUpdatesAtStart(pluginsFolder, store, sourceDir, catalog, officialPlugins(), {
+  latestOfficial: latestOfficialPlugins(),
+});
 const pluginCommitsAtStart = await commitsOf(pluginFolders(pluginsFolder));
 const loadedPlugins = await loadPlugins(pluginsFolder, (folder) => catalog.revocationOf(pluginCommitsAtStart.get(folder) ?? null));
 for (const { folder, message } of loadedPlugins.problems) console.warn(`The plugin in ${folder} didn't load: ${message}`);
@@ -209,13 +213,10 @@ conversations.restoresCanvasWith((conversationId, source, readHistory) => restor
 conversations.hearCanvasNotesFrom((conversationId, from) => [...canvasPlugins.notesForAgent(conversationId, from), ...canvas.notesForAgent(conversationId)]);
 conversations.hearClassifierNotesFrom((conversationId, toolUseId) => canvas.takeClassifierNote(conversationId, toolUseId));
 const plugins = new InstalledPlugins(pluginsFolder, loadedPlugins.problems, loadedPlugins.canvases);
-const readyPluginUpdates = new ReadyPluginUpdates(
-  pluginsFolder,
-  plugins,
-  store,
-  officialPlugins,
-  () => hub.announcePluginUpdates(readyPluginUpdates.marked(pluginUpdates.current ?? [])),
-);
+const readyPluginUpdates = new ReadyPluginUpdates(pluginsFolder, plugins, store, officialPlugins, {
+  changed: () => hub.announcePluginUpdates(readyPluginUpdates.marked(pluginUpdates.current ?? [])),
+  latestOfficial: latestOfficialPlugins,
+});
 readyPluginUpdates.refusesRevokedFrom(catalog);
 plugins.decidesUpdatesByItselfWith(readyPluginUpdates.updatesByItself);
 plugins.followsPinsWith(readyPluginUpdates.pins);
@@ -521,8 +522,8 @@ const newerVersion = new NewerVersionWatcher(newerVersionLookup(sourceDir, confi
 const pluginUpdates = new Lookout(
   async (fetching, last: PluginUpdate[] | null) => {
     if (fetching) await catalog.refresh();
-    const found = await plugins.updatesFound(last);
-    void readyPluginUpdates.prepare(found);
+    const { found, checked } = await plugins.findUpdates(last);
+    void readyPluginUpdates.prepare(found, { checked, catalogRefreshed: catalog.refreshed });
     return found;
   },
   (found) => hub.announcePluginUpdates(readyPluginUpdates.marked(found ?? [])),

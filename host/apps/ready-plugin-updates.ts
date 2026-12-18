@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import type { AppliedPluginUpdate, PluginManifest, PluginUpdate, PluginUpdateHeldBack, PluginUpdateMode } from "../../shared/apps.ts";
+import { APP_PLUGIN_API, type AppliedPluginUpdate, type PluginManifest, type PluginUpdate, type PluginUpdateHeldBack, type PluginUpdateMode } from "../../shared/apps.ts";
 import { HostProblemError } from "../../shared/host-problems.ts";
 import { isNewerVersion } from "../../shared/newer-version.ts";
 import { MIRADOR_VERSION } from "../../shared/version.ts";
@@ -8,7 +8,7 @@ import { renameWhenFree } from "../rename-when-free.ts";
 import type { Store } from "../store.ts";
 import { comparableRemote, gitOutput, type InstalledPlugins, type PluginPins, type Revocations, type UpdatesByItself } from "./installed-plugins.ts";
 import { isPlainFolderName, parkedFolderOf, refuseUnlessPlainFolderName, removeOrLog, settleCutShortSwaps, swapPlugin } from "./plugin-swaps.ts";
-import { messageOf, readManifest, type PluginLoadProblem } from "./plugins.ts";
+import { messageOf, newerApiOf, pluginFiles, pluginFolders, readManifest, readRawManifest, type PluginLoadProblem } from "./plugins.ts";
 
 /** A release Mirador installs only at the commit its tag pointed at when the catalog's maintainer read it. */
 export interface PluginPin {
@@ -34,6 +34,39 @@ export interface ReadyNote {
   to: string;
   commit: string | null;
   heldBack: PluginUpdateHeldBack | null;
+  /** Prepared after a Mirador update in "with-mirador" mode to catch up at the next restart instead of waiting for another Mirador update. */
+  dueAtNextStart?: boolean;
+  /** Prepared while on an older Mirador for a plugin API newer than it spoke. */
+  forNewerMirador?: boolean;
+}
+
+export interface ApplyReadyUpdatesOptions {
+  /** Latest catalog pins before `older` fallback, for checking whether a future-API ready update is still pinned. */
+  latestOfficial?: OfficialPlugin[];
+  /** In "with-mirador" mode on a restart of the same Mirador, apply only catch-up updates marked `dueAtNextStart`. */
+  onlyDueAtNextStart?: boolean;
+  undone?: Record<string, string>;
+  didntLoad?: Record<string, string>;
+  maxApi?: number;
+}
+
+export interface PreparePluginUpdatesOptions {
+  /** Plugin folders whose update check completed without error on this look. */
+  checked?: ReadonlySet<string>;
+  /** Whether the official plugin catalog was fetched since the host started, or has no remote URL. */
+  catalogRefreshed?: boolean;
+}
+
+export interface ApplyReadyUpdatesAtStartOptions {
+  rename?: typeof renameWhenFree;
+  latestOfficial?: OfficialPlugin[];
+  maxApi?: number;
+}
+
+export interface ReadyPluginUpdatesOptions {
+  changed?: () => void;
+  now?: () => number;
+  latestOfficial?: () => OfficialPlugin[];
 }
 
 const FIRST_BUILD_RETRY_AFTER_MS = 60 * 60_000;
@@ -50,6 +83,11 @@ interface FailedBuild {
 
 const NOTE_FILE = "update.json";
 const CLONE_FOLDER = "plugin";
+/** A clone built for a newer plugin API lives under its own name so an older Mirador never swaps it in and marks it broken. */
+const NEXT_CLONE_FOLDER = "next-plugin";
+
+const cloneFolderOf = (readyFolder: string, note: Pick<ReadyNote, "folder" | "forNewerMirador">) =>
+  join(readyFolder, note.folder, note.forNewerMirador ? NEXT_CLONE_FOLDER : CLONE_FOLDER);
 
 export const readyFolderOf = (pluginsFolder: string) => `${pluginsFolder}-ready`;
 export const previousFolderOf = (pluginsFolder: string) => `${pluginsFolder}-previous`;
@@ -191,20 +229,25 @@ async function currentPinOf(pluginFolder: string, official: OfficialPlugin[]): P
 
 /**
  * Swaps each ready update in for its plugin, keeping the plugin it replaces in the previous folder, the latest one only.
- * An update that no longer fits its plugin, that the catalog revoked or moved its pin away from since it was ready, or
- * that fails to swap in, goes, and leaves the plugin as it was; one that fails never stops the others.
+ * A ready update prepared for a newer plugin API stays in the ready folder until a Mirador speaking that API starts,
+ * unless the catalog revoked it or moved its pin away. One that no longer fits its plugin, fails full manifest or
+ * security validation, or fails to swap in, goes, and leaves the plugin as it was; one that fails never stops the others.
  */
 export async function applyReadyUpdates(
   pluginsFolder: string,
   revocations: Revocations,
   official: OfficialPlugin[] = [],
   rename = renameWhenFree,
+  options: ApplyReadyUpdatesOptions = {},
 ): Promise<AppliedPluginUpdate[]> {
+  const { latestOfficial = official, onlyDueAtNextStart = false, undone = {}, didntLoad = {}, maxApi = APP_PLUGIN_API } = options;
   const [readyFolder, previousFolder] = [readyFolderOf(pluginsFolder), previousFolderOf(pluginsFolder)];
   const applied: AppliedPluginUpdate[] = [];
-  for (const note of readNotes(readyFolder).filter(({ heldBack }) => heldBack === null)) {
+  const candidates = readNotes(readyFolder).filter(({ heldBack, dueAtNextStart }) => heldBack === null && (!onlyDueAtNextStart || dueAtNextStart === true));
+  for (const note of candidates) {
+    let keepReady = false;
     try {
-      const clone = join(readyFolder, note.folder, CLONE_FOLDER);
+      const clone = cloneFolderOf(readyFolder, note);
       const installed = join(pluginsFolder, note.folder);
       if (!existsSync(clone) || !(await stillAt(installed, note.fromCommit))) continue;
       const head = await gitOutput(clone, ["rev-parse", "HEAD"]);
@@ -213,9 +256,39 @@ export async function applyReadyUpdates(
         console.warn(`the ready update of the ${note.folder} plugin to ${note.to} goes, as the catalog revoked it: ${revoked}`);
         continue;
       }
+      const rawManifest = await readRawManifest(clone);
+      if (newerApiOf(rawManifest, maxApi) !== null) {
+        const latestPin = await currentPinOf(installed, latestOfficial);
+        if (latestPin !== null && (head !== latestPin.commit || note.to !== latestPin.release)) {
+          console.warn(`the ready update of the ${note.folder} plugin to ${note.to} goes, as the catalog pins ${latestPin.release}`);
+          continue;
+        }
+        keepReady = true;
+        continue;
+      }
       const pin = await currentPinOf(installed, official);
       if (pin !== null && (head !== pin.commit || note.to !== pin.release)) {
         console.warn(`the ready update of the ${note.folder} plugin to ${note.to} goes, as the catalog pins ${pin.release}`);
+        continue;
+      }
+      const [installedManifest, installedRemote, updateManifest] = await Promise.all([
+        readManifest(installed, maxApi).catch(() => null),
+        gitOutput(installed, ["remote", "get-url", "origin"]),
+        readManifest(clone, maxApi),
+      ]);
+      pluginFiles(clone, updateManifest);
+      const heldBack = heldBackBecause({
+        release: note.to,
+        undone: undone[note.folder],
+        didntLoad: didntLoad[note.folder],
+        name: installedManifest?.name ?? null,
+        remote: installedRemote,
+        official,
+        installed: installedManifest,
+        update: updateManifest,
+      });
+      if (heldBack !== null) {
+        console.warn(`the ready update of the ${note.folder} plugin to ${note.to} goes, as it needs your approval (${heldBack})`);
         continue;
       }
       const previous = join(previousFolder, note.folder);
@@ -226,7 +299,7 @@ export async function applyReadyUpdates(
     } catch (error) {
       console.warn(`the ready update of the ${note.folder} plugin to ${note.to} didn't go in: ${messageOf(error)}`);
     } finally {
-      removeOrLog(join(readyFolder, note.folder));
+      if (!keepReady) removeOrLog(join(readyFolder, note.folder));
     }
   }
   return applied;
@@ -234,8 +307,8 @@ export async function applyReadyUpdates(
 
 /**
  * At the host's start, before the plugins load: settles plugin swaps an earlier start cut short, puts the ready updates
- * in when the mode says this start is one for them, then records which Mirador this is. Nothing here stops the host
- * from starting; a failure leaves the plugins as they were.
+ * in when the mode says this start is one for them (or they are catching up after a Mirador update), then records which
+ * Mirador this is. Nothing here stops the host from starting; a failure leaves the plugins as they were.
  */
 export async function applyReadyUpdatesAtStart(
   pluginsFolder: string,
@@ -243,16 +316,38 @@ export async function applyReadyUpdatesAtStart(
   sourceDir: string,
   revocations: Revocations,
   official: OfficialPlugin[] = [],
-  rename = renameWhenFree,
+  options: ApplyReadyUpdatesAtStartOptions = {},
 ): Promise<AppliedPluginUpdate[]> {
+  const { rename = renameWhenFree, latestOfficial = official, maxApi = APP_PLUGIN_API } = options;
   let applied: AppliedPluginUpdate[] = [];
   try {
     await settleCutShortSwaps(pluginsFolder, (folder, release, because) => store.rememberPluginUpdateUndone(folder, release, because));
     removeOrLog(parkedFolderOf(pluginsFolder));
     const now = await miradorIdentity(sourceDir);
+    const before = store.miradorStartedAs();
     const mode = store.pluginUpdateMode();
-    if (mode === "ask") removeOrLog(readyFolderOf(pluginsFolder));
-    if (appliesAtThisStart(mode, store.miradorStartedAs(), now)) applied = await applyReadyUpdates(pluginsFolder, revocations, official, rename);
+    if (mode === "ask") {
+      removeOrLog(readyFolderOf(pluginsFolder));
+      store.setPluginUpdatesCatchingUp([]);
+    } else {
+      const updatedMirador = miradorUpdated(before, now);
+      const applyAll = appliesAtThisStart(mode, before, now);
+      applied = await applyReadyUpdates(pluginsFolder, revocations, official, rename, {
+        latestOfficial,
+        onlyDueAtNextStart: !applyAll,
+        undone: store.pluginUpdatesUndone(),
+        didntLoad: store.pluginUpdatesThatDidntLoad(),
+        maxApi,
+      });
+      if (mode === "any-restart") {
+        store.setPluginUpdatesCatchingUp([]);
+      } else if (updatedMirador) {
+        store.setPluginUpdatesCatchingUp(pluginFolders(pluginsFolder).map((folder) => basename(folder)));
+      } else if (applied.length > 0) {
+        const appliedFolders = new Set(applied.map(({ folder }) => folder));
+        store.setPluginUpdatesCatchingUp(store.pluginUpdatesCatchingUp().filter((folder) => !appliedFolders.has(folder)));
+      }
+    }
     store.rememberMiradorStartedAs(now);
   } catch (error) {
     console.warn(`putting the ready plugin updates in failed, so the plugins not updated yet stay as they were: ${messageOf(error)}`);
@@ -263,6 +358,7 @@ export async function applyReadyUpdatesAtStart(
 interface Status {
   release: string | null;
   heldBack: PluginUpdateHeldBack | null;
+  dueAtNextStart: boolean;
 }
 
 /**
@@ -282,17 +378,23 @@ export class ReadyPluginUpdates {
   private applied: AppliedPluginUpdate[] = [];
   private revocations: Revocations = { revocationOf: () => null };
 
+  private readonly changed: () => void;
+  private readonly now: () => number;
+  private readonly latestOfficial: () => OfficialPlugin[];
+
   constructor(
     private readonly pluginsFolder: string,
     private readonly plugins: InstalledPlugins,
     private readonly store: Store,
     private readonly official: () => OfficialPlugin[],
-    private readonly changed: () => void = () => {},
-    private readonly now: () => number = Date.now,
+    options: ReadyPluginUpdatesOptions = {},
   ) {
+    this.changed = options.changed ?? (() => {});
+    this.now = options.now ?? Date.now;
+    this.latestOfficial = options.latestOfficial ?? official;
     this.readyFolder = readyFolderOf(pluginsFolder);
     this.previousFolder = previousFolderOf(pluginsFolder);
-    for (const note of readNotes(this.readyFolder)) this.statuses.set(note.folder, { release: note.to, heldBack: note.heldBack });
+    for (const note of readNotes(this.readyFolder)) this.statuses.set(note.folder, { release: note.to, heldBack: note.heldBack, dueAtNextStart: Boolean(note.dueAtNextStart) });
   }
 
   /** Refuses to undo back into a release the catalog has revoked since the update went in. */
@@ -304,6 +406,7 @@ export class ReadyPluginUpdates {
   readonly pins: PluginPins = {
     ofPlugin: (plugin) => pinOf(plugin, this.official()),
     ofRepo: (url) => pinOfRepo(url, this.official()),
+    latestOfPlugin: (plugin) => pinOf(plugin, this.latestOfficial()),
   };
 
   readonly updatesByItself: UpdatesByItself = (plugin) => mayUpdateByItself(plugin, this.store.pluginUpdatesByItself(), this.official());
@@ -341,58 +444,116 @@ export class ReadyPluginUpdates {
     return found.map((update) => {
       const status = asking ? undefined : this.statuses.get(update.folder);
       const known = status && status.release === update.release ? status : null;
-      return { ...update, ready: known !== null && known.heldBack === null, heldBack: known?.heldBack ?? null };
+      const ready = known !== null && known.heldBack === null;
+      return {
+        ...update,
+        ready,
+        ...(ready && known.dueAtNextStart ? { appliesAtNextStart: true } : {}),
+        heldBack: known?.heldBack ?? null,
+      };
     });
   }
 
   /** Prepares the updates found, one plugin at a time, in the background; a newer release replaces an older ready one. */
-  prepare(found: PluginUpdate[]): Promise<void> {
-    const done = this.preparing.then(() => this.prepareEach(found));
+  prepare(found: PluginUpdate[], options: PreparePluginUpdatesOptions = {}): Promise<void> {
+    const done = this.preparing.then(() => this.prepareEach(found, options));
     this.preparing = done.catch((error) => console.warn(`preparing the plugin updates failed: ${messageOf(error)}`));
     return this.preparing;
   }
 
-  private async prepareEach(found: PluginUpdate[]) {
+  private async prepareEach(found: PluginUpdate[], options: PreparePluginUpdatesOptions = {}) {
     if (this.store.pluginUpdateMode() === "ask") return;
     const installed = await this.plugins.list();
-    for (const folder of [...this.statuses.keys()].filter((folder) => !found.some((update) => update.folder === folder))) await this.discardWhenStale(folder);
+    const foundFolders = new Set(found.map(({ folder }) => folder));
+    const future = await this.plugins.futureUpdatesFound(foundFolders);
+    const latestOfficial = this.latestOfficial();
+    for (const folder of this.store.pluginUpdatesCatchingUp()) {
+      const plugin = installed.find((each) => each.folder === folder);
+      if (!plugin?.updatesByItself || plugin.source.kind !== "git" || plugin.source.release === null) {
+        this.retireCatchingUp(folder);
+        continue;
+      }
+      if (!foundFolders.has(folder) && options.checked?.has(folder)) {
+        const remote = await gitOutput(join(this.pluginsFolder, plugin.folder), ["remote", "get-url", "origin"]);
+        const isOfficial = officialness({ name: plugin.name, remote }, latestOfficial) === "official";
+        if (!isOfficial || (options.catalogRefreshed ?? true)) this.retireCatchingUp(folder);
+      }
+    }
+    const activeFolders = new Set([...foundFolders, ...future.map(({ folder }) => folder)]);
+    for (const folder of [...this.statuses.keys()].filter((folder) => !activeFolders.has(folder))) await this.discardWhenStale(folder);
     for (const update of found) {
       const plugin = installed.find(({ folder }) => folder === update.folder);
       if (!plugin?.updatesByItself || plugin.source.kind !== "git") {
         this.discard(update.folder);
+        this.retireCatchingUp(update.folder);
         continue;
       }
       if (plugin.source.commit !== update.from) continue;
       if (update.rollsBack) {
         this.discard(update.folder);
+        this.retireCatchingUp(update.folder);
         continue;
       }
       const known = this.statuses.get(update.folder);
-      if (known && known.release === update.release && (known.heldBack !== "build-failed" || this.buildRetryStillWaits(update))) continue;
+      const wantsDueAtNextStart =
+        this.store.pluginUpdateMode() === "with-mirador" &&
+        (this.isCatchingUp(update.folder) || Boolean(known?.dueAtNextStart));
+      if (known && known.release === update.release && (known.heldBack !== "build-failed" || this.buildRetryStillWaits(update))) {
+        if (known.heldBack === null && wantsDueAtNextStart && !known.dueAtNextStart) this.markDueAtNextStart(update.folder);
+        if (known.heldBack !== null && known.heldBack !== "build-failed") this.retireCatchingUp(update.folder);
+        continue;
+      }
       const remote = await gitOutput(join(this.pluginsFolder, plugin.folder), ["remote", "get-url", "origin"]);
       const decided = { release: update.release, undone: this.store.pluginUpdatesUndone()[update.folder], didntLoad: this.store.pluginUpdatesThatDidntLoad()[update.folder], name: plugin.name, remote, official: this.official() };
       const heldBack = heldBackBecause(decided);
       if (heldBack || decided.release === null) {
-        this.setStatus(update.folder, { release: update.release, heldBack });
+        this.setStatus(update.folder, { release: update.release, heldBack, dueAtNextStart: false });
         removeOrLog(join(this.readyFolder, update.folder));
+        this.retireCatchingUp(update.folder);
         continue;
       }
       if (!isNewerVersion(decided.release, plugin.version ?? "")) continue;
-      await this.prepareRelease(update, decided.release, decided);
+      const outcome = await this.prepareRelease(update, decided.release, decided, { dueAtNextStart: wantsDueAtNextStart, allowNewerApi: false });
+      if (outcome === "held-back") this.retireCatchingUp(update.folder);
+    }
+    for (const update of future) {
+      const plugin = installed.find(({ folder }) => folder === update.folder);
+      if (!plugin?.updatesByItself || plugin.source.kind !== "git") continue;
+      if (plugin.source.commit !== update.from) continue;
+      const known = this.statuses.get(update.folder);
+      if (known && known.release === update.release && (known.heldBack !== "build-failed" || this.buildRetryStillWaits(update))) continue;
+      const remote = await gitOutput(join(this.pluginsFolder, plugin.folder), ["remote", "get-url", "origin"]);
+      const decided = { release: update.release, undone: this.store.pluginUpdatesUndone()[update.folder], didntLoad: this.store.pluginUpdatesThatDidntLoad()[update.folder], name: plugin.name, remote, official: latestOfficial };
+      const heldBack = heldBackBecause(decided);
+      if (heldBack) {
+        this.setStatus(update.folder, { release: update.release, heldBack, dueAtNextStart: false });
+        removeOrLog(join(this.readyFolder, update.folder));
+        continue;
+      }
+      if (officialness({ name: plugin.name, remote }, latestOfficial) === "official" && update.pin?.release !== update.release) continue;
+      if (!isNewerVersion(update.release, plugin.version ?? "")) continue;
+      await this.prepareRelease(update, update.release, decided, { dueAtNextStart: false, allowNewerApi: true, pin: update.pin });
     }
   }
 
   /** Clones the release, and builds it only when nothing holds it back, as a changed build command would run code the user hasn't agreed to. */
-  private async prepareRelease(update: PluginUpdate, release: string, decided: Parameters<typeof heldBackBecause>[0]) {
+  private async prepareRelease(
+    update: { folder: string; title: string; from: string },
+    release: string,
+    decided: Parameters<typeof heldBackBecause>[0],
+    options: { dueAtNextStart: boolean; allowNewerApi: boolean; pin?: PluginPin | null },
+  ): Promise<"ready" | "held-back" | "build-failed" | "skipped"> {
     const discardsBefore = this.discarded.get(update.folder) ?? 0;
-    const cloned = await this.plugins.cloneRelease(update.folder, release).catch((error) => {
-      console.warn(`cloning ${release} of the ${update.folder} plugin to update it by itself failed; it is tried again at the next look: ${messageOf(error)}`);
-      return null;
-    });
-    if (!cloned) return;
+    const cloned = await this.plugins
+      .cloneRelease(update.folder, release, options.allowNewerApi ? { allowNewerApi: true, pin: options.pin } : undefined)
+      .catch((error) => {
+        console.warn(`cloning ${release} of the ${update.folder} plugin to update it by itself failed; it is tried again at the next look: ${messageOf(error)}`);
+        return null;
+      });
+    if (!cloned) return "skipped";
     try {
       const fitsThePlugin = cloned.installedCommit?.startsWith(update.from) && isNewerVersion(release, cloned.installed?.version ?? "");
-      if (!fitsThePlugin) return;
+      if (!fitsThePlugin) return "skipped";
       let heldBack = heldBackBecause({ ...decided, remote: cloned.remote, installed: cloned.installed, update: cloned.manifest });
       if (!heldBack) {
         await this.plugins.buildClone(cloned.staged, cloned.manifest).catch((error) => {
@@ -401,15 +562,27 @@ export class ReadyPluginUpdates {
         });
         this.noteBuildOutcome(update.folder, release, heldBack !== null);
       }
-      if ((this.discarded.get(update.folder) ?? 0) !== discardsBefore || this.store.pluginUpdateMode() === "ask") return;
-      const note: ReadyNote = { folder: update.folder, title: update.title, fromCommit: cloned.installedCommit, from: cloned.installed?.version ?? null, to: release, commit: cloned.commit, heldBack };
+      if ((this.discarded.get(update.folder) ?? 0) !== discardsBefore || this.store.pluginUpdateMode() === "ask") return "skipped";
+      const dueAtNextStart = !heldBack && options.dueAtNextStart && !options.allowNewerApi && this.store.pluginUpdateMode() === "with-mirador";
+      const note: ReadyNote = {
+        folder: update.folder,
+        title: update.title,
+        fromCommit: cloned.installedCommit,
+        from: cloned.installed?.version ?? null,
+        to: release,
+        commit: cloned.commit,
+        heldBack,
+        ...(dueAtNextStart ? { dueAtNextStart: true } : {}),
+        ...(options.allowNewerApi ? { forNewerMirador: true } : {}),
+      };
       await this.keep(note, heldBack ? null : cloned.staged);
+      return heldBack === null ? "ready" : heldBack === "build-failed" ? "build-failed" : "held-back";
     } finally {
       removeOrLog(cloned.staged);
     }
   }
 
-  private buildRetryStillWaits({ folder, release }: PluginUpdate) {
+  private buildRetryStillWaits({ folder, release }: Pick<PluginUpdate, "folder" | "release">) {
     const failed = this.failedBuilds.get(folder);
     return failed !== undefined && failed.release === release && this.now() < failed.retryAt;
   }
@@ -426,16 +599,23 @@ export class ReadyPluginUpdates {
     const folder = join(this.readyFolder, note.folder);
     removeOrLog(folder);
     mkdirSync(folder, { recursive: true });
-    if (clone) await renameWhenFree(clone, join(folder, CLONE_FOLDER));
+    if (clone) await renameWhenFree(clone, cloneFolderOf(this.readyFolder, note));
     writeFileSync(join(folder, NOTE_FILE), JSON.stringify(note));
-    this.setStatus(note.folder, { release: note.to, heldBack: note.heldBack });
+    this.setStatus(note.folder, { release: note.to, heldBack: note.heldBack, dueAtNextStart: Boolean(note.dueAtNextStart) });
+  }
+
+  private markDueAtNextStart(folder: string) {
+    const note = readNote(this.readyFolder, folder);
+    if (!note || note.heldBack !== null || note.dueAtNextStart) return;
+    writeFileSync(join(this.readyFolder, folder, NOTE_FILE), JSON.stringify({ ...note, dueAtNextStart: true }));
+    this.setStatus(folder, { release: note.to, heldBack: null, dueAtNextStart: true });
   }
 
   private async discardWhenStale(folder: string) {
     const note = readNote(this.readyFolder, folder);
     const installed = join(this.pluginsFolder, folder);
-    if (note && (await stillAt(installed, note.fromCommit))) {
-      const pin = await currentPinOf(installed, this.official());
+    if (note && (await stillAt(installed, note.fromCommit)) && this.revocations.revocationOf(note.commit) === null) {
+      const pin = await currentPinOf(installed, note.forNewerMirador ? this.latestOfficial() : this.official());
       if (pin === null || (note.to === pin.release && note.commit === pin.commit)) return;
     }
     if (note || !existsSync(installed)) this.discard(folder);
@@ -444,7 +624,16 @@ export class ReadyPluginUpdates {
   private setStatus(folder: string, status: Status) {
     const known = this.statuses.get(folder);
     this.statuses.set(folder, status);
-    if (known?.release !== status.release || known?.heldBack !== status.heldBack) this.changed();
+    if (known?.release !== status.release || known?.heldBack !== status.heldBack || known?.dueAtNextStart !== status.dueAtNextStart) this.changed();
+  }
+
+  private isCatchingUp(folder: string) {
+    return this.store.pluginUpdatesCatchingUp().includes(folder);
+  }
+
+  private retireCatchingUp(folder: string) {
+    const catchingUp = this.store.pluginUpdatesCatchingUp();
+    if (catchingUp.includes(folder)) this.store.setPluginUpdatesCatchingUp(catchingUp.filter((each) => each !== folder));
   }
 
   /** Only for a plugin in the plugins folder: a name from the page could lead anywhere. */
@@ -457,7 +646,10 @@ export class ReadyPluginUpdates {
   async setUpdatesByItself(folder: string, updatesByItself: boolean) {
     await this.refuseUnlessInstalled(folder);
     this.store.setPluginUpdatesByItself(folder, updatesByItself);
-    if (!updatesByItself) this.discard(folder);
+    if (!updatesByItself) {
+      this.discard(folder);
+      this.retireCatchingUp(folder);
+    }
   }
 
   /** A removed plugin's ready update and choices go with it. */
@@ -476,6 +668,7 @@ export class ReadyPluginUpdates {
 
   /** Every ready update goes, as when the user switches back to asking. */
   discardAll() {
+    this.store.setPluginUpdatesCatchingUp([]);
     for (const folder of new Set([...this.statuses.keys(), ...entriesOf(this.readyFolder)])) if (isPlainFolderName(folder)) this.discard(folder);
   }
 
@@ -493,6 +686,7 @@ export class ReadyPluginUpdates {
     if (revoked !== null) throw new HostProblemError({ code: "plugin-release-revoked", reason: revoked });
     await this.plugins.putBack(folder, previous, update.to);
     this.store.rememberPluginUpdateUndone(folder, update.to);
+    this.retireCatchingUp(folder);
     this.applied = this.applied.map((applied) => (applied === update ? { ...applied, undone: true } : applied));
   }
 }

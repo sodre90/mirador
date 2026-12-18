@@ -2,7 +2,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { PluginManifest } from "../shared/apps.ts";
+import { APP_PLUGIN_API, catalogPluginsOf, latestCatalogPluginsOf, type PluginManifest } from "../shared/apps.ts";
 
 setDefaultTimeout(60_000);
 import { InstalledPlugins, type Revocations } from "../host/apps/installed-plugins.ts";
@@ -101,13 +101,21 @@ async function installedCounter(name: string, official: OfficialPlugin[] = []) {
 }
 
 /** As the host starts again: the ready updates go in, the plugins load, and the plugins folder is listed anew. */
-async function restarted(pluginsFolder: string, store: Store, revocations: Revocations = NONE_REVOKED, official: OfficialPlugin[] = []) {
-  const applied = await applyReadyUpdatesAtStart(pluginsFolder, store, releaseSource, revocations, official);
+async function restarted(
+  pluginsFolder: string,
+  store: Store,
+  revocations: Revocations = NONE_REVOKED,
+  official: OfficialPlugin[] = [],
+  latestOfficial: OfficialPlugin[] = official,
+  maxApi = APP_PLUGIN_API,
+) {
+  const applied = await applyReadyUpdatesAtStart(pluginsFolder, store, releaseSource, revocations, official, { latestOfficial, maxApi });
   const loaded = await loadPlugins(pluginsFolder);
-  const plugins = new InstalledPlugins(pluginsFolder, loaded.problems);
-  const ready = new ReadyPluginUpdates(pluginsFolder, plugins, store, () => official);
+  const plugins = new InstalledPlugins(pluginsFolder, loaded.problems, [], maxApi);
+  const ready = new ReadyPluginUpdates(pluginsFolder, plugins, store, () => official, { latestOfficial: () => latestOfficial });
   ready.refusesRevokedFrom(revocations);
   plugins.decidesUpdatesByItselfWith(ready.updatesByItself);
+  plugins.followsPinsWith(ready.pins);
   await ready.started(applied, loaded.problems);
   return { applied, loaded, plugins, ready };
 }
@@ -456,7 +464,7 @@ describe("ready plugin updates", () => {
     const build = `(await import("node:fs")).appendFileSync(${JSON.stringify(buildLog)}, "built\\n");\nif (!(await Bun.file(${JSON.stringify(online)}).exists())) process.exit(1);\nawait Bun.write("view.js", Bun.file("src/view.js"));\n`;
     release(installed.repo, "1.0.1", {}, { "build.ts": build });
     let now = 1_000_000;
-    const ready = new ReadyPluginUpdates(installed.pluginsFolder, installed.plugins, installed.store, () => [], () => {}, () => now);
+    const ready = new ReadyPluginUpdates(installed.pluginsFolder, installed.plugins, installed.store, () => [], { now: () => now });
     return {
       ...installed,
       ready,
@@ -847,7 +855,7 @@ describe("ready plugin updates", () => {
     const { repo, pluginsFolder, store, plugins, ready } = await installedCounter("swap-fails");
     release(repo, "1.0.1");
     await ready.prepare(await plugins.updatesFound(null));
-    expect(await applyReadyUpdatesAtStart(pluginsFolder, store, releaseSource, NONE_REVOKED, [], renameOnlyOnce())).toEqual([]);
+    expect(await applyReadyUpdatesAtStart(pluginsFolder, store, releaseSource, NONE_REVOKED, [], { rename: renameOnlyOnce() })).toEqual([]);
     await restarted(pluginsFolder, store);
     expect(versionIn(join(pluginsFolder, "counter"))).toBe("1.0.0");
   });
@@ -937,5 +945,379 @@ describe("ready plugin updates", () => {
       await ready.prepare(found);
       expect(ready.marked(found), spoofed).toMatchObject([{ folder: "counter", ready: false, heldBack: "remote-changed" }]);
     }
+  });
+
+  test("an official plugin's future-API release is pre-staged ahead of a Mirador update, kept across older-Mirador restarts, and goes in immediately when the newer Mirador starts", async () => {
+    const repo = counterRepo("future-official");
+    const commit100 = git(repo, "rev-parse", "v1.0.0^{commit}");
+    const pluginsFolder = join(root, "future-official", "plugins");
+    mkdirSync(pluginsFolder, { recursive: true });
+    const store = new Store(":memory:");
+    store.setPluginUpdateMode("with-mirador");
+    store.rememberMiradorStartedAs("version 0.20.0");
+
+    const rawCatalog = {
+      plugins: [
+        {
+          name: "counter",
+          title: "Counter",
+          description: "Counts.",
+          recommendWhen: "the user counts",
+          repo,
+          release: "2.0.0",
+          commit: "",
+          api: 38,
+          older: [{ release: "1.0.0", commit: commit100, api: 1 }],
+        },
+      ],
+    };
+    const api38Settings = [
+      { id: "mode", label: "Mode", choices: [{ value: "fast", label: "Fast" }, { value: "slow", label: "Slow" }], default: "fast", display: "segmented" as const },
+      { id: "note", label: "Note", kind: "text" as const, shownWhen: { setting: "mode", is: "slow" } },
+    ];
+    release(repo, "2.0.0", { api: 38, profileSettings: api38Settings }, { "src/view.js": "document.body.textContent = 'Counting by 38';\n" });
+    rawCatalog.plugins[0]!.commit = git(repo, "rev-parse", "v2.0.0^{commit}");
+
+    const oldOfficial = catalogPluginsOf(rawCatalog, 34)!;
+    const latestOfficial = latestCatalogPluginsOf(rawCatalog)!;
+    expect(oldOfficial[0]!.release, "older Mirador sees the compatible older pin").toBe("1.0.0");
+    expect(latestOfficial[0]!.release, "latest pins preserve the top-level future-API release").toBe("2.0.0");
+
+    const oldPlugins = new InstalledPlugins(pluginsFolder, [], [], 34);
+    const oldReady = new ReadyPluginUpdates(pluginsFolder, oldPlugins, store, () => oldOfficial, { latestOfficial: () => latestOfficial });
+    oldPlugins.decidesUpdatesByItselfWith(oldReady.updatesByItself);
+    oldPlugins.followsPinsWith(oldReady.pins);
+    await oldPlugins.add(repo, null);
+    expect(versionIn(join(pluginsFolder, "counter"))).toBe("1.0.0");
+
+    const { found, checked } = await oldPlugins.findUpdates(null);
+    expect(found, "future-API release is never offered on the older Mirador").toEqual([]);
+    await oldReady.prepare(found, { checked, catalogRefreshed: true });
+    expect(existsSync(join(readyFolderOf(pluginsFolder), "counter", "plugin")), "kept away from an older Mirador's ready clone path").toBe(false);
+    expect(readFileSync(join(readyFolderOf(pluginsFolder), "counter", "next-plugin", "view.js"), "utf8"), "built ahead of time").toBe("document.body.textContent = 'Counting by 38';\n");
+    expect(JSON.parse(readFileSync(join(readyFolderOf(pluginsFolder), "counter", "update.json"), "utf8"))).toMatchObject({ to: "2.0.0", heldBack: null, forNewerMirador: true });
+
+    // Even a Mirador update or any-restart that still speaks API 34 keeps the pre-staged update on disk without installing it.
+    store.setPluginUpdateMode("any-restart");
+    const stillOld = await restarted(pluginsFolder, store, NONE_REVOKED, oldOfficial, latestOfficial, 34);
+    expect(stillOld.applied).toEqual([]);
+    expect(versionIn(join(pluginsFolder, "counter"))).toBe("1.0.0");
+    expect(existsSync(join(readyFolderOf(pluginsFolder), "counter", "next-plugin")), "kept for the Mirador that speaks API 38").toBe(true);
+
+    // When a newer Mirador speaking API 39 starts in with-mirador mode, 2.0.0 swaps in immediately on its very first boot.
+    store.setPluginUpdateMode("with-mirador");
+    store.rememberMiradorStartedAs("version 0.20.0");
+    const newOfficial = catalogPluginsOf(rawCatalog, APP_PLUGIN_API)!;
+    expect(newOfficial[0]!.release).toBe("2.0.0");
+    const upgraded = await restarted(pluginsFolder, store, NONE_REVOKED, newOfficial, latestOfficial, APP_PLUGIN_API);
+    expect(upgraded.applied).toEqual([{ folder: "counter", title: "Counter", from: "1.0.0", to: "2.0.0", restoredBecause: null }]);
+    expect(upgraded.loaded.problems).toEqual([]);
+    expect(versionIn(join(pluginsFolder, "counter"))).toBe("2.0.0");
+    expect(readdirSync(readyFolderOf(pluginsFolder))).toEqual([]);
+  });
+
+  test("a future-API release with unknown manifest fields beyond this Mirador's API can still be pre-staged, and goes if revoked or unpinned", async () => {
+    const repo = counterRepo("future-unknown-fields");
+    const commit100 = git(repo, "rev-parse", "v1.0.0^{commit}");
+    const pluginsFolder = join(root, "future-unknown-fields", "plugins");
+    mkdirSync(pluginsFolder, { recursive: true });
+    const store = new Store(":memory:");
+    store.setPluginUpdateMode("with-mirador");
+
+    release(repo, "2.0.0", {
+      api: APP_PLUGIN_API + 1,
+      profileSettings: [{ id: "role", label: "Role", display: "future-dial", shownWhen: { future: true } }],
+    } as unknown as Partial<PluginManifest>);
+    const commit200 = git(repo, "rev-parse", "v2.0.0^{commit}");
+    const official: OfficialPlugin[] = [{ name: "counter", repo, release: "1.0.0", commit: commit100 }];
+    let latestOfficial: OfficialPlugin[] = [{ name: "counter", repo, release: "2.0.0", commit: commit200 }];
+
+    const plugins = new InstalledPlugins(pluginsFolder, []);
+    const ready = new ReadyPluginUpdates(pluginsFolder, plugins, store, () => official, { latestOfficial: () => latestOfficial });
+    plugins.decidesUpdatesByItselfWith(ready.updatesByItself);
+    plugins.followsPinsWith(ready.pins);
+    await plugins.add(repo, null);
+
+    const found = await plugins.updatesFound(null);
+    expect(found).toEqual([]);
+    await ready.prepare(found);
+    expect(existsSync(join(readyFolderOf(pluginsFolder), "counter", "next-plugin")), "pre-staged despite unknown future fields").toBe(true);
+
+    // Revoking the future-API release without moving the pin discards it while running on the next check.
+    const revoked = new Map<string, string>();
+    const revocations: Revocations = { revocationOf: (commit) => (commit === null ? null : (revoked.get(commit) ?? null)) };
+    ready.refusesRevokedFrom(revocations);
+    plugins.refusesRevokedFrom(revocations);
+    revoked.set(commit200, "Bad release.");
+    await ready.prepare(await plugins.updatesFound(null));
+    expect(existsSync(join(readyFolderOf(pluginsFolder), "counter")), "discarded while running once revoked").toBe(false);
+    revoked.clear();
+
+    // Re-stage, then move the catalog pin back -> discarded on restart.
+    await ready.prepare(await plugins.updatesFound(null));
+    expect(existsSync(join(readyFolderOf(pluginsFolder), "counter", "next-plugin"))).toBe(true);
+    store.setPluginUpdateMode("any-restart");
+    latestOfficial = [{ name: "counter", repo, release: "1.0.0", commit: commit100 }];
+    const afterUnpin = await restarted(pluginsFolder, store, NONE_REVOKED, official, latestOfficial);
+    expect(afterUnpin.applied).toEqual([]);
+    expect(existsSync(join(readyFolderOf(pluginsFolder), "counter"))).toBe(false);
+
+    // Re-stage and verify revoking the future-API commit also discards it at restart.
+    latestOfficial.splice(0, latestOfficial.length, { name: "counter", repo, release: "2.0.0", commit: commit200 });
+    await afterUnpin.ready.prepare(await afterUnpin.plugins.updatesFound(null));
+    expect(existsSync(join(readyFolderOf(pluginsFolder), "counter", "next-plugin"))).toBe(true);
+    revoked.set(commit200, "Bad release.");
+    expect((await restarted(pluginsFolder, store, revocations, official, latestOfficial)).applied).toEqual([]);
+    expect(existsSync(join(readyFolderOf(pluginsFolder), "counter"))).toBe(false);
+  });
+
+  test("a pre-staged future-API release whose full manifest fails validation on the newer Mirador is discarded instead of going in", async () => {
+    const repo = counterRepo("future-bad-manifest");
+    const pluginsFolder = join(root, "future-bad-manifest", "plugins");
+    mkdirSync(pluginsFolder, { recursive: true });
+    const store = new Store(":memory:");
+    store.setPluginUpdateMode("with-mirador");
+    store.rememberMiradorStartedAs("version 0.20.0");
+
+    release(repo, "2.0.0", {
+      api: 38,
+      profileSettings: [{ id: "bad", label: "Bad", display: "not-a-display" }],
+    } as unknown as Partial<PluginManifest>);
+    const commit200 = git(repo, "rev-parse", "v2.0.0^{commit}");
+    const official: OfficialPlugin[] = [{ name: "counter", repo, release: "2.0.0", commit: commit200 }];
+
+    const oldPlugins = new InstalledPlugins(pluginsFolder, [], [], 34);
+    const oldReady = new ReadyPluginUpdates(pluginsFolder, oldPlugins, store, () => official);
+    oldPlugins.decidesUpdatesByItselfWith(oldReady.updatesByItself);
+    oldPlugins.followsPinsWith(oldReady.pins);
+    await oldPlugins.add(repo, "v1.0.0");
+
+    await oldReady.prepare(await oldPlugins.updatesFound(null));
+    expect(existsSync(join(readyFolderOf(pluginsFolder), "counter", "next-plugin"))).toBe(true);
+
+    const upgraded = await restarted(pluginsFolder, store, NONE_REVOKED, official, official, APP_PLUGIN_API);
+    expect(upgraded.applied).toEqual([]);
+    expect(versionIn(join(pluginsFolder, "counter"))).toBe("1.0.0");
+    expect(existsSync(join(readyFolderOf(pluginsFolder), "counter"))).toBe(false);
+  });
+
+  test("a future-API release with a changed build command never builds on the older Mirador and waits for approval on the newer one", async () => {
+    const repo = counterRepo("future-build-changed");
+    const pluginsFolder = join(root, "future-build-changed", "plugins");
+    mkdirSync(pluginsFolder, { recursive: true });
+    const store = new Store(":memory:");
+    store.setPluginUpdateMode("with-mirador");
+    store.rememberMiradorStartedAs("version 0.20.0");
+
+    const marker = join(root, "future-build-changed", "ran");
+    release(repo, "2.0.0", { api: 38, build: `bun build.ts && touch ${JSON.stringify(marker)}` });
+    const official: OfficialPlugin[] = [{ name: "counter", repo, release: "2.0.0", commit: git(repo, "rev-parse", "v2.0.0^{commit}") }];
+
+    const oldPlugins = new InstalledPlugins(pluginsFolder, [], [], 34);
+    const oldReady = new ReadyPluginUpdates(pluginsFolder, oldPlugins, store, () => official);
+    oldPlugins.decidesUpdatesByItselfWith(oldReady.updatesByItself);
+    oldPlugins.followsPinsWith(oldReady.pins);
+    await oldPlugins.add(repo, "v1.0.0");
+
+    await oldReady.prepare(await oldPlugins.updatesFound(null));
+    expect(existsSync(marker), "changed build command never runs").toBe(false);
+    expect(existsSync(join(readyFolderOf(pluginsFolder), "counter", "next-plugin"))).toBe(false);
+    expect(JSON.parse(readFileSync(join(readyFolderOf(pluginsFolder), "counter", "update.json"), "utf8"))).toMatchObject({ to: "2.0.0", heldBack: "build-changed", forNewerMirador: true });
+
+    const upgraded = await restarted(pluginsFolder, store, NONE_REVOKED, official, official, APP_PLUGIN_API);
+    expect(upgraded.applied).toEqual([]);
+    const { found, checked } = await upgraded.plugins.findUpdates(null);
+    await upgraded.ready.prepare(found, { checked, catalogRefreshed: true });
+    expect(upgraded.ready.marked(found)).toMatchObject([{ release: "2.0.0", ready: false, heldBack: "build-changed" }]);
+    expect(store.pluginUpdatesCatchingUp(), "user-consent hold-back retires catch-up").toEqual([]);
+  });
+
+  test("a future-API release whose build failed on the older Mirador retries on the newer one and catches up at the next restart", async () => {
+    const repo = counterRepo("future-build-fails");
+    const online = join(root, "future-build-fails", "online");
+    const build = `if (!(await Bun.file(${JSON.stringify(online)}).exists())) process.exit(1);\nawait Bun.write("view.js", Bun.file("src/view.js"));\n`;
+    release(repo, "2.0.0", { api: 38 }, { "build.ts": build });
+    const official: OfficialPlugin[] = [{ name: "counter", repo, release: "2.0.0", commit: git(repo, "rev-parse", "v2.0.0^{commit}") }];
+    const pluginsFolder = join(root, "future-build-fails", "plugins");
+    mkdirSync(pluginsFolder, { recursive: true });
+    const store = new Store(":memory:");
+    store.setPluginUpdateMode("with-mirador");
+    store.rememberMiradorStartedAs("version 0.20.0");
+
+    const oldPlugins = new InstalledPlugins(pluginsFolder, [], [], 34);
+    const oldReady = new ReadyPluginUpdates(pluginsFolder, oldPlugins, store, () => official);
+    oldPlugins.decidesUpdatesByItselfWith(oldReady.updatesByItself);
+    oldPlugins.followsPinsWith(oldReady.pins);
+    await oldPlugins.add(repo, "v1.0.0");
+
+    await oldReady.prepare(await oldPlugins.updatesFound(null));
+    expect(JSON.parse(readFileSync(join(readyFolderOf(pluginsFolder), "counter", "update.json"), "utf8"))).toMatchObject({ to: "2.0.0", heldBack: "build-failed", forNewerMirador: true });
+
+    writeFileSync(online, "");
+    const upgraded = await restarted(pluginsFolder, store, NONE_REVOKED, official, official, APP_PLUGIN_API);
+    expect(upgraded.applied).toEqual([]);
+    expect(store.pluginUpdatesCatchingUp()).toEqual(["counter"]);
+    const { found, checked } = await upgraded.plugins.findUpdates(null);
+    await upgraded.ready.prepare(found, { checked, catalogRefreshed: true });
+    expect(upgraded.ready.marked(found)).toMatchObject([{ release: "2.0.0", ready: true, appliesAtNextStart: true, heldBack: null }]);
+    expect(store.pluginUpdatesCatchingUp(), "stays catching up until the update actually goes in").toEqual(["counter"]);
+
+    const afterNextRestart = await restarted(pluginsFolder, store, NONE_REVOKED, official, official, APP_PLUGIN_API);
+    expect(afterNextRestart.applied).toMatchObject([{ folder: "counter", from: "1.0.0", to: "2.0.0" }]);
+    expect(versionIn(join(pluginsFolder, "counter"))).toBe("2.0.0");
+    expect(store.pluginUpdatesCatchingUp()).toEqual([]);
+  });
+
+  test("for a non-official auto-updating plugin, a compatible release wins while on the older Mirador, then the lowest future-API release is pre-staged", async () => {
+    const repo = counterRepo("future-third-party");
+    const pluginsFolder = join(root, "future-third-party", "plugins");
+    mkdirSync(pluginsFolder, { recursive: true });
+    const store = new Store(":memory:");
+    store.setPluginUpdateMode("any-restart");
+    const oldPlugins = new InstalledPlugins(pluginsFolder, [], [], 1);
+    const oldReady = new ReadyPluginUpdates(pluginsFolder, oldPlugins, store, () => []);
+    oldPlugins.decidesUpdatesByItselfWith(oldReady.updatesByItself);
+    await oldPlugins.add(repo, null);
+    store.setPluginUpdatesByItself("counter", true);
+
+    release(repo, "1.1.0", { api: 1 });
+    release(repo, "2.0.0", { api: 2 });
+    release(repo, "3.0.0", { api: 5 });
+    const found = await oldPlugins.updatesFound(null);
+    expect(found).toMatchObject([{ release: "1.1.0" }]);
+    await oldReady.prepare(found);
+    expect(JSON.parse(readFileSync(join(readyFolderOf(pluginsFolder), "counter", "update.json"), "utf8"))).toMatchObject({ to: "1.1.0", heldBack: null });
+
+    const after110 = await restarted(pluginsFolder, store, NONE_REVOKED, [], [], 1);
+    expect(after110.applied).toMatchObject([{ from: "1.0.0", to: "1.1.0" }]);
+
+    const foundAfter110 = await after110.plugins.updatesFound(null);
+    expect(foundAfter110).toEqual([]);
+    await after110.ready.prepare(foundAfter110);
+    expect(JSON.parse(readFileSync(join(readyFolderOf(pluginsFolder), "counter", "update.json"), "utf8")), "pre-stages the lowest future API rather than jumping to API 5").toMatchObject({ to: "2.0.0", heldBack: null, forNewerMirador: true });
+
+    store.setPluginUpdateMode("with-mirador");
+    store.rememberMiradorStartedAs("version 0.20.0");
+    const upgraded = await restarted(pluginsFolder, store, NONE_REVOKED, [], [], 3);
+    expect(upgraded.applied).toMatchObject([{ from: "1.1.0", to: "2.0.0" }]);
+    expect(versionIn(join(pluginsFolder, "counter"))).toBe("2.0.0");
+  });
+
+  test("with Mirador updates, an update prepared in the first check after a Mirador update goes in at the next restart, while a later release waits for another Mirador update", async () => {
+    const { repo, pluginsFolder, store } = await installedCounter("with-mirador-catchup");
+    store.setPluginUpdateMode("with-mirador");
+    store.rememberMiradorStartedAs("version 0.0.1");
+
+    const onNewMirador = await restarted(pluginsFolder, store);
+    expect(onNewMirador.applied).toEqual([]);
+    expect(store.pluginUpdatesCatchingUp()).toEqual(["counter"]);
+
+    release(repo, "1.0.1");
+    const firstLook = await onNewMirador.plugins.findUpdates(null);
+    await onNewMirador.ready.prepare(firstLook.found, { checked: firstLook.checked, catalogRefreshed: true });
+    expect(onNewMirador.ready.marked(firstLook.found)).toMatchObject([{ folder: "counter", release: "1.0.1", ready: true, appliesAtNextStart: true, heldBack: null }]);
+    expect(store.pluginUpdatesCatchingUp()).toEqual(["counter"]);
+
+    // If the swap fails at restart, the catch-up obligation stays so the next look prepares it due at next start again.
+    expect(await applyReadyUpdatesAtStart(pluginsFolder, store, releaseSource, NONE_REVOKED, [], { rename: renameOnlyOnce() })).toEqual([]);
+    expect(store.pluginUpdatesCatchingUp()).toEqual(["counter"]);
+    const afterFailedSwap = await restarted(pluginsFolder, store);
+    expect(versionIn(join(pluginsFolder, "counter"))).toBe("1.0.0");
+    const retryLook = await afterFailedSwap.plugins.findUpdates(null);
+    await afterFailedSwap.ready.prepare(retryLook.found, { checked: retryLook.checked, catalogRefreshed: true });
+    expect(afterFailedSwap.ready.marked(retryLook.found)).toMatchObject([{ folder: "counter", release: "1.0.1", ready: true, appliesAtNextStart: true }]);
+
+    const afterCatchupRestart = await restarted(pluginsFolder, store);
+    expect(afterCatchupRestart.applied).toMatchObject([{ folder: "counter", from: "1.0.0", to: "1.0.1" }]);
+    expect(versionIn(join(pluginsFolder, "counter"))).toBe("1.0.1");
+    expect(store.pluginUpdatesCatchingUp()).toEqual([]);
+
+    // A release arriving later on the same Mirador is NOT catching up and waits for the next Mirador update.
+    release(repo, "1.0.2");
+    const laterLook = await afterCatchupRestart.plugins.findUpdates(null);
+    await afterCatchupRestart.ready.prepare(laterLook.found, { checked: laterLook.checked, catalogRefreshed: true });
+    const markedLater = afterCatchupRestart.ready.marked(laterLook.found);
+    expect(markedLater).toMatchObject([{ folder: "counter", release: "1.0.2", ready: true, heldBack: null }]);
+    expect(markedLater[0]?.appliesAtNextStart).toBeUndefined();
+
+    expect((await restarted(pluginsFolder, store)).applied, "plain restart leaves the mid-cycle release waiting").toEqual([]);
+    expect(versionIn(join(pluginsFolder, "counter"))).toBe("1.0.1");
+
+    store.rememberMiradorStartedAs("version 0.0.1");
+    expect((await restarted(pluginsFolder, store)).applied, "the next Mirador update installs it").toMatchObject([{ folder: "counter", from: "1.0.1", to: "1.0.2" }]);
+  });
+
+  test("with Mirador updates, catch-up survives offline checks and restarts until an online check settles it, and a newer patch keeps appliesAtNextStart", async () => {
+    const repo = counterRepo("with-mirador-offline");
+    const commit100 = git(repo, "rev-parse", "v1.0.0^{commit}");
+    const pluginsFolder = join(root, "with-mirador-offline", "plugins");
+    mkdirSync(pluginsFolder, { recursive: true });
+    const store = new Store(":memory:");
+    store.setPluginUpdateMode("with-mirador");
+    store.rememberMiradorStartedAs("version 0.0.1");
+    const official: OfficialPlugin[] = [{ name: "counter", repo, release: "1.0.0", commit: commit100 }];
+
+    const initialPlugins = new InstalledPlugins(pluginsFolder, []);
+    const initialReady = new ReadyPluginUpdates(pluginsFolder, initialPlugins, store, () => official);
+    initialPlugins.decidesUpdatesByItselfWith(initialReady.updatesByItself);
+    initialPlugins.followsPinsWith(initialReady.pins);
+    await initialPlugins.add(repo, null);
+
+    const onNewMirador = await restarted(pluginsFolder, store, NONE_REVOKED, official);
+    expect(store.pluginUpdatesCatchingUp()).toEqual(["counter"]);
+
+    // Offline look: catalog not refreshed yet, so NO_NEWS must NOT retire an official plugin's catch-up.
+    await onNewMirador.ready.prepare([], { checked: new Set(["counter"]), catalogRefreshed: false });
+    expect(store.pluginUpdatesCatchingUp()).toEqual(["counter"]);
+
+    // Restart before coming online preserves catch-up.
+    const stillOffline = await restarted(pluginsFolder, store, NONE_REVOKED, official);
+    expect(store.pluginUpdatesCatchingUp()).toEqual(["counter"]);
+
+    // Come online: catalog now pins 1.0.1 -> prepared with appliesAtNextStart.
+    release(repo, "1.0.1");
+    official.splice(0, official.length, { name: "counter", repo, release: "1.0.1", commit: git(repo, "rev-parse", "v1.0.1^{commit}") });
+    const onlineLook = await stillOffline.plugins.findUpdates(null);
+    await stillOffline.ready.prepare(onlineLook.found, { checked: onlineLook.checked, catalogRefreshed: true });
+    expect(stillOffline.ready.marked(onlineLook.found)).toMatchObject([{ release: "1.0.1", ready: true, appliesAtNextStart: true }]);
+
+    // Before restarting, 1.0.2 arrives and replaces 1.0.1, keeping appliesAtNextStart.
+    release(repo, "1.0.2");
+    official.splice(0, official.length, { name: "counter", repo, release: "1.0.2", commit: git(repo, "rev-parse", "v1.0.2^{commit}") });
+    const patchLook = await stillOffline.plugins.findUpdates(null);
+    await stillOffline.ready.prepare(patchLook.found, { checked: patchLook.checked, catalogRefreshed: true });
+    expect(stillOffline.ready.marked(patchLook.found)).toMatchObject([{ release: "1.0.2", ready: true, appliesAtNextStart: true }]);
+
+    const afterRestart = await restarted(pluginsFolder, store, NONE_REVOKED, official);
+    expect(afterRestart.applied).toMatchObject([{ folder: "counter", from: "1.0.0", to: "1.0.2" }]);
+    expect(store.pluginUpdatesCatchingUp()).toEqual([]);
+  });
+
+  test("with Mirador updates, an up-to-date online check, turning updates-by-itself off, or switching to ask clears catch-up without resurrecting cleared folders", async () => {
+    const { repo, pluginsFolder, store } = await installedCounter("with-mirador-retires");
+    store.setPluginUpdateMode("with-mirador");
+    store.rememberMiradorStartedAs("version 0.0.1");
+
+    const onNewMirador = await restarted(pluginsFolder, store);
+    expect(store.pluginUpdatesCatchingUp()).toEqual(["counter"]);
+    const look = await onNewMirador.plugins.findUpdates(null);
+    expect(look.found).toEqual([]);
+    await onNewMirador.ready.prepare(look.found, { checked: look.checked, catalogRefreshed: true });
+    expect(store.pluginUpdatesCatchingUp(), "settled online as up-to-date").toEqual([]);
+
+    store.setPluginUpdatesCatchingUp(["counter"]);
+    await onNewMirador.ready.setUpdatesByItself("counter", false);
+    expect(store.pluginUpdatesCatchingUp()).toEqual([]);
+
+    // Switching to ask while a prepare is running must not be overwritten by retiring another folder.
+    await onNewMirador.ready.setUpdatesByItself("counter", true);
+    release(repo, "1.0.1", { build: "bun build.ts && true" });
+    const changedLook = await onNewMirador.plugins.findUpdates(null);
+    store.setPluginUpdatesCatchingUp(["counter", "other"]);
+    const preparing = onNewMirador.ready.prepare(changedLook.found, { checked: changedLook.checked, catalogRefreshed: true });
+    onNewMirador.ready.discardAll();
+    store.setPluginUpdateMode("ask");
+    await preparing;
+    expect(store.pluginUpdatesCatchingUp(), "discardAll is never undone by an in-flight prepare").toEqual([]);
   });
 });
