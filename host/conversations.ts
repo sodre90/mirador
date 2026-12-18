@@ -135,7 +135,7 @@ import { claudeCommand } from "./acp/claude-program.ts";
 import { backgroundTasksDisabledInSettings, NO_PROTECTIONS, protectionsKept, settingsFiles, userModelKept, type SettingSource } from "./acp/claude-protections.ts";
 import { ALL_OF_CLAUDE_SETUP, environmentInRoom, NO_ENVIRONMENT_CHOICES, NONE_OF_CLAUDE_SETUP, profileVariablesInRoom, roomSetupFingerprint, type EnvironmentChoices } from "../shared/room-agent-setup.ts";
 import { canvasFollowUp, canvasUseOf, isCanvasFollowUp, type TurnToolCall } from "./canvas/reply-check.ts";
-import { HarnessProcess, type AgentLaunch, type ConfigValue } from "./acp/harness.ts";
+import { HarnessProcess, type AgentLaunch, type ClassifierNoteRequest, type ConfigValue } from "./acp/harness.ts";
 import type { SessionInSandbox } from "./sandbox/agent-guidance.ts";
 import { repositoryHooksOff } from "./sandbox/hooks-off.ts";
 import { roomAgentKindOf } from "./sandbox/pi-setup.ts";
@@ -703,6 +703,7 @@ export class ConversationService {
   private restartBackgroundTasksSaved = false;
   private reminderTimer?: ReturnType<typeof setTimeout>;
   private canvasNotesOf: (conversationId: string, from: { fromUser: boolean }) => CanvasNote[] = () => [];
+  private classifierNoteOf: (conversationId: string, toolUseId: string) => string | null = () => null;
   private restoreCanvas: RestoreCanvas = async () => {};
   private askForm: AskForm = async () => ({ action: "decline" });
   private withdrawQuestions: (conversationId: string) => void = () => {};
@@ -5289,6 +5290,7 @@ export class ConversationService {
         },
         onPermissionRequest: (request, signal) => this.handlePermissionRequest(request, signal, harness),
         onElicitationRequest: (request, signal) => this.handleElicitationRequest(request, signal, harness),
+        onClassifierNoteRequest: (request) => this.classifierNoteFor(request, harness),
         onExit: (process) => this.handleHarnessExit(process),
       },
       agentLogsDirectory(this.config.dataDir),
@@ -6013,6 +6015,17 @@ export class ConversationService {
     const conversationId = sessionId === undefined ? undefined : this.sessions.conversationOf(sessionId);
     if (!conversationId || (fromHarness && this.runtimes.get(conversationId)?.harness !== fromHarness)) return { action: "cancel" };
     return this.askForm(conversationId, request, signal);
+  }
+
+  /** A note is only ever for the session's own agent process, so another can't read what the user answered there. */
+  private classifierNoteFor({ sessionId, toolUseId }: ClassifierNoteRequest, fromHarness: HarnessProcess): string | null {
+    const conversationId = this.sessions.conversationOf(sessionId);
+    if (!conversationId || !toolUseId || this.runtimes.get(conversationId)?.harness !== fromHarness) return null;
+    return this.classifierNoteOf(conversationId, toolUseId);
+  }
+
+  hearClassifierNotesFrom(classifierNoteOf: (conversationId: string, toolUseId: string) => string | null) {
+    this.classifierNoteOf = classifierNoteOf;
   }
 
   /** The canvas keeps what happened there that the agent has not heard of: the user's ticks, the errors of pages nobody saw shown. */

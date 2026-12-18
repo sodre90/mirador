@@ -170,10 +170,50 @@ index 5dbd6d545203fa0fc07aae9974ba13f4ef3364a0..32c35d213886d36e22f400a2c627d3ad
      getModelSelectionSettings(override) {
          // The SDK unions non-managed allowlists, but a managed list owns the
 diff --git a/dist/v1/acp-agent.js b/dist/v1/acp-agent.js
-index db054b90c329748b1cdaee9efc7c9e8b4091d8f2..8452a68f77310371327e5a963c56d7ba65879fb7 100644
+index db054b90c329748b1cdaee9efc7c9e8b4091d8f2..09db1950c950ff8633d46823248a6a74b9c3b498 100644
 --- a/dist/v1/acp-agent.js
 +++ b/dist/v1/acp-agent.js
-@@ -2728,14 +2728,39 @@ export class ClaudeAcpAgent {
+@@ -126,6 +126,39 @@ const TEARDOWN_TURN_END_TIMEOUT_MS = 5_000;
+  *  streams the tool use before it asks, so the consumer is usually there
+  *  within a few ticks. */
+ const TOOL_USE_WAIT_MS = 2_000;
++/** Mirador's extension: a client that advertises `_meta["mirador/classifierNotes"].tools` is asked, after each of
++ *  those tools returns, for a note about its result for the auto mode classifier, such as an answer the user gave
++ *  through the tool. Claude Code weighs a note from an in-process hook as the host's own statement. */
++const CLASSIFIER_NOTES_CAPABILITY = "mirador/classifierNotes";
++const CLASSIFIER_NOTE_METHOD = "_mirador/classifier_note";
++const CLASSIFIER_NOTE_WAIT_MS = 2_000;
++function classifierNotedTools(capabilities) {
++    const tools = capabilities?._meta?.[CLASSIFIER_NOTES_CAPABILITY]?.tools;
++    return Array.isArray(tools) ? tools.filter((tool) => typeof tool === "string" && /^[A-Za-z0-9_-]+$/.test(tool)) : [];
++}
++function classifierNoteHook(client, sessionId) {
++    return async (input, toolUseID) => {
++        if (input.hook_event_name !== "PostToolUse" || !toolUseID)
++            return { continue: true };
++        let timer;
++        try {
++            const response = await Promise.race([
++                client.extMethod(CLASSIFIER_NOTE_METHOD, { sessionId, toolUseId: toolUseID }),
++                new Promise((resolve) => (timer = setTimeout(() => resolve(null), CLASSIFIER_NOTE_WAIT_MS))),
++            ]);
++            const note = response?.note;
++            if (typeof note !== "string" || note === "")
++                return { continue: true };
++            return { continue: true, hookSpecificOutput: { hookEventName: "PostToolUse", classifierContext: note } };
++        }
++        catch {
++            return { continue: true };
++        }
++        finally {
++            clearTimeout(timer);
++        }
++    };
++}
+ /** The number of settled subagents whose parent tool call a session keeps for
+  *  a later resume (see `resumableSubagents`). */
+ const MAX_RESUMABLE_SUBAGENTS = 256;
+@@ -2728,14 +2761,39 @@ export class ClaudeAcpAgent {
           *  new `task_started`. The active turn is the one that resumed it, so it
           *  holds until the subagent settles again, unless the client gets no
           *  hold (see `endsTurnsWithLiveSubagents`). A repeated resume signal
@@ -217,7 +257,7 @@ index db054b90c329748b1cdaee9efc7c9e8b4091d8f2..8452a68f77310371327e5a963c56d7ba
          };
          /** Whether any background subagent this turn spawned is still live —
           *  while true, the turn's settlement stays deferred so the subagent's
-@@ -4041,6 +4066,10 @@ export class ClaudeAcpAgent {
+@@ -4041,6 +4099,10 @@ export class ClaudeAcpAgent {
                                      parentTaskId: message.parent_task_id,
                                      taskType: message.task_type,
                                  });
@@ -228,7 +268,7 @@ index db054b90c329748b1cdaee9efc7c9e8b4091d8f2..8452a68f77310371327e5a963c56d7ba
                                  await subagents.taskStarted({
                                      taskId: message.task_id,
                                      toolUseId: message.tool_use_id,
-@@ -4104,6 +4133,7 @@ export class ClaudeAcpAgent {
+@@ -4104,6 +4166,7 @@ export class ClaudeAcpAgent {
                                  if (message.status === "stopped") {
                                      await closeStoppedSubagentToolCalls(message.tool_use_id);
                                  }
@@ -236,7 +276,7 @@ index db054b90c329748b1cdaee9efc7c9e8b4091d8f2..8452a68f77310371327e5a963c56d7ba
                                  settleLiveTask(message.task_id);
                                  break;
                              case "task_updated":
-@@ -4114,10 +4144,17 @@ export class ClaudeAcpAgent {
+@@ -4114,10 +4177,17 @@ export class ClaudeAcpAgent {
                                  await asyncTasks.taskUpdated(message.task_id, message.patch);
                                  // A task moved to the background no longer blocks the tool
                                  // call that spawned it.
@@ -255,7 +295,7 @@ index db054b90c329748b1cdaee9efc7c9e8b4091d8f2..8452a68f77310371327e5a963c56d7ba
                                  }
                                  // terminal-status task_updated patch and a (deduplicated)
                                  // task_notification when a task settles, but only the patch is
-@@ -4141,6 +4178,7 @@ export class ClaudeAcpAgent {
+@@ -4141,6 +4211,7 @@ export class ClaudeAcpAgent {
                                      if (message.patch.status === "killed") {
                                          await closeStoppedSubagentToolCalls(parentToolUseId);
                                      }
@@ -263,7 +303,7 @@ index db054b90c329748b1cdaee9efc7c9e8b4091d8f2..8452a68f77310371327e5a963c56d7ba
                                      settleLiveTask(message.task_id);
                                  }
                                  else if (message.patch.status === "running" ||
-@@ -4148,8 +4186,13 @@ export class ClaudeAcpAgent {
+@@ -4148,8 +4219,13 @@ export class ClaudeAcpAgent {
                                      // The SDK can resume a finished subagent under the same
                                      // agent id without a new task_started.
                                      resumeLiveTask(message.task_id);
@@ -277,7 +317,7 @@ index db054b90c329748b1cdaee9efc7c9e8b4091d8f2..8452a68f77310371327e5a963c56d7ba
                                  break;
                              case "worker_shutting_down":
                                  // Defer until stream end. The announcement is durable and may be
-@@ -4300,7 +4343,16 @@ export class ClaudeAcpAgent {
+@@ -4300,7 +4376,16 @@ export class ClaudeAcpAgent {
                                              // a racing payload built before the task registered) —
                                              // un-end it so a hold waits on it again, and disarm
                                              // the activation sweep.
@@ -294,7 +334,7 @@ index db054b90c329748b1cdaee9efc7c9e8b4091d8f2..8452a68f77310371327e5a963c56d7ba
                                              continue;
                                          }
                                          if (record.isSubagent) {
-@@ -4311,7 +4363,12 @@ export class ClaudeAcpAgent {
+@@ -4311,7 +4396,12 @@ export class ClaudeAcpAgent {
                                              // stop any hold from waiting on the id: an absent id
                                              // can equally be a leaked async entry whose settle
                                              // bookends were lost.
@@ -307,7 +347,7 @@ index db054b90c329748b1cdaee9efc7c9e8b4091d8f2..8452a68f77310371327e5a963c56d7ba
                                          }
                                          else {
                                              session.liveBackgroundTasks.delete(taskId);
-@@ -5455,7 +5512,8 @@ export class ClaudeAcpAgent {
+@@ -5455,7 +5545,8 @@ export class ClaudeAcpAgent {
                                  // In the RFD form the result can arrive after the run it
                                  // started ended, and then resumes nothing.
                                  if (!subagents.isEndedDelegation(resumedAgentId, resume?.toolUseId)) {
@@ -317,7 +357,7 @@ index db054b90c329748b1cdaee9efc7c9e8b4091d8f2..8452a68f77310371327e5a963c56d7ba
                                      await subagents.sendMessageResumed(resumedAgentId, sendUpdate, resume?.text, resume?.toolUseId);
                                  }
                              }
-@@ -8177,15 +8235,17 @@ export class ClaudeAcpAgent {
+@@ -8177,15 +8268,17 @@ export class ClaudeAcpAgent {
              this.logger.error(`Session ${sessionId} starts without MCP server ${server.name}: ${server.error}`);
          }
          const input = new Pushable();
@@ -337,7 +377,7 @@ index db054b90c329748b1cdaee9efc7c9e8b4091d8f2..8452a68f77310371327e5a963c56d7ba
          // Bypass is off for root outside a sandbox, when settings disable it (the
          // CLI refuses bypass then too), and hosts may opt a session out. Decided
          // once here: it gates the SDK flag, the spawn-time mode (the SDK rejects
-@@ -8200,7 +8260,6 @@ export class ClaudeAcpAgent {
+@@ -8200,7 +8293,6 @@ export class ClaudeAcpAgent {
              resumed: resumedPermissionMode,
              defaultMode: spawnSettings.permissions?.defaultMode,
          }, this.logger, { allowBypass, allowAuto });
@@ -345,7 +385,17 @@ index db054b90c329748b1cdaee9efc7c9e8b4091d8f2..8452a68f77310371327e5a963c56d7ba
          const forwardSubagentText = this.forwardsSubagentText(params._meta);
          // Configure thinking behavior from environment variables
          const thinking = resolveThinkingConfig(process.env.MAX_THINKING_TOKENS, process.env.CLAUDE_CODE_THINKING_DISPLAY, this.logger);
-@@ -8637,7 +8696,7 @@ export class ClaudeAcpAgent {
+@@ -8426,6 +8518,9 @@ export class ClaudeAcpAgent {
+                         ],
+                     },
+                     ...(mcpToolUse ? [mcpToolUse.PostToolUse] : []),
++                    ...(classifierNotedTools(this.clientCapabilities).length > 0
++                        ? [{ matcher: `^(?:${classifierNotedTools(this.clientCapabilities).join("|")})$`, hooks: [classifierNoteHook(this.client, sessionId)] }]
++                        : []),
+                 ],
+                 // Mirror model switches the adapter didn't drive into the ACP picker
+                 // and the model-dependent bookkeeping (context window, mode clamping,
+@@ -8637,7 +8732,7 @@ export class ClaudeAcpAgent {
              // session does (see `aliasResumedModelRow`).
              const resumedRowModel = creationOpts.resume !== undefined ? resumedModel : undefined;
              const { models: allowedModels, sdkModels } = await sessionModelRows(initializationResult.models, settingsManager, settings, (models, beforeAllowlist) => routedModels(resolvedProvider, models, this.logger, beforeAllowlist), resumedRowModel);
@@ -354,7 +404,7 @@ index db054b90c329748b1cdaee9efc7c9e8b4091d8f2..8452a68f77310371327e5a963c56d7ba
              timing.phase("models");
              // Resolve the current model's capabilities separately from the stable
              // permission-mode catalog advertised to ACP clients (see
-@@ -9422,7 +9481,7 @@ export function v1AgentApp(logger, onAgent) {
+@@ -9422,7 +9517,7 @@ export function v1AgentApp(logger, onAgent) {
      ofRootSession("rewind", (ctx) => agent.rewindSession(ctx.params)))
          .onRequest(methods.agent.session.prompt, ofRootSession("prompt", (ctx) => runPromptWithCancellation(agent, ctx.params, ctx.signal)))
          .onNotification(methods.agent.session.cancel, (ctx) => agent.cancel(ctx.params))
@@ -363,6 +413,30 @@ index db054b90c329748b1cdaee9efc7c9e8b4091d8f2..8452a68f77310371327e5a963c56d7ba
          .onRequest(ASYNC_TASK_STOP_METHOD, { parse: parseAsyncTaskStopRequest }, (ctx) => agent.stopAsyncTask(ctx.params))
          .onRequest(GOAL_CONTROL_METHOD, { parse: parseGoalRequest }, (ctx) => agent.goal(ctx.params));
      return sessionIndex.onSessionIndexRequests(app, () => agent);
+diff --git a/dist/v1/client-connection.js b/dist/v1/client-connection.js
+index d32a4aed48e2fedae4e15f3341d9a7355af1ba42..1e15c4d820c332c410c042524bf2a361cefb25fc 100644
+--- a/dist/v1/client-connection.js
++++ b/dist/v1/client-connection.js
+@@ -47,6 +47,9 @@ export class ClientConnection {
+     extNotification(method, params) {
+         return this.ctx.notify(method, params);
+     }
++    extMethod(method, params) {
++        return this.ctx.request(method, params);
++    }
+     mcpServerOverAcp(server) {
+         return this.mcp.sdkConfig(this.ctx, server);
+     }
+@@ -101,6 +104,9 @@ export class ChangedMetaClient {
+     extNotification(method, params) {
+         return this.inner.extNotification(method, params);
+     }
++    extMethod(method, params) {
++        return this.inner.extMethod(method, params);
++    }
+     mcpServerOverAcp(server) {
+         return this.inner.mcpServerOverAcp(server);
+     }
 diff --git a/dist/v2/agent.js b/dist/v2/agent.js
 index 389c61efdb678842eff5ec59ecc7f71d7da38553..a488a4988bede26e9ed128ce7f699e6119a95e3c 100644
 --- a/dist/v2/agent.js

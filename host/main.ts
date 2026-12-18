@@ -205,6 +205,7 @@ conversations.hearFinishedToolCallsWith((conversationId, toolCallId, ending) => 
 conversations.restoresCanvasWith((conversationId, source, readHistory) => restoreCanvas(conversationId, source, readHistory, store, canvas, canvasPlugins));
 // The checklist plugin's note about the user's ticks came before the page errors when the checklist was Mirador's own.
 conversations.hearCanvasNotesFrom((conversationId, from) => [...canvasPlugins.notesForAgent(conversationId, from), ...canvas.notesForAgent(conversationId)]);
+conversations.hearClassifierNotesFrom((conversationId, toolUseId) => canvas.takeClassifierNote(conversationId, toolUseId));
 const plugins = new InstalledPlugins(pluginsFolder, loadedPlugins.problems, loadedPlugins.canvases);
 const readyPluginUpdates = new ReadyPluginUpdates(
   pluginsFolder,

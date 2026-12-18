@@ -225,7 +225,7 @@ export function harnessSpec(profile: Profile, claudeProgramSetting: string, give
       },
     }),
     prelaunch: profile.prelaunch,
-    ...(harness === "claude" && { checkProgram: refuseTooOldClaudeCode }),
+    ...(harness === "claude" && { checkProgram: refuseTooOldClaudeCode, classifierNotedTools: CLASSIFIER_NOTED_TOOLS }),
     ...(harness === "deepseek" && { checkProgram: refuseUnrunnableDeepseek }),
   };
 }
@@ -243,6 +243,9 @@ export const withEnvironment = (spec: HarnessSpec, changed: (environment: Record
 const hasCommandValues = ({ environment }: Profile) => Object.keys(parseEnvironment(environment).commands).length > 0;
 
 export const CANVAS_SERVER_NAME = "canvas";
+
+/** The canvas tools whose result can carry the user's own decision, which Claude Code's auto mode classifier hears of from the host. */
+const CLASSIFIER_NOTED_TOOLS = [`mcp__${CANVAS_SERVER_NAME}__ask`];
 
 export const opencodeCanvasPlugin = { package: join(import.meta.dir, "opencode-canvas-plugin"), options: { server: CANVAS_SERVER_NAME } };
 

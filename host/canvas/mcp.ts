@@ -358,7 +358,9 @@ function registerShowAndAskTools(
         ...(conversations.keepsCacheWarm?.(caller) ? [warmAskWaitMs] : []),
       ];
       const askWaitLimitMs = askLimits.length > 0 ? Math.min(...askLimits) : null;
-      const answer = await withProgressHeartbeat(ctx, "Waiting for the user's choice", () => canvas.waitForAnswerDuringTurn(item, ctx.mcpReq.signal, askWaitLimitMs, reportedToolCallOf(ctx)));
+      const toolUseId = reportedToolCallOf(ctx);
+      const answer = await withProgressHeartbeat(ctx, "Waiting for the user's choice", () => canvas.waitForAnswerDuringTurn(item, ctx.mcpReq.signal, askWaitLimitMs, toolUseId));
+      if (!isGivenUp(answer) && toolUseId) canvas.keepClassifierNote(caller, toolUseId, item, answer);
       const spills = canvas.takeAskSpills(item.id);
       const text = isGivenUp(answer)
         ? noteTakenBack(whyNoAnswerYet(answer, spills), true)
