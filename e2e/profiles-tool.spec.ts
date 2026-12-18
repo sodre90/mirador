@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { addWorkspace, callCanvasTool, createProfile, signIn, startConversation } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, createProfile, openProfiles, openProfileTab, signIn, startConversation } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
@@ -31,14 +31,17 @@ test("an agent lists Mirador's profiles to choose one to delegate to, with the m
     { id: "haiku", name: "Haiku" },
   ];
 
-  await test.step("every profile, its own marked, with the models its latest conversation listed", async () => {
-    const listed = await callCanvasTool(host, conversationId, "profiles", {});
-    expect(listed).not.toContain(SECRET);
-    expect(JSON.parse(listed)).toEqual({
+  await test.step("every profile, its own marked, with the models its agent offered when its editor asked it", async () => {
+    const listed = async () => {
+      const text = await callCanvasTool(host, conversationId, "profiles", {});
+      expect(text).not.toContain(SECRET);
+      return JSON.parse(text);
+    };
+    await expect.poll(listed, { timeout: 30_000 }).toEqual({
       profiles: [
-        { name: "Claude Code", agent: "Claude Code", model: null, effort: null, models: null },
+        expect.objectContaining({ name: "Claude Code", agent: "Claude Code", model: null, effort: null }),
         { name: "Personal", agent: "opencode", model: null, effort: null, thisConversation: true, models: claudeLikeModels },
-        { name: "Work", agent: "opencode", model: null, effort: null, models: null },
+        { name: "Work", agent: "opencode", model: null, effort: null, models: [...claudeLikeModels, { id: "work-only", name: "work-only" }] },
       ],
     });
   });
@@ -47,5 +50,18 @@ test("an agent lists Mirador's profiles to choose one to delegate to, with the m
     const named = await callCanvasTool(host, conversationId, "profiles", { profile: "work" });
     expect(named).not.toContain(SECRET);
     expect(JSON.parse(named)).toEqual({ profiles: [{ name: "Work", agent: "opencode", model: null, effort: null, models: [...claudeLikeModels, { id: "work-only", name: "work-only" }] }] });
+  });
+
+  await test.step("once a profile's environment renames a model, every profile is listed with the name its agent gives it now, not the one its conversation was offered", async () => {
+    const dialog = await openProfiles(page);
+    await dialog.locator(".profile-list li", { hasText: "Personal" }).click();
+    await openProfileTab(dialog, "Launch");
+    await dialog.getByRole("button", { name: "Edit environment" }).click();
+    await dialog.getByLabel("Environment", { exact: true }).fill(`${OFFERS_MODELS}\nFAKE_ACP_OPUS_NAME="Opus 4.7"\nSOME_KEY=${SECRET}`);
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(dialog.getByText("Saved")).toBeVisible();
+    await dialog.getByRole("button", { name: "Close" }).click();
+    const modelsOfPersonal = async () => JSON.parse(await callCanvasTool(host, conversationId, "profiles", {})).profiles.find(({ name }: { name: string }) => name === "Personal").models;
+    await expect.poll(modelsOfPersonal, { timeout: 30_000 }).toEqual([claudeLikeModels[0], { id: "opus", name: "Opus 4.7" }, claudeLikeModels[2]]);
   });
 });

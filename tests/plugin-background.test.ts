@@ -25,6 +25,9 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const profile = (id: string, name: string, harness: Profile["harness"]) =>
   ({ id, name, harness, environment: "", prelaunch: "", model: null, mode: null, effort: null, bypassPermissions: false, askMode: "wait", color: null, pluginsOff: [], createdAt: 1 }) as Profile;
 
+/** The model choice of a Claude Code whose environment names the model behind its sonnet alias. */
+const sonnetNamed = (name: string): SessionConfigOption => ({ id: "model", name: "Model", category: "model", type: "select", currentValue: "sonnet", options: [{ value: "sonnet", name }] });
+
 function storeWithProfiles() {
   const store = storeWithConversation();
   store.saveProfile(profile("p2", "Night runs", "codex"));
@@ -119,6 +122,19 @@ describe("a plugin's workspace context", () => {
       { id: "p1", name: "Claude", agent: "claude", model: null, effort: null },
       { id: "p2", name: "Night runs", agent: "codex", model: null, effort: null },
     ]);
+  });
+
+  test("names a profile's model as its agent last said, not as an older conversation on the profile listed it", async () => {
+    const store = storeWithProfiles();
+    store.saveProfile({ ...store.findProfile("p1")!, model: "sonnet" });
+    store.updateConversation({ ...store.findConversation("c1")!, profileId: "p1", configOptions: [sonnetNamed("qwen3.8-flash")] });
+    let handed: PluginBackgroundContext | undefined;
+    const { plugins } = await starterHost({ starter: { ...starter, background: (context) => void (handed = context) } }, store);
+    plugins.startBackgroundWork();
+    const modelOfClaude = () => handed!.inWorkspace("w1").profiles().find(({ id }) => id === "p1")!.model;
+    expect(modelOfClaude(), "before its agent answered").toEqual({ id: "sonnet", name: "qwen3.8-flash" });
+    plugins.knowsProfileChoicesWith(() => [sonnetNamed("mistral-5-nano")]);
+    expect(modelOfClaude()).toEqual({ id: "sonnet", name: "mistral-5-nano" });
   });
 
   test("a tab whose state lists the profiles gets it again, in every workspace, when a profile is saved or deleted", async () => {
@@ -301,6 +317,19 @@ describe("loading a plugin with background work", () => {
  * A conversation service whose Helper profile's agent answers each prompt at once, or once `turnHeld` settles, or fails
  * with `fails`, with the prompts it got; with `told`, what it tells the user goes there.
  */
+/** The helper profile's agent answering as `answer` says when asked what it offers, with what plugins heard of it. */
+function agentOfHelperAnswering(conversations: ConversationService, answer: () => SessionConfigOption[] | null | Promise<SessionConfigOption[] | null>) {
+  const service = conversations as unknown as {
+    askProfileChoices: () => Promise<SessionConfigOption[] | null>;
+    profileChoicesCache: Map<string, { at: number }>;
+  };
+  service.askProfileChoices = async () => answer();
+  const heard: string[] = [];
+  conversations.hearProfileChoicesWith((profileId) => void heard.push(profileId));
+  const askedLongAgo = () => void (service.profileChoicesCache.get("helper")!.at = 0);
+  return { heard, askedLongAgo };
+}
+
 function serviceWithHelper({ told, turnHeld, fails }: { told?: { conversationId: string; kind: NotificationReason["kind"] }[]; turnHeld?: Promise<void>; fails?: string } = {}) {
   const store = new Store(":memory:");
   const project = join(scratch, `project-${crypto.randomUUID()}`);
@@ -330,6 +359,7 @@ function serviceWithHelper({ told, turnHeld, fails }: { told?: { conversationId:
       return { stopReason: "end_turn" };
     },
     closeSession: async () => {},
+    stop: async () => {},
   };
   (conversations as unknown as { agentProcesses: Map<string, unknown> }).agentProcesses.set("helper", agent);
   /** The conversation as the pages heard of it last. */
@@ -480,6 +510,59 @@ describe("a conversation a plugin starts in a workspace", () => {
     (conversations as unknown as { profileChoicesCache: Map<string, { at: number; model: string | null; options: SessionConfigOption[] }> }).profileChoicesCache.set("helper", { at: Date.now(), model: null, options: offered });
     expect(await conversations.profileChoicesForPlugin("helper")).toEqual(offered);
     await expect(conversations.profileChoicesForPlugin("nightly")).rejects.toThrow("No profile has the id nightly: it may have been deleted.");
+  });
+
+  test("remembers what a profile's agent answered over an older conversation's options, and tells plugins only when the answer differs", async () => {
+    const { store, conversations } = serviceWithHelper();
+    store.insertConversation({ ...storeWithConversation().findConversation("c1")!, profileId: "helper", configOptions: [sonnetNamed("qwen3.8-flash")] });
+    let answer: SessionConfigOption[] | null = [sonnetNamed("mistral-5-nano")];
+    const { heard, askedLongAgo } = agentOfHelperAnswering(conversations, () => answer);
+    expect(conversations.lastKnownProfileChoices("helper"), "before its agent answered").toEqual([sonnetNamed("qwen3.8-flash")]);
+
+    await conversations.profileChoices("helper");
+    expect(conversations.lastKnownProfileChoices("helper")).toEqual([sonnetNamed("mistral-5-nano")]);
+    askedLongAgo();
+    await conversations.profileChoices("helper");
+    expect(heard, "once: asked again, it said the same").toEqual(["helper"]);
+    askedLongAgo();
+    answer = null;
+    await conversations.profileChoices("helper");
+    expect(heard, "an agent that didn't answer tells nothing").toEqual(["helper"]);
+    expect(conversations.lastKnownProfileChoices("helper")).toEqual([sonnetNamed("mistral-5-nano")]);
+
+    conversations.restartProfile("helper");
+    expect(conversations.lastKnownProfileChoices("helper"), "a launch that changed forgets the answer").toEqual([sonnetNamed("qwen3.8-flash")]);
+    answer = [sonnetNamed("mistral-5-nano")];
+    await conversations.profileChoices("helper");
+    expect(heard).toEqual(["helper", "helper"]);
+  });
+
+  test("drops an answer that comes after the profile's launch changed", async () => {
+    const { conversations } = serviceWithHelper();
+    const late = Promise.withResolvers<SessionConfigOption[] | null>();
+    const { heard } = agentOfHelperAnswering(conversations, () => late.promise);
+    const asking = conversations.profileChoices("helper");
+    conversations.restartProfile("helper");
+    late.resolve([sonnetNamed("qwen3.8-flash")]);
+    await asking;
+    expect(conversations.lastKnownProfileChoices("helper")).toEqual([]);
+    expect(heard).toEqual([]);
+  });
+
+  test("a conversation whose agent lists other models than the profile's agent answered with outdates that answer, and tells plugins", async () => {
+    const { store, conversations } = serviceWithHelper();
+    store.insertConversation({ ...storeWithConversation().findConversation("c1")!, profileId: "helper", configOptions: [] });
+    const { heard } = agentOfHelperAnswering(conversations, () => [sonnetNamed("mistral-5-nano")]);
+    await conversations.profileChoices("helper");
+    const agentListed = (configOptions: SessionConfigOption[]) =>
+      (conversations as unknown as { saveConfigOptions: (conversationId: string, configOptions: SessionConfigOption[]) => void }).saveConfigOptions("c1", configOptions);
+
+    agentListed([sonnetNamed("mistral-5-nano")]);
+    agentListed([]);
+    expect(heard, "the same models, or none listed, leave the answer as it was").toEqual(["helper"]);
+    agentListed([sonnetNamed("mistral-6")]);
+    expect(conversations.lastKnownProfileChoices("helper")).toEqual([sonnetNamed("mistral-6")]);
+    expect(heard).toEqual(["helper", "helper"]);
   });
 
   test("refuses a profile id no profile has, and a workspace that isn't open", async () => {

@@ -179,6 +179,8 @@ canvasPlugins.checksAgentCommandWith((conversationId, command) => conversations.
 canvasPlugins.startsWorkspaceConversationsWith((workspaceId, pluginTitle, start, ownedBy) => conversations.startForPlugin(workspaceId, pluginTitle, start, ownedBy));
 canvasPlugins.bringsUpConversationsWith((workspaceId, plugin, conversationId) => conversations.bringUpForPlugin(workspaceId, plugin, conversationId));
 canvasPlugins.asksProfileChoicesWith((profileId) => conversations.profileChoicesForPlugin(profileId));
+canvasPlugins.knowsProfileChoicesWith((profileId) => conversations.lastKnownProfileChoices(profileId));
+conversations.hearProfileChoicesWith(() => canvasPlugins.profilesChanged());
 conversations.hearRepliesWith(
   (started, startedBy, reply) => canvasPlugins.replied(started, startedBy, reply),
   (plugin) => canvasPlugins.tellsItsCaller(plugin),

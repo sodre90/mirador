@@ -66,7 +66,7 @@ import {
   type WaitingFor,
   type Workspace,
 } from "../shared/model.ts";
-import { chosenEffort, chosenModel, flatSelectOptions, offersValue, ranOnOf } from "../shared/config-options.ts";
+import { categoryChoices, chosenEffort, chosenModel, flatSelectOptions, offersValue, ranOnOf } from "../shared/config-options.ts";
 import { MIN_SEARCH_LENGTH } from "../shared/find.ts";
 import { causeOf, englishProblem, HostProblemError, problemOf, type AgentGone, type HostProblem } from "../shared/host-problems.ts";
 import { CoalescedRuns } from "./coalesced-runs.ts";
@@ -242,6 +242,11 @@ const UNUSED_PICTURES_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
 const START_CHOICES_TIMEOUT_MS = 120_000;
 /** What a profile's agent says it offers is kept for its editors this long: it costs starting the agent to ask again. */
 const PROFILE_CHOICES_TTL_MS = 15 * 60_000;
+/** The models the options list, by id and name, to compare; empty when they list none. */
+const modelsListedIn = (options: acp.SessionConfigOption[]) =>
+  categoryChoices(options, "model")
+    .map(({ value, name }) => `${value}=${name}`)
+    .join("\n");
 /** An agent that does not answer a probe within this leaves the editor with what it knew from its conversations. */
 const PROFILE_PROBE_TIMEOUT_MS = 30_000;
 /** A test the user asked for waits as long as a conversation's start does before it says the agent did not answer. */
@@ -743,6 +748,7 @@ export class ConversationService {
   private readonly startedOnThisComputer = new WeakSet<HarnessProcess>();
   private hearWorktreeRemoval: (folderId: string) => void = () => {};
   private hearAgentUpdate: (harness: UpdatableHarness) => void = () => {};
+  private hearProfileChoices: (profileId: string) => void = () => {};
   private deletesWithAllItHolds: (conversationId: string, options: DeleteOptions) => void = (conversationId, options) => this.delete(conversationId, options);
   /** The turns the previous host died in the middle of, whose replies, if owed, say they failed. */
   private readonly turnsCutShortByCrash: Set<string>;
@@ -2902,6 +2908,20 @@ export class ConversationService {
       this.promptCacheKeepAlive.disarm(conversationId);
     }
     this.save({ ...conversation, configOptions });
+    this.outdateProfileChoicesListingOtherModels(conversation, configOptions);
+  }
+
+  /**
+   * An agent's models can change while its profile stays as it was, as when its account gains one: a conversation whose
+   * agent lists other models than the profile's agent answered with makes that answer give way to the conversation's.
+   */
+  private outdateProfileChoicesListingOtherModels(conversation: Conversation, configOptions: acp.SessionConfigOption[]) {
+    if (!conversation.profileId || worksForARoom(conversation)) return;
+    const listed = modelsListedIn(configOptions);
+    const remembered = this.profileChoicesCache.get(conversation.profileId);
+    if (!listed || !remembered || modelsListedIn(remembered.options) === listed) return;
+    this.profileChoicesCache.delete(conversation.profileId);
+    this.hearProfileChoices(conversation.profileId);
   }
 
   private assertModeAllowed(conversation: Conversation, configId: string, value: ConfigValue) {
@@ -2922,7 +2942,7 @@ export class ConversationService {
     const asking = this.profileChoiceProbes.get(profileId);
     if (asking?.model === model) return asking.probe;
     const probe: Promise<acp.SessionConfigOption[] | null> = this.askProfileChoices(profileId).then((options) => {
-      if (options && this.profileChoiceProbes.get(profileId)?.probe === probe) this.profileChoicesCache.set(profileId, { at: Date.now(), model, options });
+      if (options && this.profileChoiceProbes.get(profileId)?.probe === probe) this.rememberProfileChoices(profileId, model, options);
       return options;
     });
     this.profileChoiceProbes.set(profileId, { model, probe });
@@ -2930,6 +2950,27 @@ export class ConversationService {
       if (this.profileChoiceProbes.get(profileId)?.probe === probe) this.profileChoiceProbes.delete(profileId);
     });
     return probe;
+  }
+
+  /** Only an answer that differs is heard: a plugin tab that asks again as its state comes would otherwise ask forever. */
+  private rememberProfileChoices(profileId: string, model: string | null, options: acp.SessionConfigOption[]) {
+    const before = this.profileChoicesCache.get(profileId)?.options;
+    this.profileChoicesCache.set(profileId, { at: Date.now(), model, options });
+    if (JSON.stringify(before) !== JSON.stringify(options)) this.hearProfileChoices(profileId);
+  }
+
+  /**
+   * What a profile's agent offers as Mirador last heard, without asking it: the agent's own answer since the profile's
+   * launch last changed, else what the profile's most recently active conversation listed, which may name its models as
+   * an earlier launch did.
+   */
+  lastKnownProfileChoices(profileId: string): acp.SessionConfigOption[] {
+    return this.profileChoicesCache.get(profileId)?.options ?? this.store.latestConfigOptionsOf(profileId);
+  }
+
+  /** Plugins hear that a profile's agent answered with other choices than before, so the names they show of its models follow. */
+  hearProfileChoicesWith(hearProfileChoices: (profileId: string) => void) {
+    this.hearProfileChoices = hearProfileChoices;
   }
 
   /** As `profileChoices`, for a plugin; rejects when no profile has that id. */
@@ -4997,7 +5038,9 @@ export class ConversationService {
     const runtime = this.runtime(conversationId);
     this.sessions.bind(conversationId, sessionId);
     runtime.cancelledReply = undefined;
-    this.save({ ...this.get(conversationId), acpSessionId: sessionId, configOptions: configOptions ?? [] });
+    const conversation = this.get(conversationId);
+    this.save({ ...conversation, acpSessionId: sessionId, configOptions: configOptions ?? [] });
+    this.outdateProfileChoicesListingOtherModels(conversation, configOptions ?? []);
     this.store.setSetupOfSession(conversationId, runtime.openedUnder ?? null);
     this.updatesForUnknownSessions.take(sessionId).forEach((notification) => this.handleSessionUpdate(notification));
   }

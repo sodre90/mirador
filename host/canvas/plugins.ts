@@ -277,6 +277,8 @@ export class CanvasPlugins {
     throw new Error("Mirador can't ask agents what they offer yet.");
   };
 
+  private lastKnownProfileChoices: (profileId: string) => Conversation["configOptions"] = (profileId) => this.store.latestConfigOptionsOf(profileId);
+
   private tellUser: TellUser = () => {
     throw new Error("Mirador can't notify yet.");
   };
@@ -356,6 +358,10 @@ export class CanvasPlugins {
 
   asksProfileChoicesWith(ask: AskProfileChoices) {
     this.askProfileChoices = ask;
+  }
+
+  knowsProfileChoicesWith(lastKnown: (profileId: string) => Conversation["configOptions"]) {
+    this.lastKnownProfileChoices = lastKnown;
   }
 
   /** Once, as Mirador starts: each plugin's background work, whose failure is the plugin's alone. */
@@ -1183,7 +1189,7 @@ export class CanvasPlugins {
   /** The plugins with a workspace tab that read the profiles, whose tabs' state may list them. */
   private readonly tabsListingProfiles = new Set<CanvasPlugin>();
 
-  /** A profile was saved or deleted: the tabs that read the profiles are asked for their state again, in every workspace, and room tabs that read agents too. */
+  /** A profile was saved or deleted, or its agent named its models anew: the tabs that read the profiles are asked for their state again, in every workspace, and room tabs that read agents too. */
   profilesChanged() {
     for (const plugin of this.tabsListingProfiles) this.store.listWorkspaces().forEach(({ id }) => this.workspaceTabChanged(plugin, id));
     for (const room of this.store.listRooms()) this.roomChanged(room.id);
@@ -1937,7 +1943,7 @@ export class CanvasPlugins {
   }
 
   private namedModel(profileId: string, model: string): { id: string; name: string } {
-    const offered = categoryChoices(this.store.latestConfigOptionsOf(profileId), "model").find(({ value }) => value === model);
+    const offered = categoryChoices(this.lastKnownProfileChoices(profileId), "model").find(({ value }) => value === model);
     return { id: model, name: offered?.name ?? model };
   }
 

@@ -7,7 +7,7 @@ import type { Store } from "../store.ts";
 import { PROFILES_TOOL } from "./tool-names.ts";
 
 const PROFILES_DESCRIPTION =
-  "Mirador's profiles, to choose one to delegate work to or seat as a reviewer: each one's name, agent, the model and effort it starts on, and the models its agent offered in its latest conversation (null before one has run). Name a profile to ask its agent now. Profiles can sign in to different accounts, such as the user's work one: take one other than this conversation's only when the user named it or a plugin's settings chose it.";
+  "Mirador's profiles, to choose one to delegate work to or seat as a reviewer: each one's name, agent, the model and effort it starts on, and the models its agent last said it offers (null before it has said). Name a profile to ask its agent now. Profiles can sign in to different accounts, such as the user's work one: take one other than this conversation's only when the user named it or a plugin's settings chose it.";
 
 /** opencode offers every model of every provider, hundreds of them; past this many the agent narrows them with `model`. */
 export const MODELS_LISTED_PER_PROFILE = 30;
@@ -59,9 +59,9 @@ function profileNamed(store: Store, wanted: string): Profile {
   throw new ProfilesQueryError(`No profile is called "${wanted}". ${known}`);
 }
 
-async function modelsItsAgentOffersNow(store: Store, conversations: ConversationService, profile: Profile): Promise<ModelChoice[]> {
+async function modelsItsAgentOffersNow(conversations: ConversationService, profile: Profile): Promise<ModelChoice[]> {
   const asked = await conversations.profileChoices(profile.id);
-  return offeredModels(asked ?? store.latestConfigOptionsOf(profile.id));
+  return offeredModels(asked ?? conversations.lastKnownProfileChoices(profile.id));
 }
 
 /** Read-only, and loaded on demand like plan_usage. It never names a profile's environment, which holds its keys. */
@@ -88,8 +88,8 @@ export function registerProfilesTool(
         const listedAs = (each: Profile, offered: ModelChoice[]) => listed(each, offered, callersProfileId, model);
         const named = profile === undefined ? null : profileNamed(store, profile);
         const profiles = named
-          ? [listedAs(named, await modelsItsAgentOffersNow(store, conversations, named))]
-          : store.listProfiles().map((each) => listedAs(each, offeredModels(store.latestConfigOptionsOf(each.id))));
+          ? [listedAs(named, await modelsItsAgentOffersNow(conversations, named))]
+          : store.listProfiles().map((each) => listedAs(each, offeredModels(conversations.lastKnownProfileChoices(each.id))));
         return { content: [{ type: "text", text: JSON.stringify({ profiles }) }] };
       } catch (error) {
         if (error instanceof ProfilesQueryError) return { isError: true, content: [{ type: "text", text: error.message }] };

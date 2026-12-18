@@ -39,9 +39,10 @@ const CLAUDE_MODELS = [
 /**
  * The canvas server of conversation c1, on the "Personal" Claude Code profile, beside a "Work" Claude Code profile
  * whose latest conversation listed Claude's models, and a Codex profile that has run none. The agent of a profile asked
- * by name answers with `askedChoices`, null when it couldn't start.
+ * by name answers with `askedChoices`, null when it couldn't start; `answeredBefore` holds what agents answered when
+ * asked earlier, by profile id.
  */
-function canvasServer(askedChoices: SessionConfigOption[] | null = null) {
+function canvasServer(askedChoices: SessionConfigOption[] | null = null, answeredBefore: Record<string, SessionConfigOption[]> = {}) {
   const store = storeWithConversation();
   store.saveProfile(profile("personal", "Personal", "claude", { model: "opus", effort: "high" }));
   store.saveProfile(profile("work", "Work", "claude", { model: "haiku" }));
@@ -55,6 +56,7 @@ function canvasServer(askedChoices: SessionConfigOption[] | null = null) {
       asked.push(profileId);
       return askedChoices;
     },
+    lastKnownProfileChoices: (profileId: string) => answeredBefore[profileId] ?? store.latestConfigOptionsOf(profileId),
   } as unknown as ConversationService;
   const endpoints = new CanvasMcpEndpoints({ canvas: {} as CanvasService, conversations, assetsOrigin: "http://127.0.0.1:4601", store });
   const mcpRequest = async (method: string, params: Record<string, unknown>) => {
@@ -88,6 +90,19 @@ test("an agent lists every profile with its agent, the model and effort it start
       { name: "Personal", agent: "Claude Code", model: { id: "opus", name: "Opus" }, effort: "high", thisConversation: true, models: claudeModels },
       { name: "Work", agent: "Claude Code", model: { id: "haiku", name: "Haiku" }, effort: null, models: claudeModels },
     ],
+  });
+});
+
+test("every profile's models are named as its agent last answered when asked, over what an older conversation on it listed", async () => {
+  const renamed = [{ value: "default", name: "Default (recommended)" }, { value: "opus", name: "deepseek-v4.1-flash" }, { value: "haiku", name: "qwen4-35b-a3b" }];
+  const { text } = await canvasServer(null, { work: modelOption("haiku", renamed) }).callProfiles();
+
+  expect(JSON.parse(text).profiles.find(({ name }: { name: string }) => name === "Work")).toEqual({
+    name: "Work",
+    agent: "Claude Code",
+    model: { id: "haiku", name: "qwen4-35b-a3b" },
+    effort: null,
+    models: renamed.map(({ value, name }) => ({ id: value, name })),
   });
 });
 
