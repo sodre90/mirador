@@ -10,7 +10,7 @@ acp
   .agent()
   .onRequest(acp.methods.agent.initialize, () => ({
     protocolVersion: acp.PROTOCOL_VERSION,
-    agentCapabilities: { sessionCapabilities: { list: {} } },
+    agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } },
   }))
   .onRequest(acp.methods.agent.session.list, () => ({
     sessions: JSON.parse(readFileSync(sessionsFile, "utf8")),
