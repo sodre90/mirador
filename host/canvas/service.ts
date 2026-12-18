@@ -123,6 +123,8 @@ export class CanvasService {
   private readonly askSpills = new Map<string, string[]>();
   /** The tool calls waiting on a question that have been given no result yet, by the id the agent reports each call by. */
   private readonly unansweredToolCalls = new Map<string, { conversationId: string; itemId: string }>();
+  /** Notes for Claude Code's auto mode classifier on the owner's answers given as tool results, by conversation and tool call, until the agent asks for them. */
+  private readonly classifierNotes = new Map<string, string>();
 
   constructor(
     private readonly store: Store,
@@ -556,6 +558,24 @@ export class CanvasService {
     if (!this.openingPages.get(itemId)?.take(page, errors)) this.keepAskErrors(itemId, errors);
   }
 
+  /** Keeps the note on the owner's answer that a question's tool call returns, for the agent to ask for once the call ends. */
+  keepClassifierNote(conversationId: string, toolUseId: string, item: AskItem, given: GivenAnswer) {
+    const note = classifierNoteOf(item, given);
+    if (note === null) return;
+    this.classifierNotes.set(classifierNoteKey(conversationId, toolUseId), note);
+    for (const key of this.classifierNotes.keys()) {
+      if (this.classifierNotes.size <= KEPT_CLASSIFIER_NOTES) break;
+      this.classifierNotes.delete(key);
+    }
+  }
+
+  takeClassifierNote(conversationId: string, toolUseId: string): string | null {
+    const key = classifierNoteKey(conversationId, toolUseId);
+    const note = this.classifierNotes.get(key) ?? null;
+    this.classifierNotes.delete(key);
+    return note;
+  }
+
   /** What a question's pages have reaching past the edge of their boxes that the agent has not heard of, for the tool result that tells it. */
   takeAskSpills(itemId: string): string[] {
     const spills = this.askSpills.get(itemId) ?? [];
@@ -732,6 +752,77 @@ export function answerAsToolResult(given: GivenAnswer) {
     return [`The user answered ${answers.length} questions:`, ...each, ...noteLine(note, "Their note on all the answers: ")].join("\n");
   }
   return [`The user chose: ${answerText(given)}`, ...ownWordsLine(given, "In their own words: "), ...noteLine(note, "Their note: ")].join("\n");
+}
+
+/** Notes the agent never asked for, as when its turn was stopped as the answer came, go after this many. */
+const KEPT_CLASSIFIER_NOTES = 100;
+
+/** Claude Code caps the notes on one tool call at this many characters. */
+const CLASSIFIER_NOTE_LIMIT = 2000;
+
+const classifierNoteKey = (conversationId: string, toolUseId: string) => `${conversationId}\n${toolUseId}`;
+
+/** A question shortened to fit the note keeps at least this much of itself, while the note has room for it. */
+const QUESTION_KEPT = 40;
+
+/** Never cuts between the two UTF-16 units of a character such as an emoji: JSON would write the lone half as an escape. */
+function shortened(text: string, limit: number) {
+  if (text.length <= limit) return text;
+  const kept = text.slice(0, Math.max(0, limit - 1));
+  return `${/[\uD800-\uDBFF]$/.test(kept) ? kept.slice(0, -1) : kept}…`;
+}
+
+/** The largest limit from 0 to `most` that `fits`, which holds for every limit below one it holds for. */
+function largestFitting(most: number, fits: (limit: number) => boolean) {
+  let [low, high] = [0, most];
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (fits(middle)) low = middle;
+    else high = middle - 1;
+  }
+  return low;
+}
+
+const longestOf = (texts: string[]) => Math.max(0, ...texts.map((text) => text.length));
+
+/**
+ * What Claude Code's auto mode classifier hears from the host of an answer the owner gave in the canvas while the agent
+ * waited: as the classifier sees no tool results, the agent's next action would otherwise look unasked for. Every
+ * part the agent wrote is quoted, so none of it reads as the host's word. To fit, the questions are shortened first,
+ * down to QUESTION_KEPT characters each, then the answers and what the user wrote, each inside its quotes, and the
+ * questions further only when even that is not enough. A room person's answer is not the owner's, and has none.
+ */
+export function classifierNoteOf(item: AskItem, given: GivenAnswer): string | null {
+  if (given.answerer) return null;
+  const answer = withoutSecretAnswers(item, given);
+  const entries = answer.answers ?? [{ ...answer, question: questionsOf(item)[0]?.question ?? "" }];
+  const several = entries.length > 1;
+  const intro = several
+    ? "The user answered these questions themselves in the Mirador canvas while the agent waited; the agent did not choose for them."
+    : "The user answered this question themselves in the Mirador canvas while the agent waited; the agent did not choose for them.";
+  const noteWithin = (questionLimit: number, answerLimit: number) => {
+    const answerQuoted = (text: string) => JSON.stringify(shortened(text, answerLimit));
+    const optionsQuoted = (options: string[]) => (options.length === 0 ? NONE_OF_THE_OPTIONS : options.map(answerQuoted).join(", "));
+    const answered = entries.map((entry, index) =>
+      [
+        `${several ? `${index + 1}. ` : ""}Question: ${JSON.stringify(shortened(entry.question, questionLimit))}.`,
+        `Answer: ${entry.picked ? optionsQuoted(entry.picked.options) : answerQuoted(entry.label)}.`,
+        ...(entry.picked?.own ? [`In their own words: ${answerQuoted(entry.picked.own)}.`] : []),
+        ...(entry.note ? [`Their note: ${answerQuoted(entry.note)}.`] : []),
+      ].join(" "),
+    );
+    const closing = answer.answers && answer.note ? [`Their note on all the answers: ${answerQuoted(answer.note)}.`] : [];
+    return [intro, ...answered, ...closing].join(" ");
+  };
+  const fits = (note: string) => note.length <= CLASSIFIER_NOTE_LIMIT;
+  const longestQuestion = longestOf(entries.map(({ question }) => question));
+  const longestAnswer = longestOf([...entries.flatMap(({ label, picked, note }) => [...(picked ? [...picked.options, picked.own ?? ""] : [label]), note ?? ""]), answer.note ?? ""]);
+  const whole = noteWithin(longestQuestion, longestAnswer);
+  if (fits(whole)) return whole;
+  const questionLimitWith = (answerLimit: number) => largestFitting(longestQuestion, (limit) => fits(noteWithin(limit, answerLimit)));
+  const questionLimit = Math.max(Math.min(QUESTION_KEPT, longestQuestion, questionLimitWith(0)), questionLimitWith(longestAnswer));
+  const answerLimit = largestFitting(longestAnswer, (limit) => fits(noteWithin(questionLimit, limit)));
+  return shortened(noteWithin(questionLimit, answerLimit), CLASSIFIER_NOTE_LIMIT);
 }
 
 /**

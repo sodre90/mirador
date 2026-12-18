@@ -41,6 +41,13 @@ const ASYNC_TASK_STOP_METHOD = "_session/async_task/stop";
  * a background task's update never reaches a handler registered on `session/update`; those ride on this method.
  */
 const ASYNC_TASK_UPDATE_METHOD = "_session/async_task/update";
+/**
+ * Mirador's extension to claude-agent-acp (patched in): after one of the tools named in this capability returns, the
+ * agent asks for a note about its result for Claude Code's auto mode classifier, which reads it as the host's word.
+ */
+const CLASSIFIER_NOTES_CAPABILITY = "mirador/classifierNotes";
+const CLASSIFIER_NOTE_METHOD = "_mirador/classifier_note";
+
 /** opencode 2.4+ sends child-session status and updates on this notification once the client asks for `opencode/child-session-updates`. */
 const OPENCODE_CHILD_UPDATE_METHOD = "opencode/session/child_update";
 
@@ -149,6 +156,18 @@ const opencodeChildSessionCapability = (harness: HarnessId) => (harness === "ope
 /** Codex asks its questions as forms, which Mirador shows as canvas questions. Claude Code reads the capability too, so it alone hears of it. */
 const formQuestionsCapability = (harness: HarnessId): Pick<acp.ClientCapabilities, "elicitation"> => (harness === "codex" ? { elicitation: { form: {} } } : {});
 
+const classifierNotesCapability = (tools: string[] | undefined) => (tools && tools.length > 0 ? { [CLASSIFIER_NOTES_CAPABILITY]: { tools } } : {});
+
+export interface ClassifierNoteRequest {
+  sessionId: string;
+  toolUseId: string;
+}
+
+const classifierNoteRequestOf = (params: unknown): ClassifierNoteRequest => {
+  const { sessionId, toolUseId } = (typeof params === "object" && params !== null ? params : {}) as Record<string, unknown>;
+  return { sessionId: typeof sessionId === "string" ? sessionId : "", toolUseId: typeof toolUseId === "string" ? toolUseId : "" };
+};
+
 export interface HarnessSpec {
   id: HarnessId;
   /** Names the agent process in messages, e.g. "Claude Code (work)". */
@@ -176,6 +195,8 @@ export interface HarnessSpec {
    * failed.
    */
   launching?: (environment: Record<string, string>) => Promise<AgentLaunch>;
+  /** The tools after whose results the agent asks for a note for its auto mode classifier, by their full names. */
+  classifierNotedTools?: string[];
 }
 
 /** What starts an agent process, what is told once that process has gone, or never started after all, and why it went where whatever it ran in was ended. */
@@ -197,6 +218,8 @@ export interface HarnessListener {
   onSubagentSession?(rootSessionId: string, childSessionId: string): void;
   onPermissionRequest(request: acp.RequestPermissionRequest, signal: AbortSignal): Promise<acp.RequestPermissionResponse>;
   onElicitationRequest(request: acp.CreateElicitationRequest, signal: AbortSignal): Promise<acp.CreateElicitationResponse>;
+  /** The note for the auto mode classifier about a tool call's result, or null for none. */
+  onClassifierNoteRequest?(request: ClassifierNoteRequest): string | null;
   onExit(harness: HarnessProcess, gone: AgentGone): void;
 }
 
@@ -462,6 +485,7 @@ export class HarnessProcess {
         this.listener.onPermissionRequest(ctx.params, ctx.signal),
       )
       .onRequest(acp.methods.client.elicitation.create, (ctx) => this.listener.onElicitationRequest(ctx.params, ctx.signal))
+      .onRequest(CLASSIFIER_NOTE_METHOD, classifierNoteRequestOf, (ctx) => ({ note: this.listener.onClassifierNoteRequest?.(ctx.params) ?? null }))
       .connect(stream);
     this.connection = connection;
     child.once("exit", (code, signal) => {
@@ -517,6 +541,7 @@ export class HarnessProcess {
               jetbrains: { air: { version: 1, capabilities: ["asyncTasks"] } },
               ...commandOutputCapability(this.spec.id),
               ...opencodeChildSessionCapability(this.spec.id),
+              ...classifierNotesCapability(this.spec.classifierNotedTools),
             },
           },
           clientInfo: { name: "mirador", version: MIRADOR_VERSION },
