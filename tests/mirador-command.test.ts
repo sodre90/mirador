@@ -17,6 +17,7 @@ const server = Bun.serve({
     const body = await request.text();
     received.push({ path, contentType: request.headers.get("Content-Type"), authorization: request.headers.get("Authorization"), body });
     if (path.endsWith("/job-waits")) return Response.json({ wait: { job: JSON.parse(body).job, sshHost: null, message: null, resume: true } });
+    if (path.endsWith("/plan-usage-alerts")) return Response.json({ reply: `Armed at ${JSON.parse(body).percent}` });
     return new Response("ok");
   },
 });
@@ -93,6 +94,40 @@ describe("mirador message", () => {
     expect(await child.exited).toBe(2);
     expect(output).toContain("mirador message: no message given");
     expect(received).toEqual([]);
+  });
+});
+
+describe("mirador when-usage", () => {
+  test("arms an alert, the five-hour limit unless told, with the words after the percent as its message, and prints the reply", async () => {
+    expect(await run(mirador("when-usage", "80", "Wrap", "up."))).toEqual({ exitCode: 0, stdout: "Armed at 80\n", stderr: "" });
+    expect(await run(mirador("when-usage", "92.5", "--window", "weekly", "--deliver", "interrupt", "--when-idle", "wake", "--session", "session-2"))).toMatchObject({ exitCode: 0 });
+    expect(received.map(({ path, body }) => ({ path, body: JSON.parse(body) }))).toEqual([
+      { path: "/sessions/session-1/plan-usage-alerts", body: { window: "fiveHour", percent: 80, message: "Wrap up." } },
+      { path: "/sessions/session-2/plan-usage-alerts", body: { window: "sevenDay", percent: 92.5, deliver: "interrupt", whenIdle: "wake", message: null } },
+    ]);
+  });
+
+  test("cancels the alert of a window without a percent", async () => {
+    expect(await run(mirador("when-usage", "--cancel", "--window", "weekly"))).toMatchObject({ exitCode: 0 });
+    expect(bodies().map((body) => JSON.parse(body))).toEqual([{ window: "sevenDay", cancel: true }]);
+  });
+
+  test("refuses a percent with a % sign, out of range or missing, and an unknown window, with exit 2 and the usage", async () => {
+    for (const args of [["80%"], ["0"], ["101"], [], ["abc"], ["80", "--window", "daily"]]) {
+      expect(await run(mirador("when-usage", ...args))).toMatchObject({ exitCode: 2, stderr: expect.stringContaining("usage: mirador when-usage") });
+    }
+    expect(received).toEqual([]);
+  });
+
+  test("from outside an agent, exits 2 with the reason", async () => {
+    expect(await run(mirador("when-usage", "80"), { environment: { MIRADOR_URL: "" } })).toMatchObject({
+      exitCode: 2,
+      stderr: "mirador when-usage: MIRADOR_URL and MIRADOR_SCRIPT_TOKEN are not set; run it from an agent in Mirador, or a script it started\n",
+    });
+  });
+
+  test("says why Mirador refused, with exit 1", async () => {
+    expect(await run(mirador("when-usage", "80", "--session", "not-a-session"))).toEqual({ exitCode: 1, stdout: "", stderr: "mirador when-usage: No Mirador conversation runs this agent session.\n" });
   });
 });
 

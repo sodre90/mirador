@@ -39,6 +39,11 @@ export function noticeText(about: NoticeAbout) {
       if (about.end === "stopped") return words.stoppedWaitingForJob(job);
       return about.wait.resume ? words.jobEnded(job) : words.jobEndedSaying(job, about.wait.message);
     }
+    case "plan-usage-alert": {
+      const percent = about.usedPercent ?? about.alert.percent;
+      if (about.outcome === "stopped") return words.planAlertStopped(about.alert.window, about.alert.percent);
+      return about.outcome === "held" ? words.planAlertHeld(about.alert.window, percent) : words.planAlertFired(about.alert.window, percent);
+    }
     case "context-cleared":
       return words.contextCleared;
     case "agent-reloaded":

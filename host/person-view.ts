@@ -141,6 +141,7 @@ export const conversationSeen = ({ harness, profileId, status, roomId, activity,
   queuedMessages: [],
   usageLimit: null,
   jobWaits: [],
+  planUsageAlerts: [],
   asyncTasks: [],
   waitingFor: null,
   pendingRequest: null,
@@ -253,6 +254,7 @@ const EVENT_VIEWS: { [K in ConversationEvent["type"]]: EventView<K> } = {
   "sandbox-sign-in-ended": EVENT_HIDDEN,
   revert: EVENT_HIDDEN,
   "job-wait-ended": EVENT_HIDDEN,
+  "plan-usage-alert": EVENT_HIDDEN,
 };
 
 /**

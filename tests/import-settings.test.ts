@@ -415,6 +415,7 @@ describe("importing settings", () => {
         contextUsage: null,
         usageLimit: null,
         jobWaits: [],
+        planUsageAlerts: [],
         asyncTasks: [],
         waitingFor: null,
         pendingRequest: null,

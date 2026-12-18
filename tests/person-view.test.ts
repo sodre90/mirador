@@ -218,6 +218,7 @@ describe("eventSeen allow-list for room collaborators and approvers", () => {
       queuedMessages: [],
       usageLimit: null,
       jobWaits: [],
+      planUsageAlerts: [],
       asyncTasks: [],
       waitingFor: null,
       pendingRequest: null,
@@ -238,7 +239,7 @@ describe("eventSeen allow-list for room collaborators and approvers", () => {
     const collabSocket = socketData("page", { deviceId: "d1", personId: "collab", isOwner: false });
     const memberSocket = socketData("page", { deviceId: "d2", personId: "member", isOwner: false });
     const [seenByCollab] = view({ type: "conversation.upserted", conversation }, collabSocket);
-    expect(seenByCollab).toMatchObject({ type: "conversation.upserted", conversation: { activity: { kind: "tool", title: "Shell command", toolCalls: 3 }, jobWaits: [], asyncTasks: [] } });
+    expect(seenByCollab).toMatchObject({ type: "conversation.upserted", conversation: { activity: { kind: "tool", title: "Shell command", toolCalls: 3 }, jobWaits: [], planUsageAlerts: [], asyncTasks: [] } });
     expect(view({ type: "conversation.upserted", conversation }, memberSocket)).toEqual([]);
 
     // Runtime background job summary on RoomAgent reaches members too without leaking host jobWaits or asyncTasks.
@@ -432,6 +433,7 @@ describe("eventSeen allow-list for room collaborators and approvers", () => {
       queuedMessages: [],
       usageLimit: null,
       jobWaits: [],
+      planUsageAlerts: [],
       asyncTasks: [],
       waitingFor: null,
       pendingRequest: null,

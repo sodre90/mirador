@@ -1,6 +1,6 @@
 import { englishDuration } from "./duration.ts";
 import { jobWaitEndedNotice } from "./job-waits.ts";
-import { harnessLabels, type HarnessId, type JobWait, type JobWaitEnd } from "./model.ts";
+import { harnessLabels, type HarnessId, type JobWait, type JobWaitEnd, type PlanUsageAlert, type PlanUsageAlertOutcome } from "./model.ts";
 import { whatWasLeft, type Revert } from "./reverts.ts";
 
 /** What a notice in the conversation says, for the page to put in its own language. */
@@ -14,6 +14,7 @@ export type NoticeAbout =
   | { kind: "sandbox-sign-in-unfinished" }
   | { kind: "usage-limit-wait-stopped" }
   | { kind: "job-wait-ended"; wait: JobWait; end: JobWaitEnd }
+  | { kind: "plan-usage-alert"; alert: PlanUsageAlert; outcome: PlanUsageAlertOutcome; usedPercent: number | null }
   | { kind: "context-cleared" }
   | { kind: "agent-reloaded" }
   | { kind: "profile-changed"; profileName: string | null; agent?: HarnessId; handsOver?: true }
@@ -38,6 +39,20 @@ export const turnRecapOf = (endedAt: number, { startedAt, filesEdited = 0 }: { s
 
 const englishFilesEdited = (count: number) => (count === 1 ? "1 file edited" : `${count} files edited`);
 
+const englishLimit = (window: PlanUsageAlert["window"]) => (window === "fiveHour" ? "5-hour limit" : "weekly limit");
+
+function planUsageAlertNotice({ alert, outcome, usedPercent }: Extract<NoticeAbout, { kind: "plan-usage-alert" }>) {
+  const reached = `The ${englishLimit(alert.window)} reached ${usedPercent ?? alert.percent}%`;
+  switch (outcome) {
+    case "fired":
+      return `${reached}: the agent was told`;
+    case "held":
+      return `${reached}: the agent hears of it with the next message it gets`;
+    case "stopped":
+      return `Stopped the alert at ${alert.percent}% of the ${englishLimit(alert.window)}`;
+  }
+}
+
 /** The notice in English, as searches find it. */
 export function englishNoticeText(about: NoticeAbout) {
   switch (about.kind) {
@@ -59,6 +74,8 @@ export function englishNoticeText(about: NoticeAbout) {
       return "Stopped waiting for the usage limit to reset";
     case "job-wait-ended":
       return jobWaitEndedNotice(about.wait, about.end);
+    case "plan-usage-alert":
+      return planUsageAlertNotice(about);
     case "context-cleared":
       return "Context cleared: the agent starts afresh";
     case "agent-reloaded":

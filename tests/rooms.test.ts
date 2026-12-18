@@ -109,6 +109,7 @@ const conversationIn = (roomId: string | undefined, workspaceId: string, { harne
   queuedMessages: [],
   usageLimit: null,
   jobWaits: [],
+  planUsageAlerts: [],
   asyncTasks: [],
   waitingFor: null,
   pendingRequest: null,
@@ -1950,13 +1951,13 @@ describe("a room conversation's canvas tools", () => {
     rooms.write(room.id, ownerId, "@Builder go", ["p1"], null);
     expect(await toolNames(conversationOf("p1"))).toEqual(ROOM_TOOLS);
     const instructions = await instructionsOf(conversationOf("p1"));
-    ["when_done", "title_conversation", "usage_stats", "plan_usage", "land", "plugin_install", "app_open"].forEach((tool) => expect(instructions).not.toContain(tool));
+    ["when_done", "title_conversation", "usage_stats", "plan_usage", "plan_usage_alert", "land", "plugin_install", "app_open"].forEach((tool) => expect(instructions).not.toContain(tool));
   });
 
   test("leave a conversation in no room its own tools", async () => {
     const { store, toolNames } = machineWithRooms();
     const own = store.insertConversation(conversationIn(undefined, "w1", { harness: "opencode", profileId: "p1" }, "Mine"));
-    expect(await toolNames(own.id)).toEqual(["show", "ask", "when_done", "title_conversation", "usage_stats", "plan_usage", "profiles"]);
+    expect(await toolNames(own.id)).toEqual(["show", "ask", "when_done", "title_conversation", "usage_stats", "plan_usage", "plan_usage_alert", "profiles"]);
   });
 
   test("serve only calls they can tell come from their own conversation, a room's or the owner's, whichever server opencode sends them to", async () => {

@@ -84,6 +84,7 @@ test("a picture a sent message or a queued one carries stays however old, and on
     queuedMessages: [],
     usageLimit: null,
     jobWaits: [],
+    planUsageAlerts: [],
     asyncTasks: [],
     waitingFor: null,
     pendingRequest: null,

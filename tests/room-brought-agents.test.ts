@@ -49,6 +49,7 @@ const conversationIn = (roomId: string, workspaceId: string, { harness, profileI
   queuedMessages: [],
   usageLimit: null,
   jobWaits: [],
+  planUsageAlerts: [],
   asyncTasks: [],
   waitingFor: null,
   pendingRequest: null,

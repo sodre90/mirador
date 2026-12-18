@@ -125,6 +125,9 @@ export const chat: Messages["chat"] = {
     gaveUpOnJob: (job, minutes) =>
       `Warten beendet: ${job}. Der Job ließ sich ${minutes} Minuten lang nicht prüfen und läuft vielleicht noch`,
     stoppedWaitingForJob: (job) => `Warten beendet: ${job}`,
+    planAlertFired: (window, percent) => `${window === "fiveHour" ? "Das 5-Stunden-Limit" : "Das Wochenlimit"} hat ${percent} % erreicht: Der Agent wurde informiert`,
+    planAlertHeld: (window, percent) => `${window === "fiveHour" ? "Das 5-Stunden-Limit" : "Das Wochenlimit"} hat ${percent} % erreicht: Der Agent erfährt es mit der nächsten Nachricht, die er bekommt`,
+    planAlertStopped: (window, percent) => `Alarm bei ${percent} % ${window === "fiveHour" ? "des 5-Stunden-Limits" : "des Wochenlimits"} gestoppt`,
     contextCleared: "Kontext geleert: Der Agent fängt von vorn an",
     agentReloaded: "Agent neu geladen: Er übernimmt seine aktuellen Einstellungen und MCP-Server",
     agentsOwnSetup: "Jetzt mit der eigenen Einrichtung des Agenten, ohne Profil",
@@ -199,6 +202,12 @@ export const chat: Messages["chat"] = {
     container: (name) => `Container ${name}`,
     onHost: (job, host) => `${job} auf ${host}`,
     stopWaiting: "Nicht mehr warten",
+  },
+  planAlerts: {
+    label: "Plan-Nutzungsalarme",
+    armed: (window, percent) => `Sagt dem Agenten Bescheid, wenn ${window === "fiveHour" ? "das 5-Stunden-Limit" : "das Wochenlimit"} ${percent} % erreicht`,
+    held: (window, percent) => `${window === "fiveHour" ? "Das 5-Stunden-Limit" : "Das Wochenlimit"} hat ${percent} % erreicht: Der Agent erfährt es mit der nächsten Nachricht, die er bekommt`,
+    stop: "Stoppen",
   },
   tasks: {
     label: "Hintergrundaufgaben",

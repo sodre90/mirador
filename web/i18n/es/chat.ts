@@ -124,6 +124,9 @@ export const chat: Messages["chat"] = {
     jobEndedSaying: (job, message) => `Terminó: ${job}. ${message}`,
     gaveUpOnJob: (job, minutes) => `Se dejó de esperar: ${job}. No se pudo comprobar durante ${minutes} minutos, así que puede que siga en marcha`,
     stoppedWaitingForJob: (job) => `Se dejó de esperar: ${job}`,
+    planAlertFired: (window, percent) => `${window === "fiveHour" ? "El límite de cinco horas" : "El límite semanal"} llegó al ${percent} %: se avisó al agente`,
+    planAlertHeld: (window, percent) => `${window === "fiveHour" ? "El límite de cinco horas" : "El límite semanal"} llegó al ${percent} %: el agente lo sabrá con el próximo mensaje que reciba`,
+    planAlertStopped: (window, percent) => `Se detuvo la alerta al ${percent} % del ${window === "fiveHour" ? "límite de cinco horas" : "límite semanal"}`,
     contextCleared: "Contexto borrado: el agente empieza de cero",
     agentReloaded: "Agente recargado: toma su configuración y sus servidores MCP actuales",
     agentsOwnSetup: "Ahora se usa la configuración propia del agente, sin perfil",
@@ -198,6 +201,12 @@ export const chat: Messages["chat"] = {
     container: (name) => `contenedor ${name}`,
     onHost: (job, host) => `${job} en ${host}`,
     stopWaiting: "Dejar de esperar",
+  },
+  planAlerts: {
+    label: "Alertas de uso del plan",
+    armed: (window, percent) => `Avisa al agente cuando ${window === "fiveHour" ? "el límite de cinco horas" : "el límite semanal"} llegue al ${percent} %`,
+    held: (window, percent) => `${window === "fiveHour" ? "El límite de cinco horas" : "El límite semanal"} llegó al ${percent} %: el agente lo sabrá con el próximo mensaje que reciba`,
+    stop: "Detener",
   },
   tasks: {
     label: "Tareas en segundo plano",

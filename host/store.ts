@@ -26,6 +26,7 @@ import type {
   Launch,
   Person,
   PlanQuotas,
+  PlanUsageAlert,
   Profile,
   PromptTemplate,
   PublicAddress,
@@ -161,6 +162,9 @@ const schema = `
   CREATE TABLE IF NOT EXISTS job_waits (
     id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
     job TEXT NOT NULL, ssh_host TEXT, message TEXT NOT NULL, resume INTEGER NOT NULL, since INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS plan_usage_alerts (
+    id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    window TEXT NOT NULL, percent REAL NOT NULL, deliver TEXT NOT NULL, when_idle TEXT NOT NULL, message TEXT, since INTEGER NOT NULL, held TEXT);
   CREATE TABLE IF NOT EXISTS running_turns (
     conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE);
   CREATE TABLE IF NOT EXISTS loaded_plugins (
@@ -690,6 +694,17 @@ type MachineRow = {
 const MACHINE_COLUMNS =
   "SELECT id, name, origin, created_at, relay_port, device_token IS NOT NULL AS joined, color, host_id, out_of_rooms, as_person, relay_key, tunnel IS NOT NULL AS peer_to_peer, knocks, owner_name, editor FROM machines";
 
+type PlanUsageAlertRow = {
+  id: string;
+  conversation_id: string;
+  window: PlanUsageAlert["window"];
+  percent: number;
+  deliver: PlanUsageAlert["deliver"];
+  when_idle: PlanUsageAlert["whenIdle"];
+  message: string | null;
+  since: number;
+  held: string | null;
+};
 type JobWaitRow = { id: string; conversation_id: string; job: string; ssh_host: string | null; message: string; resume: number; since: number };
 
 function storedMachineEditor(raw: string | null): MachineEditorSetting | null {
@@ -753,6 +768,7 @@ const toConversation = (row: ConversationRow): Conversation => ({
   queuedMessages: JSON.parse(row.queued_messages),
   usageLimit: null,
   jobWaits: [],
+  planUsageAlerts: [],
   asyncTasks: [],
   waitingFor: null,
   pendingRequest: null,
@@ -3805,6 +3821,26 @@ export class Store {
     this.db.query("DELETE FROM job_waits WHERE id = ?").run(id);
   }
 
+  savePlanUsageAlert(conversationId: string, { id, window, percent, deliver, whenIdle, message, since, held }: PlanUsageAlert) {
+    this.db
+      .query("INSERT OR REPLACE INTO plan_usage_alerts (id, conversation_id, window, percent, deliver, when_idle, message, since, held) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(id, conversationId, window, percent, deliver, whenIdle, message, since, held && JSON.stringify(held));
+  }
+
+  listPlanUsageAlerts(): { conversationId: string; alert: PlanUsageAlert }[] {
+    return this.db
+      .query("SELECT * FROM plan_usage_alerts ORDER BY since")
+      .all()
+      .map((row) => {
+        const { id, conversation_id, window, percent, deliver, when_idle, message, since, held } = row as PlanUsageAlertRow;
+        return { conversationId: conversation_id, alert: { id, window, percent, deliver, whenIdle: when_idle, message, since, held: held && JSON.parse(held) } };
+      });
+  }
+
+  deletePlanUsageAlert(id: string) {
+    this.db.query("DELETE FROM plan_usage_alerts WHERE id = ?").run(id);
+  }
+
   listTerminalTabs(conversationId: string): SavedTerminalTab[] {
     const tabs = this.db.query("SELECT id, name, layout FROM terminal_tabs WHERE conversation_id = ? ORDER BY position").all(conversationId) as {
       id: string;
@@ -4381,6 +4417,10 @@ export class Store {
       this.lastQuotaPruneAt = at;
       this.db.query("DELETE FROM plan_quota_samples WHERE at < ?").run(at - QUOTA_SAMPLES_KEPT_MS);
     }
+  }
+
+  hasPlanQuotaSamples(profileId: string | null) {
+    return this.db.query("SELECT 1 FROM plan_quota_samples WHERE profile_id = ? LIMIT 1").get(profileId ?? "") !== null;
   }
 
   listPlanQuotaSamples(profileId: string | null, since: number): PlanQuotaSample[] {

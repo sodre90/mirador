@@ -164,6 +164,7 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "conversation.try-again": true,
   "conversation.usage-limit.stop-waiting": true,
   "conversation.job-wait.stop": true,
+  "conversation.plan-usage-alert.stop": true,
   "conversation.async-task.stop": true,
   "conversation.async-task.dismiss": true,
   "conversation.async-task.clear-finished": true,

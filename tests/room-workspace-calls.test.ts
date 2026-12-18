@@ -74,7 +74,7 @@ function roomOfAnn({ permissions = "never-asks" as PermissionPreset, peoplesTask
   const bob = socketOf("b1");
   const pages = { cleo: socketOf("c1"), pat: socketOf("a1"), gil: socketOf("g1"), miasPage: socketOf("m1") };
   const sent: string[] = [];
-  const conversationIn = (roomId: string, workspaceId: string, title: string): Conversation => ({ id: crypto.randomUUID(), workspaceId, harness: "claude", profileId: "p1", title, titleSetByUser: true, acpSessionId: null, askMode: "next-message", bypassPermissions: false, status: "idle", statusDetail: null, openInTerminal: null, contextUsage: null, queuedMessages: [], usageLimit: null, jobWaits: [], asyncTasks: [], waitingFor: null, pendingRequest: null, lastWords: null, activity: null, configOptions: [], roomId, createdAt: 1, updatedAt: 1, position: 0 });
+  const conversationIn = (roomId: string, workspaceId: string, title: string): Conversation => ({ id: crypto.randomUUID(), workspaceId, harness: "claude", profileId: "p1", title, titleSetByUser: true, acpSessionId: null, askMode: "next-message", bypassPermissions: false, status: "idle", statusDetail: null, openInTerminal: null, contextUsage: null, queuedMessages: [], usageLimit: null, jobWaits: [], planUsageAlerts: [], asyncTasks: [], waitingFor: null, pendingRequest: null, lastWords: null, activity: null, configOptions: [], roomId, createdAt: 1, updatedAt: 1, position: 0 });
   const sessions: RoomSessions = {
     startInRoom: (roomId, workspaceId, _launch, title) => store.insertConversation(conversationIn(roomId, workspaceId, title)),
     send: async (_conversationId, text) => void sent.push(text),

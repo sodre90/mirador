@@ -120,6 +120,9 @@ export const chat: Messages["chat"] = {
     jobEndedSaying: (job, message) => `${job} 已结束：${message}`,
     gaveUpOnJob: (job, minutes) => `已停止等待 ${job}：已有 ${minutes} 分钟无法检查它，它可能仍在运行`,
     stoppedWaitingForJob: (job) => `已停止等待 ${job}`,
+    planAlertFired: (window, percent) => `${window === "fiveHour" ? "5 小时" : "每周"}限额已达到 ${percent}%：已通知 Agent`,
+    planAlertHeld: (window, percent) => `${window === "fiveHour" ? "5 小时" : "每周"}限额已达到 ${percent}%：Agent 会在收到下一条消息时得知`,
+    planAlertStopped: (window, percent) => `已停止${window === "fiveHour" ? "5 小时" : "每周"}限额 ${percent}% 处的提醒`,
     contextCleared: "上下文已清除：Agent 从头开始",
     agentReloaded: "Agent 已重新加载：使用当前的设置和 MCP 服务器",
     agentsOwnSetup: "现在使用 Agent 自己的设置，不使用配置",
@@ -194,6 +197,12 @@ export const chat: Messages["chat"] = {
     container: (name) => `容器 ${name}`,
     onHost: (job, host) => `${host} 上的 ${job}`,
     stopWaiting: "停止等待",
+  },
+  planAlerts: {
+    label: "套餐用量提醒",
+    armed: (window, percent) => `${window === "fiveHour" ? "5 小时" : "每周"}限额达到 ${percent}% 时通知 Agent`,
+    held: (window, percent) => `${window === "fiveHour" ? "5 小时" : "每周"}限额已达到 ${percent}%：Agent 会在收到下一条消息时得知`,
+    stop: "停止",
   },
   tasks: {
     label: "后台任务",

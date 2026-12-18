@@ -11,6 +11,7 @@ test("Claude Code runs every tool of the canvas's own without a permission promp
     "mcp__canvas__when_done",
     "mcp__canvas__usage_stats",
     "mcp__canvas__plan_usage",
+    "mcp__canvas__plan_usage_alert",
     "mcp__canvas__profiles",
     "mcp__canvas__title_conversation",
     "mcp__canvas__use_tool",
@@ -25,7 +26,7 @@ test("Claude Code runs every tool of the canvas's own without a permission promp
 const ASSETS_ORIGIN = "https://assets.example:4601";
 
 test("a room's agent runs only the room's canvas tools without asking, and hears of no other, whatever its harness", () => {
-  const otherCanvasTools = ["when_done", "when-done", "title_conversation", "usage_stats", "plan_usage", "profiles", "use_tool", "plugin_install", "app_open", "land"];
+  const otherCanvasTools = ["when_done", "when-done", "title_conversation", "usage_stats", "plan_usage", "plan_usage_alert", "profiles", "use_tool", "plugin_install", "app_open", "land"];
   expect(claudeRoomSessionMeta("often").claudeCode.options.allowedTools).toEqual([
     "mcp__canvas__show",
     "mcp__canvas__ask",

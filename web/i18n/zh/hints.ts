@@ -293,6 +293,9 @@ export const hints: Messages["hints"] = {
   followJob:
     "在这个对话的终端标签页中跟踪它：它运行的内容、已运行多久，然后是随之产生的输出，来自进程写入的文件或容器的日志。作业结束时标签页会说明。按 Ctrl+C 关闭它；作业继续运行。",
   stopWaitingForJob: "不再等待这个作业：它结束时不会通知任何人。它会继续运行。",
+  planUsageAlert:
+    "Agent 用 plan_usage_alert 或 mirador when-usage 设置了这个提醒。当你的套餐限额读数达到该百分比时，Mirador 会通知 Agent 一次，然后提醒即消失。Claude Code 和 Codex 会报告各自的限额。\n\n提醒在主机重启后依然有效。",
+  stopPlanUsageAlert: "移除这个提醒：限额达到该百分比时不会通知任何人。",
   asyncTask:
     "Claude Code 自己在后台运行它，所以 Agent 不需要等待：可能是它用 run_in_background 启动的命令，或者是一个工作流。它结束时 Claude Code 会告知 Agent。\n\n该任务与 Agent 的进程同生共死。",
   asyncTaskOutput: "显示任务目前写出的内容：Claude Code 保存其输出的文件末尾，在此保持展开期间会刷新。再次点击可隐藏。",

@@ -253,6 +253,7 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   "conversation.try-again": OWNER_ONLY,
   "conversation.usage-limit.stop-waiting": OWNER_ONLY,
   "conversation.job-wait.stop": OWNER_ONLY,
+  "conversation.plan-usage-alert.stop": OWNER_ONLY,
   "conversation.async-task.stop": OWNER_ONLY,
   "conversation.async-task.dismiss": OWNER_ONLY,
   "conversation.async-task.clear-finished": OWNER_ONLY,

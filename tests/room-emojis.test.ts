@@ -147,6 +147,7 @@ describe("room reactions and custom emojis in store and RoomService", () => {
       queuedMessages: [],
       usageLimit: null,
       jobWaits: [],
+      planUsageAlerts: [],
       asyncTasks: [],
       waitingFor: null,
       pendingRequest: null,
