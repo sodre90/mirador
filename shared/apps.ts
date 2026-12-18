@@ -430,6 +430,8 @@ export interface PluginInfo {
   icon?: string | null;
   /** Whether a release the host finds for it may go in without asking, once the plugin update mode isn't "ask". */
   updatesByItself: boolean;
+  /** Whether it comes from an official plugin's repo under that plugin's name. Missing from a host older than this check. */
+  official?: boolean;
   /** Its plugin.json's own description and tagline, null when it has none or they aren't text it can show. */
   description: string | null;
   tagline: string | null;

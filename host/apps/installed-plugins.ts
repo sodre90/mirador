@@ -260,7 +260,9 @@ async function headInfo(folder: string): Promise<{ head: string; commit: string;
 async function sourceAndHeadOf(folder: string): Promise<{ source: PluginSource; rawRemote: string | null; head: string | null }> {
   if (lstatSync(folder).isSymbolicLink()) {
     const target = resolve(dirname(folder), readlinkSync(folder));
-    return { source: { kind: "linked", target }, rawRemote: null, head: existsSync(join(folder, ".git")) ? await headOf(folder) : null };
+    if (!existsSync(join(folder, ".git"))) return { source: { kind: "linked", target }, rawRemote: null, head: null };
+    const [rawRemote, head] = await Promise.all([gitOutput(folder, ["remote", "get-url", "origin"]), headOf(folder)]);
+    return { source: { kind: "linked", target }, rawRemote, head };
   }
   if (!existsSync(join(folder, ".git"))) return { source: { kind: "folder" }, rawRemote: null, head: null };
   const [remote, branch, head, release] = await Promise.all([
@@ -537,6 +539,7 @@ export class InstalledPlugins {
       updatesByItself:
         source.kind === "git" &&
         this.updatesByItself({ folder: basename(folder), name: fields.name, remote: rawRemote, atRelease: source.branch === null && source.release !== null }),
+      official: this.pins.ofPlugin({ name: fields.name, remote: rawRemote }) !== null,
       revokedBecause: this.revocations.revocationOf(head),
     };
   }

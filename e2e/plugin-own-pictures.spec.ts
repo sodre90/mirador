@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
@@ -13,21 +14,28 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAIAAAA7ljmRAAAAEElEQVR
 const BOARD_PICTURE = { path: "screenshots/board.png", caption: "The board, from its own folder" };
 const CATALOG_PICTURE = { url: "https://example.invalid/counter/counting.png", caption: "Counting, from the catalog" };
 
-/** The counter app installed by hand under `folder`, with these fields in its plugin.json and a picture in its folder. */
-function installedByHand(folder: string, fields: Record<string, unknown>) {
+const git = (folder: string, ...args: string[]) =>
+  execFileSync("git", ["-C", folder, "-c", "commit.gpgsign=false", "-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { encoding: "utf8" }).trim();
+
+/** The counter app installed as an official plugin under `folder`, with these fields in its plugin.json and a picture in its folder. */
+function installedFromRepo(folder: string, repo: string, fields: Record<string, unknown>) {
   const plugin = join(host.dataDir, "plugins", folder);
   cpSync(COUNTER, plugin, { recursive: true });
   mkdirSync(join(plugin, "screenshots"), { recursive: true });
   writeFileSync(join(plugin, "screenshots", "board.png"), PNG);
   writeFileSync(join(plugin, "plugin.json"), JSON.stringify({ name: folder, title: folder === "board" ? "Board" : "Counter", version: "1.0.0", api: 2, app: { host: "host.ts", view: "view.js" }, ...fields }));
+  git(plugin, "init", "--quiet", "-b", "main");
+  git(plugin, "add", ".");
+  git(plugin, "commit", "--quiet", "-m", "Initial");
+  git(plugin, "remote", "add", "origin", repo);
 }
 
 test.beforeAll(async () => {
   const listed = { recommendWhen: "the user wants it", repo: "https://example.invalid/repo.git", release: "1.0.0", commit: "0123456789abcdef0123456789abcdef01234567", screenshots: [CATALOG_PICTURE] };
   const board = { ...listed, name: "board", title: "Board", description: "The catalog's words on the board.", tagline: "The catalog's line on the board." };
   const counter = { ...listed, name: "counter", title: "Counter", description: "Counts by one, as the catalog says.", tagline: "The catalog's line on the counter." };
-  installedByHand("board", { description: "Keeps a board, as its own plugin.json says.", tagline: "Its own line on the board.", screenshots: [BOARD_PICTURE] });
-  installedByHand("counter", {});
+  installedFromRepo("board", listed.repo, { description: "Keeps a board, as its own plugin.json says.", tagline: "Its own line on the board.", screenshots: [BOARD_PICTURE] });
+  installedFromRepo("counter", listed.repo, {});
   writeFileSync(catalogFile(), JSON.stringify({ plugins: [board, counter] }));
   await host.start();
 });

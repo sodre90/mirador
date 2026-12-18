@@ -12,6 +12,8 @@ const counterRepo = () => join(host.root, "counter-repo");
 const tallyRepo = () => join(host.root, "tally-repo");
 const dialRepo = () => join(host.root, "dial-repo");
 const gaugeRepo = () => join(host.root, "gauge-repo");
+const meterOfficialRepo = () => join(host.root, "meter-official-repo");
+const meterForkRepo = () => join(host.root, "meter-fork-repo");
 
 const git = (folder: string, ...args: string[]) =>
   execFileSync("git", ["-C", folder, "-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { encoding: "utf8" }).trim();
@@ -204,4 +206,40 @@ test("Plugins… offers an official plugin at the newest release this Mirador ru
     await dial.getByRole("button", { name: "← All plugins" }).click();
     await expect(plugins(page).getByRole("list", { name: "Discover" })).toHaveCount(0);
   });
+});
+
+test("a plugin installed from another repo under an official plugin's name isn't badged Official", async ({ page }) => {
+  counterRepoNamed(meterOfficialRepo(), "meter", "Meter");
+  counterRepoNamed(meterForkRepo(), "meter", "Meter");
+  const meter = {
+    name: "meter",
+    title: "Meter",
+    description: "Official meter description.",
+    tagline: "Official meter tagline.",
+    recommendWhen: "the user meters",
+    ...pinnedAtItsRelease(meterOfficialRepo()),
+  };
+  writeFileSync(catalogFile(), JSON.stringify({ plugins: [meter] }));
+
+  await signIn(page, host);
+  const dialog = await openPlugins(page);
+  const discoverMeter = pluginTile(dialog, "Discover", "Meter");
+  await expect(discoverMeter).toContainText("Official meter tagline.");
+  await expect(discoverMeter.locator(".plugin-official")).toHaveText("Official");
+
+  await dialog.getByRole("button", { name: "Add from git…" }).click();
+  await dialog.getByLabel("Git URL or path").fill(meterForkRepo());
+  await dialog.getByRole("button", { name: "Add" }).click();
+  const asked = dialog.getByRole("group", { name: "Install Meter?" });
+  await asked.getByRole("button", { name: "Install", exact: true }).click();
+  await expect(asked).toHaveCount(0);
+
+  const tile = pluginTile(dialog, "Installed", "Meter");
+  await expect(tile).toBeVisible();
+  await expect(tile.locator(".plugin-official")).toHaveCount(0);
+  await expect(tile.locator(".plugin-tagline")).toHaveText("");
+  await tile.getByRole("button", { name: "Meter", exact: true }).click();
+  const detail = dialog.getByRole("region", { name: "Meter" });
+  await expect(detail.locator(".plugin-official")).toHaveCount(0);
+  await expect(detail.locator(".plugin-description")).toHaveCount(0);
 });

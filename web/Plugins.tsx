@@ -317,17 +317,19 @@ interface GalleryPlugin {
   official: CatalogPlugin | null;
 }
 
-const galleryOf = (listed: PluginsListed): { installed: GalleryPlugin[]; discover: GalleryPlugin[] } => {
+export const galleryOf = (listed: PluginsListed): { installed: GalleryPlugin[]; discover: GalleryPlugin[] } => {
   const official = listed.official ?? [];
   const installed = listed.plugins.map((plugin) => ({
     key: plugin.name ?? plugin.folder,
     title: plugin.title ?? plugin.folder,
     installed: plugin,
-    official: official.find(({ name }) => name === plugin.name) ?? null,
+    official: plugin.official === false ? null : (official.find(({ name }) => name === plugin.name) ?? null),
   }));
   const discover = toInstall(official, listed.plugins).map((plugin) => ({ key: plugin.name, title: plugin.title, installed: null, official: plugin }));
   return { installed, discover };
 };
+
+export const isOfficialPlugin = ({ installed, official }: Pick<GalleryPlugin, "installed" | "official">) => installed?.official ?? official !== null;
 
 const toInstall = (official: CatalogPlugin[], installed: PluginInfo[]) => official.filter((plugin) => !installed.some(({ name }) => name === plugin.name));
 
@@ -420,7 +422,7 @@ function PluginBadges({ plugin, news }: { plugin: GalleryPlugin; news: FoundUpda
           {words.kind[kind]}
         </span>
       ))}
-      {official && (
+      {isOfficialPlugin(plugin) && (
         <span className="plugin-badge plugin-official" data-hint={hints.officialPlugin}>
           {words.official}
         </span>

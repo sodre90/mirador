@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { APP_PLUGIN_API, catalogPluginsOf, latestCatalogPluginsOf, type PluginManifest } from "../shared/apps.ts";
@@ -95,6 +95,7 @@ async function installedCounter(name: string, official: OfficialPlugin[] = []) {
   const plugins = new InstalledPlugins(pluginsFolder, []);
   const ready = new ReadyPluginUpdates(pluginsFolder, plugins, store, () => official);
   plugins.decidesUpdatesByItselfWith(ready.updatesByItself);
+  plugins.followsPinsWith(ready.pins);
   await plugins.add(repo, null);
   if (official.length === 0) store.setPluginUpdatesByItself("counter", true);
   return { repo, pluginsFolder, store, plugins, ready };
@@ -895,11 +896,11 @@ describe("ready plugin updates", () => {
     plugins.decidesUpdatesByItselfWith(ready.updatesByItself);
     plugins.followsPinsWith(ready.pins);
     await plugins.add(oldRepo, null);
-    expect((await plugins.list())[0]).toMatchObject({ updatesByItself: true, source: { kind: "git", remote: oldRepo } });
+    expect((await plugins.list())[0]).toMatchObject({ updatesByItself: true, official: true, source: { kind: "git", remote: oldRepo } });
 
     release(newRepo, "1.0.1");
     official = [{ name: "counter", repo: newRepo, previousRepos: [oldRepo], release: "1.0.1", commit: git(newRepo, "rev-parse", "HEAD") }];
-    expect((await plugins.list())[0], "stays official and auto-updating before the clone moves").toMatchObject({ updatesByItself: true });
+    expect((await plugins.list())[0], "stays official and auto-updating before the clone moves").toMatchObject({ updatesByItself: true, official: true });
 
     const found = await plugins.updatesFound(null);
     expect(found).toMatchObject([{ folder: "counter", release: "1.0.1" }]);
@@ -910,10 +911,10 @@ describe("ready plugin updates", () => {
 
     const { applied, plugins: afterStart } = await restarted(pluginsFolder, store, NONE_REVOKED, official);
     expect(applied).toMatchObject([{ folder: "counter", from: "1.0.0", to: "1.0.1" }]);
-    expect((await afterStart.list())[0]).toMatchObject({ version: "1.0.1", updatesByItself: true, source: { kind: "git", remote: newRepo } });
+    expect((await afterStart.list())[0]).toMatchObject({ version: "1.0.1", updatesByItself: true, official: true, source: { kind: "git", remote: newRepo } });
   });
 
-  test("a spoofed remote never looks official to updatesByItself or prepare even when withoutCredentials alters it", async () => {
+  test("a spoofed remote never looks official to updatesByItself, official or prepare even when withoutCredentials alters it", async () => {
     const repo = counterRepo("spoofed-remote");
     const pluginsFolder = join(root, "spoofed-remote", "plugins");
     mkdirSync(pluginsFolder, { recursive: true });
@@ -938,7 +939,7 @@ describe("ready plugin updates", () => {
     ]) {
       git(installedFolder, "remote", "set-url", "origin", spoofed);
       ready.forget("counter");
-      expect((await plugins.list())[0]?.updatesByItself, spoofed).toBe(false);
+      expect((await plugins.list())[0], spoofed).toMatchObject({ updatesByItself: false, official: false });
       store.setPluginUpdatesByItself("counter", true);
       const found = [{ folder: "counter", title: "Counter", from, release: "1.0.1", commits: [], rollsBack: false, ready: false, heldBack: null }];
       expect(ready.marked(found), `${spoofed} before prepare`).toMatchObject([{ folder: "counter", ready: false, heldBack: null }]);
@@ -1319,5 +1320,41 @@ describe("ready plugin updates", () => {
     store.setPluginUpdateMode("ask");
     await preparing;
     expect(store.pluginUpdatesCatchingUp(), "discardAll is never undone by an in-flight prepare").toEqual([]);
+  });
+
+  test("official is false for plain folders and links to other repos or non-git folders, and true for links to an official checkout without auto-updating", async () => {
+    const officialRepo = counterRepo("official-link-source");
+    const forkRepo = counterRepo("official-link-fork");
+    const official: OfficialPlugin[] = [{ name: "counter", repo: officialRepo, release: "1.0.0", commit: git(officialRepo, "rev-parse", "HEAD") }];
+
+    const listedOfficialFor = async (name: string, install: (pluginsFolder: string) => void) => {
+      const pluginsFolder = join(root, `official-kind-${name}`, "plugins");
+      mkdirSync(pluginsFolder, { recursive: true });
+      install(pluginsFolder);
+      const store = new Store(":memory:");
+      const plugins = new InstalledPlugins(pluginsFolder, []);
+      const ready = new ReadyPluginUpdates(pluginsFolder, plugins, store, () => official);
+      plugins.decidesUpdatesByItselfWith(ready.updatesByItself);
+      plugins.followsPinsWith(ready.pins);
+      return (await plugins.list())[0]!;
+    };
+
+    const plain = await listedOfficialFor("plain", (folder) => cpSync(COUNTER, join(folder, "counter"), { recursive: true }));
+    expect(plain).toMatchObject({ source: { kind: "folder" }, official: false, updatesByItself: false });
+
+    const linkedPlainTarget = join(root, "official-kind-linked-plain-target");
+    cpSync(COUNTER, linkedPlainTarget, { recursive: true });
+    const linkedPlain = await listedOfficialFor("linked-plain", (folder) => symlinkSync(linkedPlainTarget, join(folder, "counter")));
+    expect(linkedPlain).toMatchObject({ source: { kind: "linked" }, official: false, updatesByItself: false });
+
+    const linkedOfficialTarget = join(root, "official-kind-linked-official-target");
+    git(root, "clone", "--quiet", officialRepo, linkedOfficialTarget);
+    const linkedOfficial = await listedOfficialFor("linked-official", (folder) => symlinkSync(linkedOfficialTarget, join(folder, "counter")));
+    expect(linkedOfficial).toMatchObject({ source: { kind: "linked" }, official: true, updatesByItself: false });
+
+    const linkedForkTarget = join(root, "official-kind-linked-fork-target");
+    git(root, "clone", "--quiet", forkRepo, linkedForkTarget);
+    const linkedFork = await listedOfficialFor("linked-fork", (folder) => symlinkSync(linkedForkTarget, join(folder, "counter")));
+    expect(linkedFork).toMatchObject({ source: { kind: "linked" }, official: false, updatesByItself: false });
   });
 });

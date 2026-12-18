@@ -131,7 +131,7 @@ describe("InstalledPlugins", () => {
     const listed = await new InstalledPlugins(plugins, loaded.problems).list();
 
     expect(listed).toEqual([
-      { folder: "broken", name: "broken", title: "Broken", version: "1.0.0", source: { kind: "folder" }, problem: "host.ts doesn't exist; build the plugin first?", problemAbout: { code: "plugin-file-missing", path: "host.ts" }, waitsForRestart: false, kinds: ["app"], tools: [], icon: null, updatesByItself: false, description: null, tagline: null, screenshots: [], revokedBecause: null },
+      { folder: "broken", name: "broken", title: "Broken", version: "1.0.0", source: { kind: "folder" }, problem: "host.ts doesn't exist; build the plugin first?", problemAbout: { code: "plugin-file-missing", path: "host.ts" }, waitsForRestart: false, kinds: ["app"], tools: [], icon: null, updatesByItself: false, official: false, description: null, tagline: null, screenshots: [], revokedBecause: null },
       {
         folder: "cloned",
         name: "counter",
@@ -144,12 +144,13 @@ describe("InstalledPlugins", () => {
         tools: [],
         icon: null,
         updatesByItself: false,
+        official: false,
         description: null,
         tagline: null,
         screenshots: [],
         revokedBecause: null,
       },
-      { folder: "linked", name: "linked-counter", title: "Linked counter", version: "1.0.0", source: { kind: "linked", target: elsewhere }, problem: null, waitsForRestart: false, kinds: ["app"], tools: [], icon: null, updatesByItself: false, description: null, tagline: null, screenshots: [], revokedBecause: null },
+      { folder: "linked", name: "linked-counter", title: "Linked counter", version: "1.0.0", source: { kind: "linked", target: elsewhere }, problem: null, waitsForRestart: false, kinds: ["app"], tools: [], icon: null, updatesByItself: false, official: false, description: null, tagline: null, screenshots: [], revokedBecause: null },
     ]);
   });
 
@@ -294,6 +295,7 @@ describe("adding, updating and removing plugins", () => {
         tools: [],
         icon: null,
         updatesByItself: false,
+        official: false,
         description: null,
         tagline: null,
         screenshots: [],

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { openPluginDetail, openPlugins, reloadFromRestartedHost, signIn } from "./helpers.ts";
+import { openPluginDetail, openPlugins, pluginTile, reloadFromRestartedHost, signIn } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const OFFICIAL_REPO = "https://github.com/getmirador/mirador-counter.git";
@@ -102,7 +102,9 @@ test("a plugin added from the SSH address of an official repo is the official pl
 
   await test.step("it counts as official: it updates by itself, and no update waits for approval as from another repo", async () => {
     await restartAndReload(page);
-    const counter = await counterDetails(await openPlugins(page));
+    const pluginsAfterInstall = await openPlugins(page);
+    await expect(pluginTile(pluginsAfterInstall, "Installed", "Counter").locator(".plugin-official")).toHaveText("Official");
+    const counter = await counterDetails(pluginsAfterInstall);
     await expect(counter.locator(".plugin-upkeep dl")).toContainText("Version1.0.0");
     await expect(counter.locator(".plugin-upkeep dl")).toContainText(SSH_REMOTE);
     await page.keyboard.press("Escape");
