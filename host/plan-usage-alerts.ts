@@ -71,7 +71,7 @@ export class PlanUsageAlerts {
     for (const { conversationId, alert } of this.kept.values()) {
       const window = quotas[alert.window];
       const source = this.sourceOf(conversationId);
-      if (alert.held || !window || source?.profileId !== profileId || source.harness !== harness) continue;
+      if (alert.held || !window || (window.resetsAt !== null && window.resetsAt <= at) || source?.profileId !== profileId || source.harness !== harness) continue;
       const usedPercent = reportedPercent(window.usedPercent);
       if (usedPercent >= alert.percent) reached.push({ conversationId, alert, firing: { usedPercent, resetsAt: window.resetsAt, at } });
     }

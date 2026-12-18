@@ -153,6 +153,16 @@ describe("PlanUsageAlerts", () => {
     expect(fired).toHaveLength(1);
   });
 
+  test("a stale reading whose window already reset does not fire the alert", () => {
+    const { alerts, fired } = setup();
+    alerts.arm("c1", arm(80), 1);
+    alerts.readingsArrived(claudeOn("p1"), quotas(95), 5000);
+    alerts.readingsArrived(claudeOn("p1"), quotas(95), 6000);
+    expect(fired).toEqual([]);
+    alerts.readingsArrived(claudeOn("p1"), { fiveHour: { usedPercent: 85, resetsAt: null }, sevenDay: null }, 6001);
+    expect(fired).toHaveLength(1);
+  });
+
   test("another profile's reading does not fire it, and the null profile is a profile of its own", () => {
     const { alerts, fired, profiles } = setup();
     alerts.arm("c1", arm(10), 1);
