@@ -56,6 +56,20 @@ describe("mirador export-settings", () => {
 
     expect(stderr).toContain(" 3 workspaces, ");
   });
+
+  test("flushes piped stdout larger than a pipe buffer before exiting", async () => {
+    const dataDir = aFolder();
+    const store = new Store(join(dataDir, "state.sqlite"));
+    const longPrelaunch = `echo ${"a".repeat(300_000)}`;
+    store.saveProfile(aProfile({ name: "large", prelaunch: longPrelaunch }));
+    store.close();
+
+    const { stdout, exitCode } = await mirador(dataDir, "export-settings");
+
+    expect(exitCode).toBe(0);
+    expect(stdout.length).toBeGreaterThan(300_000);
+    expect(JSON.parse(stdout)).toMatchObject({ profiles: [{ name: "large", prelaunch: longPrelaunch }] });
+  });
 });
 
 test("mirador import-settings says so when no Mirador runs, or the file is none", async () => {

@@ -41,13 +41,20 @@ export async function exportSettings(config: HostConfig, options: { out: string 
     const onDisk = await pluginsOnDisk(join(config.dataDir, "plugins"));
     const pluginWorkspaceData = await collectPluginWorkspaceData(store, await exportersFromDisk(store, onDisk), options);
     const file = exportedSettings(store, onDisk, { ...options, pluginWorkspaceData });
-    if (options.out === undefined) process.stdout.write(settingsFileText(file));
+    if (options.out === undefined) await writeAll(process.stdout, settingsFileText(file));
     else writeForThisUserAlone(options.out, settingsFileText(file));
     const written = options.out === undefined ? "" : `${summaryOf(file)} written to ${options.out}.\n`;
-    process.stderr.write(`${written}${whatItHolds(file, options.includeSecrets).join("\n")}\n`);
+    await writeAll(process.stderr, `${written}${whatItHolds(file, options.includeSecrets).join("\n")}\n`);
   } finally {
     store.close();
   }
+}
+
+/** Waits for the write to drain before the caller exits, so piped output larger than a pipe buffer isn't truncated. */
+function writeAll(stream: NodeJS.WriteStream, text: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    stream.write(text, (error) => (error ? reject(error) : resolve()));
+  });
 }
 
 function writeForThisUserAlone(path: string, text: string) {
