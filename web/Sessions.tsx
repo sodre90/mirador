@@ -1,5 +1,6 @@
 import { useEffect, useState, type Dispatch } from "react";
 import {
+  harnessForks,
   harnessLabels,
   type AdoptMode,
   type ExternalSession,
@@ -85,12 +86,14 @@ function SessionRow({
   session,
   profiles,
   showProfile,
+  defaultHarness,
   onAdopt,
   onOpen,
 }: {
   session: ExternalSession & { match?: string | null };
   profiles: Profile[];
   showProfile: boolean;
+  defaultHarness: HarnessId;
   onAdopt: (session: ExternalSession, mode: AdoptMode) => void;
   onOpen: (conversationId: string) => void;
 }) {
@@ -128,7 +131,7 @@ function SessionRow({
           <button className="primary" onClick={() => onAdopt(session, "continue")}>
             {words.continue}
           </button>
-          <button onClick={() => onAdopt(session, "fork")}>{words.fork}</button>
+          {harnessForks[session.launch?.harness ?? defaultHarness] && <button onClick={() => onAdopt(session, "fork")}>{words.fork}</button>}
         </>
       )}
     </li>
@@ -276,6 +279,7 @@ export function SessionsDialog({
                       session={session}
                       profiles={profiles}
                       showProfile={allSelected}
+                      defaultHarness={(activeLaunch ?? workspace.defaultLaunch).harness}
                       onAdopt={adopt}
                       onOpen={open}
                     />
@@ -301,6 +305,7 @@ export function SessionsDialog({
                         session={session}
                         profiles={profiles}
                         showProfile={allSelected}
+                        defaultHarness={(activeLaunch ?? workspace.defaultLaunch).harness}
                         onAdopt={adopt}
                         onOpen={open}
                       />

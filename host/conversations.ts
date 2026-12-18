@@ -18,6 +18,7 @@ import type * as acp from "@agentclientprotocol/sdk/unstable";
 import {
   busyTexts,
   endsTurnWithSpend,
+  harnessForks,
   harnessIds,
   harnessLabels,
   isConversationPlace,
@@ -1667,6 +1668,9 @@ export class ConversationService {
     if (session.inWorktree && resumesInPlaceOnly(launch.harness)) {
       throw new HostProblemError({ code: "agent-cannot-load-sessions", agent: harnessLabels[launch.harness] });
     }
+    if (mode === "fork" && !harnessForks[launch.harness]) {
+      throw new HostProblemError({ code: "agent-cannot-fork-sessions", agent: harnessLabels[launch.harness] });
+    }
     if (this.sessionHeldOutsideWorkspace(workspaceId, launch.harness, session.sessionId)) {
       throw new HostProblemError({ code: "session-already-open" });
     }
@@ -1785,7 +1789,13 @@ export class ConversationService {
    */
   canFork(conversationId: string): boolean {
     const conversation = this.get(conversationId);
-    return !(conversation.roomId && this.sandboxOf(conversation)) && conversation.acpSessionId !== null && this.agentHasRecorded(conversationId) && this.keepsSessionSetup(conversation);
+    return (
+      harnessForks[conversation.harness] &&
+      !(conversation.roomId && this.sandboxOf(conversation)) &&
+      conversation.acpSessionId !== null &&
+      this.agentHasRecorded(conversationId) &&
+      this.keepsSessionSetup(conversation)
+    );
   }
 
   /**

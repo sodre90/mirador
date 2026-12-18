@@ -1,7 +1,7 @@
 import type { Dispatch } from "react";
 import { sessionHasRecord } from "../shared/conversation-begun.ts";
 import type { ForkChoices } from "../shared/forks.ts";
-import type { Conversation, ConversationPlace, Launch, StoredEvent, Workspace } from "../shared/model.ts";
+import { harnessForks, type Conversation, type ConversationPlace, type Launch, type StoredEvent, type Workspace } from "../shared/model.ts";
 import { connection } from "./connection.ts";
 import { tellTheMachineToFind } from "./machine-place.ts";
 import { askToFindOnPage } from "./PageFind.tsx";
@@ -58,7 +58,7 @@ export function startConversationIn(workspace: Workspace, dispatch: Dispatch<App
 
 /** The agent has a session to copy once it has worked on a message there, as the conversation's loaded history shows. */
 export const canFork = (conversation: Conversation, history: { loaded: boolean; events: StoredEvent[] }) =>
-  conversation.acpSessionId !== null && history.loaded && sessionHasRecord(history.events);
+  harnessForks[conversation.harness] && conversation.acpSessionId !== null && history.loaded && sessionHasRecord(history.events);
 
 /** Asks how to fork the conversation, whole or through the turn begun with the message at `throughTurnSeq`. */
 export const askHowToFork = (conversation: Conversation, dispatch: Dispatch<AppAction>, throughTurnSeq?: number) =>

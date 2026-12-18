@@ -36,6 +36,9 @@ export const harnessIds = Object.keys(harnessLabels) as HarnessId[];
  */
 export const harnessRewinds: Record<HarnessId, boolean> = { claude: true, opencode: false, pi: true, codex: true, copilot: false, antigravity: false, vibe: false, deepseek: false };
 
+/** Whether the agent advertises ACP `session/fork`; agents without it neither offer Fork nor leave a broken fork behind. */
+export const harnessForks: Record<HarnessId, boolean> = { claude: true, opencode: true, pi: true, codex: true, copilot: false, antigravity: false, vibe: true, deepseek: false };
+
 export type AskMode = "wait" | "next-message";
 
 export const askModeLabels: Record<AskMode, string> = {

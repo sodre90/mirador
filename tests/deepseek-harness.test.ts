@@ -17,7 +17,7 @@ import { Store } from "../host/store.ts";
 import { SystemNotifications } from "../host/system-notifications.ts";
 import { isUpdatableHarness } from "../shared/agent-updates.ts";
 import { HostProblemError } from "../shared/host-problems.ts";
-import { harnessLabels, harnessRewinds, type Profile } from "../shared/model.ts";
+import { harnessForks, harnessLabels, harnessRewinds, type Profile } from "../shared/model.ts";
 import { heldToAskingInRooms, NO_ENVIRONMENT_CHOICES } from "../shared/room-agent-setup.ts";
 import { isHeldConfigPath, runsInSandbox } from "../shared/sandbox.ts";
 import { canHoldSideChatsToReading } from "../shared/side-chats.ts";
@@ -124,6 +124,7 @@ test("DeepSeek Harness gets canvas instructions and optional canvas use guidance
 });
 
 test("DeepSeek Harness capabilities reflect its ACP contract", () => {
+  expect(harnessForks.deepseek).toBe(false);
   expect(harnessRewinds.deepseek).toBe(false);
   expect(harnessSteers.deepseek).toBe(false);
   expect(canHoldSideChatsToReading("deepseek")).toBe(false);
@@ -297,14 +298,23 @@ test("continuing an external DeepSeek Harness session falls back to session/resu
   const lastError = store.listEvents(adopted.id).at(-1)?.event;
   expect(lastError).toMatchObject({ type: "error", authRequired: true });
 
-  // Forking still reports agent-cannot-fork-sessions because dsh-acp advertises no fork capability.
-  const forked = await conversations.adopt(
-    workspace.id,
-    { harness: "deepseek", profileId: profile.id },
-    { sessionId: "dsh-session-99", title: "Fork attempt", inWorktree: false },
-    "fork",
-  );
-  await expect((conversations as unknown as { ensureSession(id: string): Promise<string> }).ensureSession(forked.id)).rejects.toMatchObject({
-    problem: { code: "agent-cannot-fork-sessions", agent: "DeepSeek Harness (DeepSeek)" },
+  // Even after DeepSeek has recorded a turn, canFork stays false so Fork isn't offered.
+  store.appendEvent(adopted.id, { type: "user-message", text: "Hi" });
+  store.appendEvent(adopted.id, { type: "turn-end", stopReason: "end_turn" });
+  expect(conversations.canFork(adopted.id)).toBe(false);
+  expect(() => conversations.fork(adopted.id)).toThrow();
+
+  // Direct adopt(..., "fork") refuses immediately without leaving an unusable pending-adoption conversation behind.
+  const countBeforeFork = store.listConversations().length;
+  await expect(
+    conversations.adopt(
+      workspace.id,
+      { harness: "deepseek", profileId: profile.id },
+      { sessionId: "dsh-session-99", title: "Fork attempt", inWorktree: false },
+      "fork",
+    ),
+  ).rejects.toMatchObject({
+    problem: { code: "agent-cannot-fork-sessions", agent: "DeepSeek Harness" },
   });
+  expect(store.listConversations()).toHaveLength(countBeforeFork);
 });

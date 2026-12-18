@@ -8,7 +8,7 @@ import { modelInSandbox } from "../host/sandbox/sandbox-control.ts";
 import { isUpdatableHarness } from "../shared/agent-updates.ts";
 import { worksInRoomsWorkspaces } from "../shared/brought-agents.ts";
 import { HostProblemError } from "../shared/host-problems.ts";
-import { harnessRewinds, type Profile } from "../shared/model.ts";
+import { harnessForks, harnessRewinds, type Profile } from "../shared/model.ts";
 import { NO_ENVIRONMENT_CHOICES, heldToAskingInRooms } from "../shared/room-agent-setup.ts";
 import { runsInSandbox } from "../shared/sandbox.ts";
 import { canHoldSideChatsToReading, sideChatModeOf } from "../shared/side-chats.ts";
@@ -92,6 +92,7 @@ test("Vibe takes no ACP system prompt or harness-specific session metadata", () 
 });
 
 test("Vibe keeps to the capabilities Mirador has verified", () => {
+  expect(harnessForks.vibe).toBe(true);
   expect(harnessRewinds.vibe).toBe(false);
   expect(harnessSteers.vibe).toBe(false);
   expect(runsInSandbox("vibe")).toBe(false);
