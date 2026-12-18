@@ -6,7 +6,7 @@ import { isNewerVersion } from "../../shared/newer-version.ts";
 import { MIRADOR_VERSION } from "../../shared/version.ts";
 import { renameWhenFree } from "../rename-when-free.ts";
 import type { Store } from "../store.ts";
-import { comparableRemote, gitOutput, type InstalledPlugins, type PluginPins, type Revocations, type UpdatesByItself } from "./installed-plugins.ts";
+import { comparableRemote, gitOutput, previousFolderOf, type InstalledPlugins, type PluginPins, type Revocations, type UpdatesByItself } from "./installed-plugins.ts";
 import { isPlainFolderName, parkedFolderOf, refuseUnlessPlainFolderName, removeOrLog, settleCutShortSwaps, swapPlugin } from "./plugin-swaps.ts";
 import { messageOf, newerApiOf, pluginFiles, pluginFolders, readManifest, readRawManifest, type PluginLoadProblem } from "./plugins.ts";
 
@@ -90,7 +90,7 @@ const cloneFolderOf = (readyFolder: string, note: Pick<ReadyNote, "folder" | "fo
   join(readyFolder, note.folder, note.forNewerMirador ? NEXT_CLONE_FOLDER : CLONE_FOLDER);
 
 export const readyFolderOf = (pluginsFolder: string) => `${pluginsFolder}-ready`;
-export const previousFolderOf = (pluginsFolder: string) => `${pluginsFolder}-previous`;
+export { previousFolderOf };
 
 const matchesRepo = ({ repo, previousRepos }: Pick<OfficialPlugin, "repo" | "previousRepos">, remote: string) => {
   const target = comparableRemote(remote);

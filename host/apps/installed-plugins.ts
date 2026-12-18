@@ -459,6 +459,9 @@ export interface ClonedRelease {
   commit: string | null;
 }
 
+/** Where a plugin's replaced checkout is kept across restarts so local edits aren't lost on update. */
+export const previousFolderOf = (pluginsFolder: string) => `${pluginsFolder}-previous`;
+
 /**
  * The plugins folder: what the Plugins settings list, and the plugins they add from a git repo, update and remove. A change takes effect at Mirador's next start, which is when plugins load.
  */
@@ -626,7 +629,13 @@ export class InstalledPlugins {
         await this.built(staged, manifest);
         if (offer.replaces) {
           const folder = this.clonedPlugin(offer.replaces.folder);
-          const replaced = join(this.staging, `${offer.replaces.folder}-replaced-${crypto.randomUUID()}`);
+          const previousRoot = previousFolderOf(this.folder);
+          mkdirSync(previousRoot, { recursive: true });
+          const previous = join(previousRoot, offer.replaces.folder);
+          try {
+            rmSync(previous, { recursive: true, force: true });
+          } catch {}
+          const replaced = existsSync(previous) ? join(previousRoot, `${offer.replaces.folder}-${crypto.randomUUID()}`) : previous;
           await renameWhenFree(folder, replaced);
           try {
             await renameWhenFree(staged, folder);

@@ -337,6 +337,8 @@ test("plugins ask before each update until the user lets them update by themselv
     await expect(counter.locator(".plugin-upkeep dl")).toContainText("Version1.0.3");
     await expect(counter.getByText("Needs your approval: its folder has uncommitted changes.")).toBeVisible({ timeout: 60_000 });
     await expect(counter.getByRole("button", { name: "Update", exact: true })).toBeVisible();
+    await backToAll(counter);
+    await expect(plugins.getByRole("button", { name: "Update all (3)" }), "a plugin with uncommitted edits is left out of Update all").toBeVisible();
     await page.keyboard.press("Escape");
 
     git(installedCounter, "checkout", "--", "host.ts");

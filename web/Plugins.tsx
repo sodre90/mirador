@@ -996,7 +996,10 @@ export function PluginsDialog({
   }, [onClose]);
   const gallery = listed ? galleryOf(listed) : { installed: [], discover: [] };
   const newsOf = ({ installed }: GalleryPlugin) => (installed ? newsFor(installed, pluginUpdates) : undefined);
-  const waiting = pluginUpdates.filter(({ folder, rollsBack }) => !rollsBack && listed?.plugins.some((plugin) => plugin.folder === folder && newsFor(plugin, pluginUpdates)));
+  const waiting = pluginUpdates.filter(
+    ({ folder, rollsBack, heldBack }) =>
+      !rollsBack && heldBack !== "uncommitted-changes" && listed?.plugins.some((plugin) => plugin.folder === folder && newsFor(plugin, pluginUpdates)),
+  );
   const openedPlugin = opened && [...gallery.installed, ...gallery.discover].find(({ key }) => key === opened.key);
   usePicturesFetchedAhead(listed?.official);
   const tileUpdates = useTileUpdates();

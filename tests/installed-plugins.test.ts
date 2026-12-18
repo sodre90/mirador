@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { canonicalRepoFor, InstalledPlugins, runPluginCommand, withoutCredentials } from "../host/apps/installed-plugins.ts";
+import { canonicalRepoFor, InstalledPlugins, previousFolderOf, runPluginCommand, withoutCredentials } from "../host/apps/installed-plugins.ts";
 import { loadPlugins } from "../host/apps/plugins.ts";
 import { resolvedGit, resolveGitBinary } from "../host/git-environment.ts";
 import { APP_PLUGIN_API } from "../shared/apps.ts";
@@ -439,7 +439,23 @@ describe("adding, updating and removing plugins", () => {
 
     await installed.install(offer.id);
     expect(readFileSync(join(plugins, "counter", "view.js"), "utf8")).toBe("document.body.textContent = 'Counting by three';\n");
-    expect(leftInStaging(plugins).filter((left) => !left.includes("-replaced-"))).toEqual([]);
+    expect(leftInStaging(plugins)).toEqual([]);
+  });
+
+  test("a manual update keeps the replaced plugin folder and any local edits in plugins-previous across a restart", async () => {
+    const repo = builtCounterRepo("keep-previous-repo");
+    const plugins = pluginsIn("keep-previous");
+    const installed = new InstalledPlugins(plugins, []);
+    await installed.add(repo, null);
+    writeFileSync(join(plugins, "counter", "local-note.txt"), "uncommitted local work\n");
+    commit(repo, "src/view.js", "document.body.textContent = 'Counting by two';\n", "Count by two");
+
+    const offer = await installed.offerUpdate("counter");
+    await installed.install(offer.id);
+    new InstalledPlugins(plugins, []);
+
+    expect(readFileSync(join(previousFolderOf(plugins), "counter", "local-note.txt"), "utf8")).toBe("uncommitted local work\n");
+    expect(leftInStaging(plugins)).toEqual([]);
   });
 
   test("the updates found by itself name each git plugin with new commits and its commit then; offline, a plugin keeps what was found last", async () => {
