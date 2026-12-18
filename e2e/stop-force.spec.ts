@@ -69,6 +69,7 @@ test("Stop offers to kill the agent process, and killing it leaves the other con
   await test.step("Esc again asks only once more, rather than killing the agent", async () => {
     await page.locator(".composer:visible textarea").focus();
     await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
     await expect(status(page)).toHaveText("running");
     await expect.poll(prompts, "the agent got both wedged messages, and no other").toHaveLength(2);
   });

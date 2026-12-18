@@ -37,6 +37,7 @@ import { speaksReplies, type VoiceSettings } from "../shared/voice.ts";
 import type { VoiceEngineStatus } from "../shared/voice-engine.ts";
 import type { ClientMessage } from "../shared/protocol.ts";
 import { parseAnsi, plainTextOf } from "./ansi.ts";
+import { ESC_AGAIN_MS, escapeAction, useEscStops, type EscStops } from "./esc-stop.ts";
 import { harnessSteers, useEnterWhileBusy, type EnterWhileBusy } from "./busy-sending.ts";
 import { connection } from "./connection.ts";
 import { setAgentUpdateNotices, useAgentsWithoutUpdateNotices } from "./agent-update-notices.ts";
@@ -2134,10 +2135,11 @@ const busyPlaceholders: Record<EnterWhileBusy, string> = {
   "after-turn": words.composer.busyAfterTurn,
 };
 
-function busyPlaceholder(canSteer: boolean, enterWhileBusy: EnterWhileBusy) {
-  if (!canSteer) return words.composer.busyNoSteer;
+function busyPlaceholder(canSteer: boolean, enterWhileBusy: EnterWhileBusy, escStops: EscStops) {
+  const escDoes = escStops === "never" ? null : words.composer.escStopsIt[escStops];
+  if (!canSteer) return words.composer.busyNoSteer(escDoes);
   const other = enterWhileBusy === "steer" ? "after-turn" : "steer";
-  return words.composer.busy(busyPlaceholders[enterWhileBusy], keyLabels().option, busyPlaceholders[other]);
+  return words.composer.busy(busyPlaceholders[enterWhileBusy], keyLabels().option, busyPlaceholders[other], escDoes);
 }
 
 /** While the agent works: one button per way of sending, the one Enter does first. */
@@ -2269,6 +2271,23 @@ function Composer({
   const commandsStopEnds = canSteer ? [] : (conversation.activity?.commands ?? []);
   const asksBeforeStopping = busy && stopStage === "idle" && commandsStopEnds.length > 0;
   const [stopConfirmRequest, setStopConfirmRequest] = useState<object | null>(null);
+  const escStops = useEscStops();
+  const [escArmed, setEscArmed] = useState(false);
+  const escArmedUntil = useRef(0);
+  const escDisarmTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const disarmEsc = () => {
+    clearTimeout(escDisarmTimer.current);
+    escArmedUntil.current = 0;
+    setEscArmed(false);
+  };
+  /** A hidden conversation keeps its state but loses its effects, so this also runs when it shows again. */
+  useEffect(() => {
+    disarmEsc();
+    return () => clearTimeout(escDisarmTimer.current);
+  }, []);
+  useEffect(() => {
+    if (!busy || escStops !== "twice") disarmEsc();
+  }, [busy, escStops]);
   const stoppedEdit = useStoppedMessageEdit({ conversation, events, holdsEarliest, busy });
   const pluginCommands = usePluginCommands(conversation.id);
   useEffect(() => textarea.current?.focus(), []);
@@ -2441,7 +2460,7 @@ function Composer({
   const placeholder = busy
     ? stopStage === "force"
       ? words.composer.notResponding
-      : busyPlaceholder(canSteer, enterWhileBusy)
+      : busyPlaceholder(canSteer, enterWhileBusy, escStops)
     : words.composer.idle(harnessLabels[conversation.harness]);
   const typed = (value: string, caret: number) => {
     setText(value);
@@ -2463,10 +2482,20 @@ function Composer({
     } else if (event.key === "ArrowUp" && !text && lastQueued) {
       event.preventDefault();
       pullBack(lastQueued);
-    } else if (event.key === "Escape" && busy) {
+    } else if (event.key === "Escape" && busy && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      if (asksBeforeStopping) setStopConfirmRequest({});
-      else stop();
+      const action = escapeAction(escStops, escArmedUntil.current, Date.now(), event.repeat);
+      if (asksBeforeStopping) {
+        if (action !== "ignore") setStopConfirmRequest({});
+      } else if (action === "stop") {
+        disarmEsc();
+        stop();
+      } else if (action === "arm") {
+        setEscArmed(true);
+        escArmedUntil.current = Date.now() + ESC_AGAIN_MS;
+        clearTimeout(escDisarmTimer.current);
+        escDisarmTimer.current = setTimeout(disarmEsc, ESC_AGAIN_MS);
+      }
     } else if (event.key === "Escape" && stoppedEdit.editing) {
       event.preventDefault();
       stoppedEdit.stopEditing();
@@ -2634,14 +2663,19 @@ function Composer({
               armedHint={hints.stopEndsCommandsArmed(commandsStopEnds)}
               armRequest={stopConfirmRequest}
               onArmedChange={(armed) => armed && setStopConfirmRequest(null)}
-              shortcut={shortcutKeys().stop}
+              shortcut={escStops === "never" ? undefined : shortcutKeys().stop}
               onConfirm={stopFromConfirmation}
             >
               {words.composer.stop}
             </ConfirmButton>
           ) : busy ? (
-            <button className={`stop stop-${stopStage}`} data-shortcut={shortcutKeys().stop} data-hint={hints.stop} onClick={stopStage === "idle" ? stop : forceStop}>
-              {stopStage === "idle" ? words.composer.stop : stopStage === "stopping" ? words.composer.stopping : words.composer.forceStop}
+            <button
+              className={escArmed && stopStage === "idle" ? "stop stop-idle stop-armed" : `stop stop-${stopStage}`}
+              data-shortcut={escStops === "never" ? undefined : escStops === "twice" ? `${shortcutKeys().stop} ${shortcutKeys().stop}` : shortcutKeys().stop}
+              data-hint={hints.stop}
+              onClick={stopStage === "idle" ? stop : forceStop}
+            >
+              {stopStage === "idle" ? (escArmed ? words.composer.escAgainToStop : words.composer.stop) : stopStage === "stopping" ? words.composer.stopping : words.composer.forceStop}
             </button>
           ) : (
             command === null && (

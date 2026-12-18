@@ -60,9 +60,9 @@ export const hints = {
   pullToUpdate: "Pulls the new commits into this checkout, fast-forward only, so your own commits and uncommitted work are left as they are. Then the host restarts to run them; running turns continue after it.",
   restartHost:
     "Starts the host again in place, so it runs its code as it is now. Agents that are working stop, then continue where they left off; queued messages are kept. Terminals come back as new shells under the output they had. Open pages reload by themselves.",
-  stop: "Asks the agent to stop its turn, as Esc does. When it has not stopped within a few seconds, this becomes Force stop, which ends the agent process instead; other conversations on the same profile continue where they left off.",
+  stop: "Asks the agent to stop its turn. When it has not stopped within a few seconds, this becomes Force stop, which ends the agent process instead; other conversations on the same profile continue where they left off.",
   stopEndsCommands: (commands: string[]) =>
-    `Asks the agent to stop its turn, as Esc does, which also ends ${commands.length === 1 ? "the command it runs" : "the commands it runs"}:\n${commands.join("\n")}\n\nThis agent can't take your messages while it works. Stop asks again first.`,
+    `Asks the agent to stop its turn, which also ends ${commands.length === 1 ? "the command it runs" : "the commands it runs"}:\n${commands.join("\n")}\n\nThis agent can't take your messages while it works. Stop asks again first.`,
   stopEndsCommandsArmed: (commands: string[]) =>
     `Click again or press Enter to stop the agent and end ${commands.length === 1 ? "the command it runs" : "the commands it runs"}:\n${commands.join("\n")}\n\nEsc keeps it running.`,
   promptTemplates: "Messages you send often, with the values you fill in each time. Settings adds, changes and deletes them.",
@@ -367,6 +367,8 @@ export const hints = {
   formatNumbers: "Numbered list, or start a line with 1. and a space. Enter adds an item; ⌘Enter (Ctrl+Enter) sends.",
   formatQuote: "Quote, or start a line with > and a space",
   formatCodeBlock: "Code block, or type ``` at the start of a line. Enter adds a line, ↓ at its end steps out, ⌘Enter (Ctrl+Enter) sends.",
+  escStops:
+    "What Esc in the message box does while the agent works: stops the turn right away, stops it when pressed a second time within two seconds, or does nothing. The Stop button always stops at once.",
   enterWhileBusy: "What Enter does with a message while the agent works; ⌥Enter (Alt+Enter) does the other. With opencode, messages always wait for the turn to end.",
   openFile:
     "Opens the file in the program the host's system uses for it, on the machine Mirador runs on. A script opens as text, in the program Settings › Files and links choose. A program does not open. On another computer or a phone, the file shows on the canvas there instead, and can be downloaded.",

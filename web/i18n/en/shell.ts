@@ -378,7 +378,7 @@ export const shell = {
       reload: "Reload the page, with the UI code as it is now",
       restartHost: "Restart the host to run its code as it is now; working agents stop and then continue where they left off",
       sendWhileBusy: "While the agent works: add the message to its running turn, or send it after the turn ends (Settings picks which key does which)",
-      escape: "Close a dialog; in the message box, stop the running turn",
+      escape: "Close a dialog; in the message box, stop the running turn (twice by default, see Settings › Conversations)",
       help: "This list (outside text fields)",
       terminalSplit: "In a terminal: split it, the new shell right of it / below it",
       terminalGoToSplit: "In a terminal: go to the split that way · the previous / next split",

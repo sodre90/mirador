@@ -91,7 +91,7 @@ function useSizeOf(element: RefObject<HTMLElement | null>) {
 /** Beside the conversation: Esc puts it away, unless something in it took the key first, as a stop or a menu does. */
 export function SideChatColumn({ parent, children }: { parent: Conversation; children: ReactNode }) {
   const closeOnEscape = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key !== "Escape" || event.defaultPrevented) return;
+    if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
     event.preventDefault();
     closeSideChat(parent.id);
     requestAnimationFrame(() => focusPane("chat"));

@@ -59,9 +59,9 @@ export const hints: Messages["hints"] = {
   pullToUpdate: "将新提交拉取到此 checkout，仅快进（fast-forward）方式，因此你自己的提交和未提交的工作保持原样。之后 host 会重启以运行它们；正在进行的轮次会在重启后继续。",
   restartHost:
     "原地重新启动 host，让它按现在的代码运行。正在工作的 Agent 会停止，然后从中断处继续；排队的消息会保留。终端会作为新的 shell 回来，并保留它们原有的输出。已打开的页面会自动重新加载。",
-  stop: "请求 Agent 停止它的轮次，与按 Esc 相同。如果几秒内仍未停止，这个按钮会变成“强制停止”，改为结束 Agent 进程；同一配置上的其他对话会从中断处继续。",
+  stop: "请求 Agent 停止它的轮次。如果几秒内仍未停止，这个按钮会变成“强制停止”，改为结束 Agent 进程；同一配置上的其他对话会从中断处继续。",
   stopEndsCommands: (commands: string[]) =>
-    `请求 Agent 停止它的轮次，与按 Esc 相同，这也会结束它正在运行的${commands.length === 1 ? "命令" : "这些命令"}：\n${commands.join("\n")}\n\n这个 Agent 工作时不接收你的消息。“停止”会先再问一次。`,
+    `请求 Agent 停止它的轮次，这也会结束它正在运行的${commands.length === 1 ? "命令" : "这些命令"}：\n${commands.join("\n")}\n\n这个 Agent 工作时不接收你的消息。“停止”会先再问一次。`,
   stopEndsCommandsArmed: (commands: string[]) =>
     `再次点击或按 Enter，停止 Agent 并结束它正在运行的${commands.length === 1 ? "命令" : "这些命令"}：\n${commands.join("\n")}\n\n按 Esc 让它继续运行。`,
   promptTemplates: "你经常发送的消息，其中的值每次填写。可在设置中添加、修改和删除。",
@@ -362,6 +362,8 @@ export const hints: Messages["hints"] = {
   formatNumbers: "编号列表，或在行首输入 1. 和一个空格。按 Enter 添加一项；⌘Enter（Ctrl+Enter）发送。",
   formatQuote: "引用，或在行首输入 > 和一个空格",
   formatCodeBlock: "代码块，或在行首输入 ```。按 Enter 添加一行，在末尾按 ↓ 跳出，⌘Enter（Ctrl+Enter）发送。",
+  escStops:
+    "Agent 工作时，在消息框中按 Esc 的效果：立即停止轮次、在两秒内再按一次时停止，或什么都不做。“停止”按钮始终立即停止。",
   enterWhileBusy: "Agent 工作时，Enter 对消息的处理方式；⌥Enter（Alt+Enter）执行另一种。使用 opencode 时，消息始终等到轮次结束。",
   openFile:
     "用 host 的系统为该文件指定的程序打开它，在 Mirador 所运行的机器上。脚本作为文本打开，使用 设置 › 文件和链接 中选定的程序。程序文件不会被打开。在另一台电脑或手机上，文件会改为显示在那里的画布上，并可下载。",

@@ -381,7 +381,7 @@ export const shell: Messages["shell"] = {
         "Reiniciar el host para ejecutar su código tal como está ahora; los agentes que trabajan se detienen y luego continúan donde se quedaron",
       sendWhileBusy:
         "Mientras el agente trabaja: agregar el mensaje a su turno en curso, o enviarlo cuando el turno termine (Configuración elige qué tecla hace cada cosa)",
-      escape: "Cerrar un diálogo; en el cuadro de mensaje, detener el turno en curso",
+      escape: "Cerrar un diálogo; en el cuadro de mensaje, detener el turno en curso (por defecto con dos pulsaciones, ver Configuración › Conversaciones)",
       help: "Esta lista (fuera de los campos de texto)",
       terminalSplit: "En una terminal: dividirla, con el nuevo shell a su derecha / debajo",
       terminalGoToSplit: "En una terminal: ir a la división en esa dirección · la división anterior / siguiente",

@@ -65,9 +65,9 @@ export const hints: Messages["hints"] = {
   restartHost:
     "Reinicia el host ahí mismo, para que ejecute su código tal como está ahora. Los agentes que trabajan se detienen y luego continúan donde se quedaron; los mensajes en cola se conservan. Las terminales vuelven como shells nuevos bajo la salida que tenían. Las páginas abiertas se recargan solas.",
   stop:
-    "Pide al agente que detenga su turno, como hace Esc. Si no se ha detenido pasados unos segundos, este botón pasa a ser Forzar detención, que termina el proceso del agente; las demás conversaciones del mismo perfil continúan donde se quedaron.",
+    "Pide al agente que detenga su turno. Si no se ha detenido pasados unos segundos, este botón pasa a ser Forzar detención, que termina el proceso del agente; las demás conversaciones del mismo perfil continúan donde se quedaron.",
   stopEndsCommands: (commands: string[]) =>
-    `Pide al agente que detenga su turno, como hace Esc, lo que también termina ${commands.length === 1 ? "el comando que ejecuta" : "los comandos que ejecuta"}:\n${commands.join("\n")}\n\nEste agente no recibe tus mensajes mientras trabaja. Detener vuelve a preguntar antes.`,
+    `Pide al agente que detenga su turno, lo que también termina ${commands.length === 1 ? "el comando que ejecuta" : "los comandos que ejecuta"}:\n${commands.join("\n")}\n\nEste agente no recibe tus mensajes mientras trabaja. Detener vuelve a preguntar antes.`,
   stopEndsCommandsArmed: (commands: string[]) =>
     `Haz clic de nuevo o pulsa Enter para detener al agente y terminar ${commands.length === 1 ? "el comando que ejecuta" : "los comandos que ejecuta"}:\n${commands.join("\n")}\n\nEsc lo deja seguir.`,
   promptTemplates: "Mensajes que envías a menudo, con los valores que rellenas cada vez. En Configuración se agregan, cambian y eliminan.",
@@ -394,6 +394,8 @@ export const hints: Messages["hints"] = {
   formatNumbers: "Lista numerada, o empieza una línea con 1. y un espacio. Enter agrega un elemento; ⌘Enter (Ctrl+Enter) envía.",
   formatQuote: "Cita, o empieza una línea con > y un espacio",
   formatCodeBlock: "Bloque de código, o escribe ``` al principio de una línea. Enter agrega una línea, ↓ al final sale del bloque, ⌘Enter (Ctrl+Enter) envía.",
+  escStops:
+    "Qué hace Esc en el cuadro de mensaje mientras el agente trabaja: detiene el turno de inmediato, lo detiene al pulsarlo por segunda vez en dos segundos, o no hace nada. El botón Detener siempre detiene al instante.",
   enterWhileBusy:
     "Qué hace Enter con un mensaje mientras el agente trabaja; ⌥Enter (Alt+Enter) hace lo otro. Con opencode, los mensajes siempre esperan a que termine el turno.",
   openFile:

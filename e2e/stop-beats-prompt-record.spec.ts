@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { FakeClaudeApi, subscriptionEnvironment } from "./fake-claude-api.ts";
-import { addWorkspace, createProfile, lastAgentMessage, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, createProfile, lastAgentMessage, sendMessage, signIn, startConversation, stopWithEsc, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
@@ -47,7 +47,7 @@ test("a Stop sent while the agent has not recorded the message yet still leaves 
   await sendMessage(page, "Paint it green");
   await expect(page.locator(".composer:visible .stop")).toBeVisible();
   await expect(userMessages(page).last()).toHaveText("Paint it green");
-  await composer(page).press("Escape");
+  await stopWithEsc(composer(page));
   await waitForTurnToEnd(page);
 
   await sendMessage(page, "Paint it yellow");

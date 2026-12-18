@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FakeClaudeApi, subscriptionEnvironment } from "./fake-claude-api.ts";
-import { addWorkspace, createProfile, lastAgentMessage, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, createProfile, lastAgentMessage, sendMessage, signIn, startConversation, stopWithEsc, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
@@ -38,7 +38,7 @@ test("a message that joined the turn goes out again after Stop if the agent had 
   await composer(page).fill(STEERED);
   await composer(page).press("Enter");
   await expect(userMessages(page)).toHaveText(["First task", STEERED]);
-  await composer(page).press("Escape");
+  await stopWithEsc(composer(page));
   await expect(page.locator(".timeline:visible").getByText("Turn ended: cancelled")).toBeVisible();
 
   api.answerHeld();

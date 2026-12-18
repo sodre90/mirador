@@ -68,6 +68,7 @@ export const settings: Messages["settings"] = {
     whileAgentWorks: "Envío mientras trabaja el agente",
     whileAgentWorksHint: "⌥Enter (Alt+Enter) hace lo contrario; cada mensaje en cola muestra de qué manera saldrá.",
     enter: "Enter",
+    escStops: "Esc detiene el turno",
     spellCheck: "Revisar la ortografía",
     spellingLanguages: "Idiomas de ortografía",
     spellingLanguagesHint: "La aplicación de escritorio revisa los idiomas elegidos aquí. Si no eliges ninguno, revisa el idioma de tu sistema si hay un diccionario para él; si no, no revisa nada.",

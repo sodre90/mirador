@@ -21,6 +21,7 @@ export const labels: Messages["labels"] = {
   shellColour: { background: "Fondo", text: "Texto", prompt: "Prompt" },
   messageBox: { plain: "Texto sin formato", formatted: "Se formatea al escribir" },
   formatBar: { hidden: "Oculta hasta pulsar Aa", shown: "Visible" },
+  escStops: { now: "De inmediato", twice: "Al pulsar por segunda vez", never: "Nunca" },
   enterWhileBusy: { steer: "Agrega el mensaje al turno en curso", "after-turn": "Envía el mensaje cuando termina el turno" },
   cursorStyle: { block: "Bloque", underline: "Subrayado", bar: "Barra" },
   canvasUse: { "as-needed": "Si hace falta", often: "A menudo" },

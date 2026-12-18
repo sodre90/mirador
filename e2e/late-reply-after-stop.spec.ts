@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, createProfile, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, createProfile, sendMessage, signIn, startConversation, stopWithEsc, waitForTurnToEnd } from "./helpers.ts";
 import { bunProgramPath, TestHost, writeBunProgram } from "./test-host.ts";
 
 /**
@@ -50,7 +50,7 @@ test("the reply a stopped turn keeps streaming after 'Turn ended: cancelled' sta
 
   const stop = async () => {
     await expect(page.locator(".composer:visible .stop")).toBeVisible();
-    await page.locator(".composer:visible textarea").press("Escape");
+    await stopWithEsc(page.locator(".composer:visible textarea"));
   };
   const waitTurnCancelled = async (nth: number) => {
     await expect(turnEndings(page).nth(nth)).toBeVisible({ timeout: 60_000 });

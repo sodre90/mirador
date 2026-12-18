@@ -333,7 +333,7 @@ export const shell: Messages["shell"] = {
       reload: "重新加载页面，使用现在的界面代码",
       restartHost: "重启 host，按现在的代码运行；工作中的 Agent 会先停下，然后接着之前的进度继续",
       sendWhileBusy: "Agent 工作时：把消息加入它正在进行的轮次，或在轮次结束后再发送（由 设置 决定哪个键对应哪种）",
-      escape: "关闭对话框；在消息框中，停止正在进行的轮次",
+      escape: "关闭对话框；在消息框中，停止正在进行的轮次（默认按两次，见“设置 › 对话”）",
       help: "显示这个列表（文本框之外）",
       terminalSplit: "在终端中：拆分它，新的 shell 在它的右侧 / 下方",
       terminalGoToSplit: "在终端中：跳到那个方向的拆分窗格 · 上一个 / 下一个拆分窗格",

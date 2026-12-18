@@ -168,8 +168,12 @@ test("/btw asks beside the conversation in a copy of its session, in plan mode, 
     await expect(sideChat().locator(".side-chat-heading h2")).toHaveText("SAY it retries on timeouts");
   });
 
-  await test.step("Esc puts it away and goes back to the conversation's message box", async () => {
-    await sideChat().locator(".composer textarea").focus();
+  await test.step("an Esc that ends an input method's composition is left to it; Esc then puts it away and goes back to the conversation's message box", async () => {
+    const sideComposer = sideChat().locator(".composer textarea");
+    await sideComposer.focus();
+    await sideComposer.dispatchEvent("keydown", { key: "Escape", isComposing: true, bubbles: true, cancelable: true });
+    await expect(sideChat()).toHaveCount(1);
+    await expect(sideComposer).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(sideChat()).toHaveCount(0);
     await expect(mainComposer()).toBeFocused();

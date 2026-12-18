@@ -5,7 +5,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { agentEnvironment } from "../host/acp/environment.ts";
 import type { UsageReport } from "../host/usage-stats.ts";
 import { applyEnvironment, parseEnvironment } from "../shared/profile-environment.ts";
-import { addWorkspace, answerCanvasQuestion, clickWorkspaceButton, conversationSettings, createProfile, eventsInOrderOn, lastAgentMessage, pasteImage, reloadFromRestartedHost, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, answerCanvasQuestion, clickWorkspaceButton, conversationSettings, createProfile, eventsInOrderOn, lastAgentMessage, pasteImage, reloadFromRestartedHost, sendMessage, signIn, startConversation, stopWithEsc, waitForTurnToEnd } from "./helpers.ts";
 import { SCRIPTED_COMPLETION_TOKENS, SCRIPTED_PROMPT_TOKENS, ScriptedModel, forgetPiAcpSessionsUnder, piProgram, piSessionIdsUnder, scriptedPiEnvironment } from "./scripted-model.ts";
 import { PS_MAX_BUFFER } from "./process-tree.ts";
 import { TestHost } from "./test-host.ts";
@@ -258,7 +258,7 @@ test("↑ after stopping a pi turn edits its message, and Enter replaces the tur
   await sendMessage(page, "RUN sleep 30");
   await expect(page.locator(".timeline:visible").locator(".tool-pending, .tool-in_progress").first()).toBeVisible({ timeout: 60_000 });
   const composer = page.locator(".composer:visible textarea");
-  await composer.press("Escape");
+  await stopWithEsc(composer);
   await expect(page.locator(".timeline:visible").getByText("Turn ended: cancelled")).toBeVisible({ timeout: 30_000 });
   await waitForTurnToEnd(page);
 
@@ -394,7 +394,7 @@ test("a message that joined a pi turn goes out again after Stop if pi had not re
   await expect(steeredMessages).toHaveCount(1, { timeout: 60_000 });
   const cancelledTurns = page.locator(".timeline:visible").getByText("Turn ended: cancelled");
   const cancelledBefore = await cancelledTurns.count();
-  await composer.press("Escape");
+  await stopWithEsc(composer);
   await expect(cancelledTurns).toHaveCount(cancelledBefore + 1, { timeout: 30_000 });
 
   model.answerHeld();
@@ -424,7 +424,7 @@ test("rewinding a pi conversation to a turn keeps a message pi read in the turn 
   await expect.poll(() => model.userMessagesInContext().at(-1), { timeout: 60_000 }).toBe(STEERED_INTO_STOPPED_TURN);
   const cancelledTurns = page.locator(".timeline:visible").getByText("Turn ended: cancelled");
   const cancelledBefore = await cancelledTurns.count();
-  await composer.press("Escape");
+  await stopWithEsc(composer);
   await expect(cancelledTurns).toHaveCount(cancelledBefore + 1, { timeout: 30_000 });
   model.answerHeld();
   await waitForTurnToEnd(page);

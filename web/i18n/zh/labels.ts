@@ -21,6 +21,7 @@ export const labels: Messages["labels"] = {
   shellColour: { background: "背景", text: "文字", prompt: "提示符" },
   messageBox: { plain: "纯文本", formatted: "输入时自动格式化" },
   formatBar: { hidden: "点击 Aa 后显示", shown: "始终显示" },
+  escStops: { now: "立即", twice: "再按一次时", never: "从不" },
   enterWhileBusy: { steer: "把消息并入正在进行的轮次", "after-turn": "轮次结束后再发送消息" },
   cursorStyle: { block: "方块", underline: "下划线", bar: "竖线" },
   canvasUse: { "as-needed": "按需", often: "经常" },

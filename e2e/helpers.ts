@@ -420,6 +420,12 @@ export function agentSessionIdOn(page: Page) {
   return () => sessionId;
 }
 
+/** Stops the running turn with Esc in the message box, which by default asks for a second press, so the two go back to back. */
+export async function stopWithEsc(composer: Locator) {
+  await composer.press("Escape");
+  await composer.press("Escape");
+}
+
 /** `timeout` is set for a turn on a real model, which on a shared runner can take minutes. */
 export async function waitForTurnToEnd(page: Page, timeout = 180_000) {
   try {

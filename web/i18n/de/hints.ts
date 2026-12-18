@@ -65,9 +65,9 @@ export const hints: Messages["hints"] = {
   restartHost:
     "Startet den Host an Ort und Stelle neu, damit er seinen Code so ausführt, wie er jetzt ist. Agenten, die arbeiten, stoppen und machen dann dort weiter, wo sie aufgehört haben; Nachrichten in der Warteschlange bleiben erhalten. Terminals kommen als neue Shells unter ihrer bisherigen Ausgabe zurück. Offene Seiten laden sich von selbst neu.",
   stop:
-    "Bittet den Agenten, seine Runde zu stoppen, wie Esc. Hat er nach ein paar Sekunden nicht gestoppt, wird daraus Stoppen erzwingen, das stattdessen den Agent-Prozess beendet; andere Unterhaltungen mit demselben Profil machen dort weiter, wo sie aufgehört haben.",
+    "Bittet den Agenten, seine Runde zu stoppen. Hat er nach ein paar Sekunden nicht gestoppt, wird daraus Stoppen erzwingen, das stattdessen den Agent-Prozess beendet; andere Unterhaltungen mit demselben Profil machen dort weiter, wo sie aufgehört haben.",
   stopEndsCommands: (commands: string[]) =>
-    `Bittet den Agenten, seine Runde zu stoppen, wie Esc, was auch ${commands.length === 1 ? "den Befehl beendet, den er ausführt" : "die Befehle beendet, die er ausführt"}:\n${commands.join("\n")}\n\nDieser Agent nimmt deine Nachrichten nicht an, während er arbeitet. Stoppen fragt vorher noch einmal nach.`,
+    `Bittet den Agenten, seine Runde zu stoppen, was auch ${commands.length === 1 ? "den Befehl beendet, den er ausführt" : "die Befehle beendet, die er ausführt"}:\n${commands.join("\n")}\n\nDieser Agent nimmt deine Nachrichten nicht an, während er arbeitet. Stoppen fragt vorher noch einmal nach.`,
   stopEndsCommandsArmed: (commands: string[]) =>
     `Klicke erneut oder drücke Enter, um den Agenten zu stoppen und ${commands.length === 1 ? "den Befehl zu beenden, den er ausführt" : "die Befehle zu beenden, die er ausführt"}:\n${commands.join("\n")}\n\nEsc lässt ihn weiterlaufen.`,
   promptTemplates: "Nachrichten, die du oft sendest, mit den Werten, die du jedes Mal ausfüllst. In den Einstellungen kannst du sie hinzufügen, ändern und löschen.",
@@ -396,6 +396,8 @@ export const hints: Messages["hints"] = {
   formatNumbers: "Nummerierte Liste, oder beginne eine Zeile mit 1. und einem Leerzeichen. Enter fügt einen Punkt hinzu; ⌘Enter (Ctrl+Enter) sendet.",
   formatQuote: "Zitat, oder beginne eine Zeile mit > und einem Leerzeichen",
   formatCodeBlock: "Codeblock, oder tippe ``` am Anfang einer Zeile. Enter fügt eine Zeile hinzu, ↓ an seinem Ende verlässt ihn, ⌘Enter (Ctrl+Enter) sendet.",
+  escStops:
+    "Was Esc im Nachrichtenfeld macht, während der Agent arbeitet: stoppt die Runde sofort, stoppt sie beim zweiten Drücken innerhalb von zwei Sekunden oder tut nichts. Die Schaltfläche Stoppen stoppt immer sofort.",
   enterWhileBusy:
     "Was Enter mit einer Nachricht macht, während der Agent arbeitet; ⌥Enter (Alt+Enter) macht das andere. Mit opencode warten Nachrichten immer auf das Ende der Runde.",
   openFile:
