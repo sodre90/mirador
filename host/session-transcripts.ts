@@ -140,9 +140,12 @@ export function openOpencodeDatabase(path: string): Database | null {
 /** opencode 2.x keeps its sessions in session_v2 and earlier versions in session; a database it migrated holds both. */
 const OPENCODE_SESSION_TABLES = ["session_v2", "session"];
 
+const opencodeTables = (db: Database) =>
+  new Set((db.query("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map(({ name }) => name));
+
 /** Whether opencode's database holds the session, in whichever of its session tables it has. */
 export function opencodeHoldsSession(db: Database, sessionId: string): boolean {
-  const tables = new Set((db.query("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map(({ name }) => name));
+  const tables = opencodeTables(db);
   return OPENCODE_SESSION_TABLES.filter((table) => tables.has(table)).some((table) => db.query(`SELECT 1 FROM ${table} WHERE id = ?`).get(sessionId) !== null);
 }
 
@@ -165,16 +168,113 @@ export async function messageSnippetOf(
   }
 }
 
-/** The texts of the user and agent messages opencode stored for a session, oldest first. */
+interface OpencodeTextEntry {
+  timeCreated: number;
+  texts: string[];
+}
+
+function parseJsonObject(rawData: unknown): Record<string, unknown> | null {
+  if (typeof rawData !== "string") return null;
+  try {
+    const parsed: unknown = JSON.parse(rawData);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function inlineTextsOf(type: string, rawData: unknown): string[] {
+  const data = parseJsonObject(rawData);
+  if (!data) return [];
+  if (type === "user") return typeof data.text === "string" && data.text ? [data.text] : [];
+  if (!Array.isArray(data.content)) return [];
+  return data.content.flatMap((part) => {
+    if (!part || typeof part !== "object") return [];
+    const { type: partType, text } = part as { type?: unknown; text?: unknown };
+    return partType === "text" && typeof text === "string" && text ? [text] : [];
+  });
+}
+
+/**
+ * The texts of the user and agent messages opencode stored for a session, oldest first.
+ * opencode 2.x keeps messages in `session_message` (inline `data.text` for user rows, `data.content[]` text parts for
+ * assistant rows, and `session_part` for rows whose inline content is empty); earlier versions use `message` and
+ * `part`, and a migrated database can hold both with overlapping message ids.
+ */
 export function opencodeMessageTexts(db: Database, sessionId: string): string[] {
-  const rows = db
-    .query(
-      `SELECT json_extract(p.data, '$.text') AS text FROM part p JOIN message m ON m.id = p.message_id
-       WHERE p.session_id = ? AND json_extract(p.data, '$.type') = 'text' AND json_extract(m.data, '$.role') IN ('user', 'assistant')
-       ORDER BY p.time_created, p.id`,
-    )
-    .all(sessionId) as { text: unknown }[];
-  return rows.flatMap(({ text }) => (typeof text === "string" && text ? [text] : []));
+  const tables = opencodeTables(db);
+  const seenMessageIds = new Set<string>();
+  const v2Entries: OpencodeTextEntry[] = [];
+  const v1Entries: OpencodeTextEntry[] = [];
+
+  if (tables.has("session_message")) {
+    const partsByMessage = new Map<string, string[]>();
+    if (tables.has("session_part")) {
+      try {
+        const partRows = db
+          .query(
+            `SELECT message_id AS messageId, data FROM session_part
+             WHERE session_id = ? AND type = 'text'
+             ORDER BY ordinal`,
+          )
+          .all(sessionId) as { messageId: unknown; data: unknown }[];
+        for (const { messageId, data } of partRows) {
+          const text = parseJsonObject(data)?.text;
+          if (typeof messageId !== "string" || typeof text !== "string" || !text) continue;
+          const list = partsByMessage.get(messageId) ?? [];
+          list.push(text);
+          partsByMessage.set(messageId, list);
+        }
+      } catch {
+        // Leave partsByMessage empty if a database has an unexpected session_part shape.
+      }
+    }
+    try {
+      const rows = db
+        .query(
+          `SELECT id, type, time_created AS timeCreated, data FROM session_message
+           WHERE session_id = ?
+           ORDER BY seq, time_created, id`,
+        )
+        .all(sessionId) as { id: unknown; type: unknown; timeCreated: unknown; data: unknown }[];
+      for (const row of rows) {
+        if (typeof row.id === "string") seenMessageIds.add(row.id);
+        if (row.type !== "user" && row.type !== "assistant") continue;
+        const inline = inlineTextsOf(row.type, row.data);
+        const texts = inline.length > 0 ? inline : typeof row.id === "string" ? (partsByMessage.get(row.id) ?? []) : [];
+        if (texts.length > 0) v2Entries.push({ timeCreated: typeof row.timeCreated === "number" ? row.timeCreated : 0, texts });
+      }
+    } catch {
+      // Fall through to 1.x tables if session_message has an unexpected shape.
+    }
+  }
+
+  if (tables.has("part") && tables.has("message")) {
+    try {
+      const rows = db
+        .query(
+          `SELECT m.id AS messageId, p.time_created AS timeCreated, m.data AS messageData, p.data AS partData
+           FROM part p JOIN message m ON m.id = p.message_id
+           WHERE p.session_id = ?
+           ORDER BY p.time_created, p.id`,
+        )
+        .all(sessionId) as { messageId: unknown; timeCreated: unknown; messageData: unknown; partData: unknown }[];
+      for (const row of rows) {
+        if (typeof row.messageId === "string" && seenMessageIds.has(row.messageId)) continue;
+        const role = parseJsonObject(row.messageData)?.role;
+        if (role !== "user" && role !== "assistant") continue;
+        const part = parseJsonObject(row.partData);
+        if (part?.type !== "text" || typeof part.text !== "string" || !part.text) continue;
+        v1Entries.push({ timeCreated: typeof row.timeCreated === "number" ? row.timeCreated : 0, texts: [part.text] });
+      }
+    } catch {
+      // Keep any 2.x texts already collected.
+    }
+  }
+
+  if (v1Entries.length === 0) return v2Entries.flatMap(({ texts }) => texts);
+  if (v2Entries.length === 0) return v1Entries.flatMap(({ texts }) => texts);
+  return [...v1Entries, ...v2Entries].sort((a, b) => a.timeCreated - b.timeCreated).flatMap(({ texts }) => texts);
 }
 
 export function vibeSessionPath(environment: Record<string, string | undefined>, sessionId: string): string | null {

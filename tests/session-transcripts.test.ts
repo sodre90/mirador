@@ -252,3 +252,90 @@ test("opencode's database holds a session in session_v2 as opencode 2.x keeps it
   expect([opencodeHoldsSession(migrated, "ses_old"), opencodeHoldsSession(migrated, "ses_new"), opencodeHoldsSession(migrated, "ses_gone")]).toEqual([true, true, false]);
   expect(opencodeHoldsSession(databaseWith({ project: ["p1"] }), "ses_new")).toBe(false);
 });
+
+const opencode2Fixture = () => {
+  const dir = mkdtempSync(join(tmpdir(), "mirador-oc2-"));
+  const path = join(dir, "opencode.db");
+  const db = new Database(path);
+  db.run("CREATE TABLE session_v2 (id TEXT PRIMARY KEY, directory TEXT, title TEXT, time_updated INTEGER)");
+  db.run("CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, type TEXT NOT NULL, seq INTEGER NOT NULL, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, data TEXT NOT NULL)");
+  db.run("CREATE TABLE session_part (message_id TEXT NOT NULL, session_id TEXT NOT NULL, ordinal INTEGER NOT NULL, type TEXT NOT NULL, call_id TEXT, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(message_id, ordinal))");
+  const insertMessage = db.query("INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?, ?)");
+  const insertPart = db.query("INSERT INTO session_part VALUES (?, ?, ?, ?, NULL, ?, ?, ?)");
+
+  db.query("INSERT INTO session_v2 VALUES ('ses_v2', '/w', 'Opencode 2 session', 100)").run();
+  insertMessage.run("m0", "ses_v2", "system", 0, 10, 10, JSON.stringify({ text: "system prompt with needle" }));
+  insertMessage.run("m1", "ses_v2", "user", 1, 20, 20, JSON.stringify({ text: "find the opencode-2 needle here" }));
+  insertMessage.run(
+    "m2",
+    "ses_v2",
+    "assistant",
+    2,
+    30,
+    30,
+    JSON.stringify({
+      content: [
+        { type: "reasoning", text: "reasoning needle should be ignored" },
+        { type: "tool", name: "read", text: "tool needle should be ignored" },
+        { type: "text", text: "Found the needle in session_message." },
+      ],
+    }),
+  );
+  // An assistant message whose inline content is empty stores its text parts in session_part.
+  insertMessage.run("m3", "ses_v2", "assistant", 3, 40, 40, JSON.stringify({ content: [] }));
+  insertPart.run("m3", "ses_v2", 0, "reasoning", 41, 41, JSON.stringify({ type: "reasoning", text: "hidden thought" }));
+  insertPart.run("m3", "ses_v2", 1, "text", 42, 42, JSON.stringify({ type: "text", text: "Reply from session_part." }));
+  insertPart.run("m3", "ses_v2", 2, "text", 43, 43, "{malformed json");
+  insertMessage.run("m4", "ses_v2", "compaction", 4, 50, 50, JSON.stringify({ text: "compaction summary" }));
+  insertMessage.run("m5", "ses_v2", "user", 5, 60, 60, "{not json");
+  insertMessage.run("m6", "ses_v2", "assistant", 6, 70, 70, JSON.stringify({ content: "not-an-array" }));
+  insertMessage.run("m7", "ses_v2", "user", 7, 80, 80, JSON.stringify(["not-an-object"]));
+  insertMessage.run("m_other", "ses_other", "user", 0, 5, 5, JSON.stringify({ text: "other session text" }));
+  db.close();
+  return path;
+};
+
+test("opencode 2.x stored texts come from session_message inline data and session_part fallbacks, ignoring system/reasoning/tool and malformed rows", async () => {
+  const db = openOpencodeDatabase(opencode2Fixture());
+  expect(db).not.toBeNull();
+  expect(opencodeMessageTexts(db!, "ses_v2")).toEqual([
+    "find the opencode-2 needle here",
+    "Found the needle in session_message.",
+    "Reply from session_part.",
+  ]);
+  expect(await messageSnippetOf("ses_v2", "opencode-2 needle", null, db)).toContain("opencode-2 needle");
+  expect(await messageSnippetOf("ses_v2", "session_part", null, db)).toContain("Reply from session_part.");
+  expect(await messageSnippetOf("ses_v2", "reasoning needle", null, db)).toBeNull();
+  expect(await messageSnippetOf("ses_v2", "system prompt", null, db)).toBeNull();
+  expect(opencodeMessageTexts(db!, "ses_absent")).toEqual([]);
+  db!.close();
+});
+
+test("a migrated opencode database merges 1.x and 2.x messages by time without duplicating or leaking shared message ids", () => {
+  const db = new Database(":memory:");
+  db.run("CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, data TEXT)");
+  db.run("CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, time_created INTEGER, data TEXT)");
+  db.run("CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, type TEXT NOT NULL, seq INTEGER NOT NULL, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, data TEXT NOT NULL)");
+
+  // Migrated message present in both 1.x and 2.x tables under the same id.
+  db.query("INSERT INTO message VALUES ('m_both', 'ses_mig', ?)").run(JSON.stringify({ role: "assistant" }));
+  db.query("INSERT INTO part VALUES ('p_both', 'm_both', 'ses_mig', 10, ?)").run(JSON.stringify({ type: "text", text: "present in both" }));
+  db.query("INSERT INTO session_message VALUES ('m_both', 'ses_mig', 'assistant', 1, 10, 10, ?)").run(
+    JSON.stringify({ content: [{ type: "text", text: "present in both" }] }),
+  );
+
+  // Synthetic 2.x row sharing an id with a 1.x user message must not leak through the 1.x path.
+  db.query("INSERT INTO message VALUES ('m_synth', 'ses_mig', ?)").run(JSON.stringify({ role: "user" }));
+  db.query("INSERT INTO part VALUES ('p_synth', 'm_synth', 'ses_mig', 15, ?)").run(JSON.stringify({ type: "text", text: "synthetic prompt" }));
+  db.query("INSERT INTO session_message VALUES ('m_synth', 'ses_mig', 'synthetic', 2, 15, 15, ?)").run(JSON.stringify({ text: "synthetic prompt" }));
+
+  // Unmigrated 1.x row timed between two 2.x rows exercises chronological merge sorting.
+  db.query("INSERT INTO message VALUES ('m_old_mid', 'ses_mig', ?)").run(JSON.stringify({ role: "user" }));
+  db.query("INSERT INTO part VALUES ('p_old_mid', 'm_old_mid', 'ses_mig', 20, ?)").run(JSON.stringify({ type: "text", text: "from 1.x in the middle" }));
+
+  // New 2.x-only message after it.
+  db.query("INSERT INTO session_message VALUES ('m_new', 'ses_mig', 'user', 3, 30, 30, ?)").run(JSON.stringify({ text: "from 2.x after" }));
+
+  expect(opencodeMessageTexts(db, "ses_mig")).toEqual(["present in both", "from 1.x in the middle", "from 2.x after"]);
+  db.close();
+});
