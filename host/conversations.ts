@@ -3090,7 +3090,8 @@ export class ConversationService {
     runtime.openToolCalls.clear();
     this.forgetUnseenTurnEnd(conversationId);
     this.retitleFromFirstMessage(conversationId, text);
-    const notes = this.notesForAgent(conversationId, { fromUser: !fromScript && !fromMirador && !fromPlugin && !continuesTurn });
+    const slashCommand = text.trimStart().startsWith("/");
+    const notes = slashCommand ? NO_NOTES : this.notesForAgent(conversationId, { fromUser: !fromScript && !fromMirador && !fromPlugin && !continuesTurn });
     if (!this.showsSandboxStart(conversationId)) this.setStatus(conversationId, "starting");
     this.store.turnStarted(conversationId);
     this.hearActivity(conversationId, { kind: "turn-started" });
@@ -3136,16 +3137,16 @@ export class ConversationService {
         sessionOpened = true;
         this.assertRoomAgentModelOffered(conversationId);
         this.setStatus(conversationId, "running");
-        const reintroducedToTheRoom = this.takeRoomContextLost(runtime) && turnSeq !== undefined;
+        const reintroducedToTheRoom = !slashCommand && this.takeRoomContextLost(runtime) && turnSeq !== undefined;
         const sent = reintroducedToTheRoom ? this.roomRules.reintroduced(conversationId, turnSeq, text) : text;
-        const handover = reintroducedToTheRoom ? [] : this.handoverWords(conversationId, turnSeq);
+        const handover = reintroducedToTheRoom || slashCommand ? [] : this.handoverWords(conversationId, turnSeq);
         const canvasGuidance = this.canvasGuidanceOwed(conversationId, text);
-        const heldAlerts = this.planUsageAlerts.heldIn(conversationId);
+        const heldAlerts = slashCommand ? [] : this.planUsageAlerts.heldIn(conversationId);
         const heldAlertWords = heldAlerts.flatMap((alert) => (alert.held ? [textBlock(this.planUsageAlertText(conversationId, alert, alert.held))] : []));
         const prompt = [
-          ...this.takeSideChatWords(conversationId),
+          ...(slashCommand ? [] : this.takeSideChatWords(conversationId)),
           ...handover,
-          ...this.takeRestartWords(conversationId),
+          ...(slashCommand ? [] : this.takeRestartWords(conversationId)),
           ...heldAlertWords,
           ...(await this.promptContent(conversationId, withNotes(notes, sent), imageIds)),
           ...canvasGuidance,

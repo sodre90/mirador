@@ -96,9 +96,13 @@ test("a profile's plugin guidance puts a tool straight in the agent's tool list 
   await test.step("the reminder comes right before each message the user sends, and not with the plugin's own", async () => {
     await sendMessage(page, "SAY First.");
     await waitForTurnToEnd(page);
+    await sendMessage(page, "/compact");
+    await waitForTurnToEnd(page);
     await sendMessage(page, "SAY Second.");
     await waitForTurnToEnd(page);
     expect(agentSaw()).toContain(`${REMINDER}\n\nSAY First.`);
+    expect(agentSaw()).toContain("\n/compact\n");
+    expect(agentSaw()).not.toContain(`${REMINDER}\n\n/compact`);
     expect(agentSaw()).toContain(`${REMINDER}\n\nSAY Second.`);
 
     expect(await callCanvasTool(host, mainId, "use_tool", { tool: "nudge", input: { text: "SAY From the plugin." } })).toBe("Sent.");
