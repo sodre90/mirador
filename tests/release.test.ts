@@ -505,7 +505,7 @@ test("uploadDraftAssets uploads all assets in one --clobber call without checkin
     wait: async () => void waited++,
   });
 
-  expect(commands).toEqual([ghReleaseCommand("upload", "v0.22.1", "--clobber", "/dist/a.dmg", "/dist/b.patch")]);
+  expect(commands).toEqual([ghReleaseCommand("upload", "v0.22.1", "--clobber", join("/dist", "a.dmg"), join("/dist", "b.patch"))]);
   expect(checked).toBe(0);
   expect(waited).toBe(0);
 });
@@ -525,8 +525,8 @@ test("uploadDraftAssets retries only missing, mismatched or unfinished assets wi
   });
 
   expect(commands).toEqual([
-    ghReleaseCommand("upload", "v0.22.1", "--clobber", "/dist/a.dmg", "/dist/b.patch", "/dist/c.tar.gz", "/dist/d.exe"),
-    ghReleaseCommand("upload", "v0.22.1", "--clobber", "/dist/b.patch", "/dist/c.tar.gz", "/dist/d.exe"),
+    ghReleaseCommand("upload", "v0.22.1", "--clobber", join("/dist", "a.dmg"), join("/dist", "b.patch"), join("/dist", "c.tar.gz"), join("/dist", "d.exe")),
+    ghReleaseCommand("upload", "v0.22.1", "--clobber", join("/dist", "b.patch"), join("/dist", "c.tar.gz"), join("/dist", "d.exe")),
   ]);
   expect(waits).toEqual([2000]);
 });
@@ -564,9 +564,9 @@ test("uploadDraftAssets keeps the narrowed pending list when reading digests fai
   });
 
   expect(commands).toEqual([
-    ghReleaseCommand("upload", "v0.22.1", "--clobber", "/dist/a.dmg", "/dist/b.patch"),
-    ghReleaseCommand("upload", "v0.22.1", "--clobber", "/dist/b.patch"),
-    ghReleaseCommand("upload", "v0.22.1", "--clobber", "/dist/b.patch"),
+    ghReleaseCommand("upload", "v0.22.1", "--clobber", join("/dist", "a.dmg"), join("/dist", "b.patch")),
+    ghReleaseCommand("upload", "v0.22.1", "--clobber", join("/dist", "b.patch")),
+    ghReleaseCommand("upload", "v0.22.1", "--clobber", join("/dist", "b.patch")),
   ]);
 });
 
