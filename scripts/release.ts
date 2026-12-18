@@ -684,7 +684,7 @@ const patchesFor = (platform: Platform) => async (release: Release, shell: Shell
   await oneAtATime(() => shell.run(["bun", join("desktop", "scripts", "update-files.ts"), release.dist, "--platform", platform], release.worktree));
 };
 
-export const ghReleaseCommand = (subcommand: "create" | "edit" | "view", tag: string, ...args: string[]) => [
+export const ghReleaseCommand = (subcommand: "create" | "upload" | "edit" | "view", tag: string, ...args: string[]) => [
   "gh",
   "release",
   subcommand,
@@ -694,18 +694,80 @@ export const ghReleaseCommand = (subcommand: "create" | "edit" | "view", tag: st
   ...args,
 ];
 
-function draft(release: Release) {
+const UPLOAD_ATTEMPTS = 4;
+const FIRST_UPLOAD_RETRY_WAIT_MS = 2_000;
+
+/**
+ * Uploads the draft release's assets with `--clobber`, retrying transient failures (such as gh's own retry hitting
+ * HTTP 422 "ReleaseAsset.name already exists"). Before each retry, skips assets GitHub already holds with a matching
+ * SHA-256 so only missing or mismatched files go up again.
+ */
+export async function uploadDraftAssets(
+  tag: string,
+  dist: string,
+  localDigests: Record<string, string>,
+  {
+    runCommand,
+    readDigests,
+    attempts = UPLOAD_ATTEMPTS,
+    wait = (ms: number) => Bun.sleep(ms),
+  }: {
+    runCommand: (command: string[]) => void | Promise<void>;
+    readDigests: () => Record<string, string> | Promise<Record<string, string>>;
+    attempts?: number;
+    wait?: (ms: number) => Promise<void>;
+  },
+) {
+  let pending = Object.keys(localDigests);
+  for (let attempt = 1; pending.length > 0; attempt++) {
+    try {
+      await runCommand(ghReleaseCommand("upload", tag, "--clobber", ...pending.map((asset) => join(dist, asset))));
+      return;
+    } catch (error) {
+      const hasRetry = attempt < attempts;
+      if (hasRetry) {
+        const delayMs = FIRST_UPLOAD_RETRY_WAIT_MS * 2 ** (attempt - 1);
+        console.warn(`uploading draft assets failed (attempt ${attempt} of ${attempts}); checking what landed and retrying in ${delayMs / 1000}s`);
+        await wait(delayMs);
+      }
+      try {
+        pending = digestMismatches(localDigests, await readDigests());
+      } catch (checkError) {
+        if (!hasRetry) {
+          throw new Error(
+            `uploading draft assets failed after ${attempts} attempts; delete the partial draft with gh release delete ${tag} --repo ${RELEASES_REPOSITORY} --yes before retrying`,
+            { cause: error },
+          );
+        }
+        console.warn(`couldn't read uploaded asset digests before retry; retrying ${pending.length} files: ${checkError instanceof Error ? checkError.message : String(checkError)}`);
+      }
+      if (pending.length === 0) return;
+      if (!hasRetry) {
+        throw new Error(
+          `uploading draft assets failed after ${attempts} attempts (${pending.length} left); delete the partial draft with gh release delete ${tag} --repo ${RELEASES_REPOSITORY} --yes before retrying`,
+          { cause: error },
+        );
+      }
+    }
+  }
+}
+
+async function draft(release: Release) {
   run(["make", "checksums", `DIST=${release.dist}`], release.worktree);
   if (releasesNamed(release) !== "") throw new Error(`GitHub has a release ${release.tag} already, maybe a draft an earlier run left; delete it with gh release delete ${release.tag} --repo ${RELEASES_REPOSITORY} --yes`);
   const assets = releaseAssets(readdirSync(release.dist), release.windows);
   const missing = missingAssets(assets, release.windows);
   if (missing.length > 0) throw new Error(`${release.dist} lacks ${missing.join(", ")}`);
-  const checksums = assets.map((asset) => `${sha256Of(join(release.dist, asset))}  ${asset}`).join("\n");
+  const localDigests = Object.fromEntries(assets.map((asset) => [asset, sha256Of(join(release.dist, asset))]));
+  const checksums = assets.map((asset) => `${localDigests[asset]}  ${asset}`).join("\n");
   const notes = join(release.dist, "release-notes.md");
   writeFileSync(notes, notesWithChecksums(readFileSync(release.notes, "utf8"), checksums));
-  const assetPaths = assets.map((asset) => join(release.dist, asset));
-  run(ghReleaseCommand("create", release.tag, "--draft", "--title", `Mirador ${release.version}`, "--target", headOf(release), "--notes-file", notes, ...assetPaths), release.worktree);
-  const mismatches = digestMismatches(Object.fromEntries(assets.map((asset) => [asset, sha256Of(join(release.dist, asset))])), uploadedDigests(release));
+  run(ghReleaseCommand("create", release.tag, "--draft", "--title", `Mirador ${release.version}`, "--target", headOf(release), "--notes-file", notes), release.worktree);
+  await uploadDraftAssets(release.tag, release.dist, localDigests, {
+    runCommand: (command) => run(command, release.worktree),
+    readDigests: () => uploadedDigests(release),
+  });
+  const mismatches = digestMismatches(localDigests, uploadedDigests(release));
   if (mismatches.length > 0) throw new Error(`GitHub holds other files than dist/ for: ${mismatches.join(", ")}`);
   console.log(`\nThe draft of Mirador ${release.version} holds ${assets.length} files, each as built. Publish it with: make publish VERSION=${release.version}`);
 }

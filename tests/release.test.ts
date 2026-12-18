@@ -7,6 +7,7 @@ import {
   caskMismatches,
   digestMismatches,
   ghReleaseCommand,
+  uploadDraftAssets,
   inTurn,
   isBuildOf,
   linesOf,
@@ -485,6 +486,101 @@ test("phone e2e check matches both mirador-mobile and worktrees beside it, and s
 
 test("gh release commands target RELEASES_REPOSITORY explicitly rather than inferring from local origin", () => {
   expect(ghReleaseCommand("create", "v0.21.0", "--draft")).toEqual(["gh", "release", "create", "v0.21.0", "--repo", RELEASES_REPOSITORY, "--draft"]);
+  expect(ghReleaseCommand("upload", "v0.21.0", "--clobber", "/tmp/a.dmg")).toEqual(["gh", "release", "upload", "v0.21.0", "--repo", RELEASES_REPOSITORY, "--clobber", "/tmp/a.dmg"]);
   expect(ghReleaseCommand("edit", "v0.21.0", "--draft=false", "--latest")).toEqual(["gh", "release", "edit", "v0.21.0", "--repo", RELEASES_REPOSITORY, "--draft=false", "--latest"]);
   expect(ghReleaseCommand("view", "v0.21.0", "--json", "targetCommitish")).toEqual(["gh", "release", "view", "v0.21.0", "--repo", RELEASES_REPOSITORY, "--json", "targetCommitish"]);
+});
+
+test("uploadDraftAssets uploads all assets in one --clobber call without checking digests or waiting on success", async () => {
+  const commands: string[][] = [];
+  let checked = 0;
+  let waited = 0;
+
+  await uploadDraftAssets("v0.22.1", "/dist", { "a.dmg": "aaa", "b.patch": "bbb" }, {
+    runCommand: (command) => void commands.push(command),
+    readDigests: () => {
+      checked++;
+      return {};
+    },
+    wait: async () => void waited++,
+  });
+
+  expect(commands).toEqual([ghReleaseCommand("upload", "v0.22.1", "--clobber", "/dist/a.dmg", "/dist/b.patch")]);
+  expect(checked).toBe(0);
+  expect(waited).toBe(0);
+});
+
+test("uploadDraftAssets retries only missing, mismatched or unfinished assets with --clobber", async () => {
+  const local = { "a.dmg": "aaa", "b.patch": "bbb", "c.tar.gz": "ccc", "d.exe": "ddd" };
+  const commands: string[][] = [];
+  const waits: number[] = [];
+
+  await uploadDraftAssets("v0.22.1", "/dist", local, {
+    runCommand: (command) => {
+      commands.push(command);
+      if (commands.length === 1) throw new Error("HTTP 422: ReleaseAsset.name already exists");
+    },
+    readDigests: () => ({ "a.dmg": "sha256:aaa", "b.patch": "sha256:wrong", "c.tar.gz": "null" }),
+    wait: async (ms) => void waits.push(ms),
+  });
+
+  expect(commands).toEqual([
+    ghReleaseCommand("upload", "v0.22.1", "--clobber", "/dist/a.dmg", "/dist/b.patch", "/dist/c.tar.gz", "/dist/d.exe"),
+    ghReleaseCommand("upload", "v0.22.1", "--clobber", "/dist/b.patch", "/dist/c.tar.gz", "/dist/d.exe"),
+  ]);
+  expect(waits).toEqual([2000]);
+});
+
+test("uploadDraftAssets succeeds without retrying when every asset already landed with matching digests, even on the last attempt", async () => {
+  const commands: string[][] = [];
+  await uploadDraftAssets("v0.22.1", "/dist", { "a.dmg": "aaa", "b.patch": "bbb" }, {
+    runCommand: (command) => {
+      commands.push(command);
+      throw new Error("HTTP 422: ReleaseAsset.name already exists");
+    },
+    readDigests: () => ({ "a.dmg": "sha256:aaa", "b.patch": "sha256:bbb" }),
+    attempts: 1,
+    wait: async () => {},
+  });
+  expect(commands).toHaveLength(1);
+});
+
+test("uploadDraftAssets keeps the narrowed pending list when reading digests fails before a retry", async () => {
+  const local = { "a.dmg": "aaa", "b.patch": "bbb" };
+  const commands: string[][] = [];
+  let reads = 0;
+
+  await uploadDraftAssets("v0.22.1", "/dist", local, {
+    runCommand: (command) => {
+      commands.push(command);
+      if (commands.length < 3) throw new Error("transient failure");
+    },
+    readDigests: () => {
+      reads++;
+      if (reads === 1) return { "a.dmg": "sha256:aaa" };
+      throw new Error("api hiccup");
+    },
+    wait: async () => {},
+  });
+
+  expect(commands).toEqual([
+    ghReleaseCommand("upload", "v0.22.1", "--clobber", "/dist/a.dmg", "/dist/b.patch"),
+    ghReleaseCommand("upload", "v0.22.1", "--clobber", "/dist/b.patch"),
+    ghReleaseCommand("upload", "v0.22.1", "--clobber", "/dist/b.patch"),
+  ]);
+});
+
+test("uploadDraftAssets backs off and names how to delete the partial draft when all attempts fail", async () => {
+  const waits: number[] = [];
+  await expect(
+    uploadDraftAssets("v0.22.1", "/dist", { "a.dmg": "aaa", "b.patch": "bbb" }, {
+      runCommand: () => {
+        throw new Error("still failing");
+      },
+      readDigests: () => ({}),
+      attempts: 3,
+      wait: async (ms) => void waits.push(ms),
+    }),
+  ).rejects.toThrow(`gh release delete v0.22.1 --repo ${RELEASES_REPOSITORY} --yes`);
+  expect(waits).toEqual([2000, 4000]);
 });
