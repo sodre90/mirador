@@ -139,6 +139,7 @@ export function heldBackBecause({
   name,
   remote,
   official,
+  uncommittedChanges,
   installed,
   update,
 }: {
@@ -151,6 +152,8 @@ export function heldBackBecause({
   name: string | null;
   remote: string | null;
   official: OfficialPlugin[];
+  /** Whether the installed plugin checkout has uncommitted changes to tracked files. */
+  uncommittedChanges?: boolean;
   installed?: PluginManifest | null;
   update?: PluginManifest;
 }): PluginUpdateHeldBack | null {
@@ -158,6 +161,7 @@ export function heldBackBecause({
   if (name === null) return "unreadable-manifest";
   if (undone === release) return didntLoad === release ? "didnt-load" : "undone";
   if (officialness({ name, remote }, official) === "name-only") return "remote-changed";
+  if (uncommittedChanges) return "uncommitted-changes";
   if (!update) return null;
   if (!installed) return "unreadable-manifest";
   if (update.name !== installed.name) return "renamed";
@@ -218,6 +222,17 @@ async function stillAt(plugin: string, commit: string | null) {
   }
 }
 
+const isTemporaryHold = (heldBack: PluginUpdateHeldBack | null) => heldBack === "build-failed" || heldBack === "uncommitted-changes";
+
+/**
+ * Whether a plugin checkout has uncommitted changes (modified, deleted, staged or untracked non-ignored files);
+ * null when git couldn't tell.
+ */
+async function uncommittedChangesIn(plugin: string): Promise<boolean | null> {
+  const status = await gitOutput(plugin, ["--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"]);
+  return status === null ? null : status !== "";
+}
+
 async function currentPinOf(pluginFolder: string, official: OfficialPlugin[]): Promise<PluginPin | null> {
   if (official.length === 0) return null;
   const [manifest, remote] = await Promise.all([
@@ -271,11 +286,16 @@ export async function applyReadyUpdates(
         console.warn(`the ready update of the ${note.folder} plugin to ${note.to} goes, as the catalog pins ${pin.release}`);
         continue;
       }
-      const [installedManifest, installedRemote, updateManifest] = await Promise.all([
+      const [installedManifest, installedRemote, updateManifest, uncommitted] = await Promise.all([
         readManifest(installed, maxApi).catch(() => null),
         gitOutput(installed, ["remote", "get-url", "origin"]),
         readManifest(clone, maxApi),
+        uncommittedChangesIn(installed),
       ]);
+      if (uncommitted === null) {
+        console.warn(`the ready update of the ${note.folder} plugin to ${note.to} goes, as its git status couldn't be read`);
+        continue;
+      }
       pluginFiles(clone, updateManifest);
       const heldBack = heldBackBecause({
         release: note.to,
@@ -284,6 +304,7 @@ export async function applyReadyUpdates(
         name: installedManifest?.name ?? null,
         remote: installedRemote,
         official,
+        uncommittedChanges: uncommitted,
         installed: installedManifest,
         update: updateManifest,
       });
@@ -494,22 +515,34 @@ export class ReadyPluginUpdates {
         this.retireCatchingUp(update.folder);
         continue;
       }
+      const pluginFolder = join(this.pluginsFolder, plugin.folder);
       const known = this.statuses.get(update.folder);
       const wantsDueAtNextStart =
         this.store.pluginUpdateMode() === "with-mirador" &&
         (this.isCatchingUp(update.folder) || Boolean(known?.dueAtNextStart));
-      if (known && known.release === update.release && (known.heldBack !== "build-failed" || this.buildRetryStillWaits(update))) {
-        if (known.heldBack === null && wantsDueAtNextStart && !known.dueAtNextStart) this.markDueAtNextStart(update.folder);
-        if (known.heldBack !== null && known.heldBack !== "build-failed") this.retireCatchingUp(update.folder);
+      const cached = await this.checkCachedStatus(update, pluginFolder, known);
+      if (cached.keep) {
+        if (known!.heldBack === null && wantsDueAtNextStart && !known!.dueAtNextStart) this.markDueAtNextStart(update.folder);
+        if (known!.heldBack !== null && !isTemporaryHold(known!.heldBack)) this.retireCatchingUp(update.folder);
         continue;
       }
-      const remote = await gitOutput(join(this.pluginsFolder, plugin.folder), ["remote", "get-url", "origin"]);
-      const decided = { release: update.release, undone: this.store.pluginUpdatesUndone()[update.folder], didntLoad: this.store.pluginUpdatesThatDidntLoad()[update.folder], name: plugin.name, remote, official: this.official() };
+      const uncommitted = cached.uncommitted ?? (await this.readUncommittedChanges(update.folder, pluginFolder));
+      if (uncommitted === null) continue;
+      const remote = await gitOutput(pluginFolder, ["remote", "get-url", "origin"]);
+      const decided = {
+        release: update.release,
+        undone: this.store.pluginUpdatesUndone()[update.folder],
+        didntLoad: this.store.pluginUpdatesThatDidntLoad()[update.folder],
+        name: plugin.name,
+        remote,
+        official: this.official(),
+        uncommittedChanges: uncommitted,
+      };
       const heldBack = heldBackBecause(decided);
       if (heldBack || decided.release === null) {
         this.setStatus(update.folder, { release: update.release, heldBack, dueAtNextStart: false });
         removeOrLog(join(this.readyFolder, update.folder));
-        this.retireCatchingUp(update.folder);
+        if (!isTemporaryHold(heldBack)) this.retireCatchingUp(update.folder);
         continue;
       }
       if (!isNewerVersion(decided.release, plugin.version ?? "")) continue;
@@ -520,10 +553,21 @@ export class ReadyPluginUpdates {
       const plugin = installed.find(({ folder }) => folder === update.folder);
       if (!plugin?.updatesByItself || plugin.source.kind !== "git") continue;
       if (plugin.source.commit !== update.from) continue;
-      const known = this.statuses.get(update.folder);
-      if (known && known.release === update.release && (known.heldBack !== "build-failed" || this.buildRetryStillWaits(update))) continue;
-      const remote = await gitOutput(join(this.pluginsFolder, plugin.folder), ["remote", "get-url", "origin"]);
-      const decided = { release: update.release, undone: this.store.pluginUpdatesUndone()[update.folder], didntLoad: this.store.pluginUpdatesThatDidntLoad()[update.folder], name: plugin.name, remote, official: latestOfficial };
+      const pluginFolder = join(this.pluginsFolder, plugin.folder);
+      const cached = await this.checkCachedStatus(update, pluginFolder, this.statuses.get(update.folder));
+      if (cached.keep) continue;
+      const uncommitted = cached.uncommitted ?? (await this.readUncommittedChanges(update.folder, pluginFolder));
+      if (uncommitted === null) continue;
+      const remote = await gitOutput(pluginFolder, ["remote", "get-url", "origin"]);
+      const decided = {
+        release: update.release,
+        undone: this.store.pluginUpdatesUndone()[update.folder],
+        didntLoad: this.store.pluginUpdatesThatDidntLoad()[update.folder],
+        name: plugin.name,
+        remote,
+        official: latestOfficial,
+        uncommittedChanges: uncommitted,
+      };
       const heldBack = heldBackBecause(decided);
       if (heldBack) {
         this.setStatus(update.folder, { release: update.release, heldBack, dueAtNextStart: false });
@@ -534,6 +578,27 @@ export class ReadyPluginUpdates {
       if (!isNewerVersion(update.release, plugin.version ?? "")) continue;
       await this.prepareRelease(update, update.release, decided, { dueAtNextStart: false, allowNewerApi: true, pin: update.pin });
     }
+  }
+
+  private async readUncommittedChanges(folder: string, pluginFolder: string): Promise<boolean | null> {
+    const uncommitted = await uncommittedChangesIn(pluginFolder);
+    if (uncommitted === null) console.warn(`couldn't read git status of the ${folder} plugin; skipping auto-update preparation`);
+    return uncommitted;
+  }
+
+  private async checkCachedStatus(
+    update: Pick<PluginUpdate, "folder" | "release">,
+    pluginFolder: string,
+    known: Status | undefined,
+  ): Promise<{ keep: boolean; uncommitted?: boolean }> {
+    if (!known || known.release !== update.release || (known.heldBack === "build-failed" && !this.buildRetryStillWaits(update))) {
+      return { keep: false };
+    }
+    if (known.heldBack !== null && known.heldBack !== "uncommitted-changes") return { keep: true };
+    const uncommitted = await this.readUncommittedChanges(update.folder, pluginFolder);
+    if (uncommitted === null) return { keep: true };
+    const dirtinessChanged = (known.heldBack === null && uncommitted) || (known.heldBack === "uncommitted-changes" && !uncommitted);
+    return { keep: !dirtinessChanged, uncommitted };
   }
 
   /** Clones the release, and builds it only when nothing holds it back, as a changed build command would run code the user hasn't agreed to. */

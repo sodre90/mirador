@@ -313,5 +313,40 @@ test("plugins ask before each update until the user lets them update by themselv
     plugins = await openPlugins(page);
     counter = await detailsOf(plugins, "Counter");
     await expect(counter.locator(".plugin-upkeep dl")).toContainText("Version1.0.3");
+    await page.keyboard.press("Escape");
+  });
+
+  await test.step("a plugin with uncommitted edits holds back its auto-update, keeps the edits across a restart, and updates once clean", async () => {
+    let plugins = await openPlugins(page);
+    await plugins.getByLabel("Plugin updates").selectOption({ label: "At any restart" });
+    await expect(plugins.getByLabel("Plugin updates")).toHaveValue("any-restart");
+    let counter = await openPluginDetail(plugins, "Counter");
+    await expect(counter.getByText("Installs at the next restart."), "1.0.4 is ready on disk before the local edit").toBeVisible({ timeout: 60_000 });
+    await page.keyboard.press("Escape");
+
+    const installedCounter = join(host.dataDir, "plugins", "counter");
+    const hostFile = join(installedCounter, "host.ts");
+    const edited = `${readFileSync(hostFile, "utf8")}\n// local edit\n`;
+    writeFileSync(hostFile, edited);
+
+    await restartAndReload(page);
+    await expect(updatedNotice(page)).toHaveCount(0);
+    expect(readFileSync(hostFile, "utf8"), "local edits survive the restart").toBe(edited);
+    plugins = await openPlugins(page);
+    counter = await detailsOf(plugins, "Counter");
+    await expect(counter.locator(".plugin-upkeep dl")).toContainText("Version1.0.3");
+    await expect(counter.getByText("Needs your approval: its folder has uncommitted changes.")).toBeVisible({ timeout: 60_000 });
+    await expect(counter.getByRole("button", { name: "Update", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    git(installedCounter, "checkout", "--", "host.ts");
+    await restartAndReload(page);
+    plugins = await openPlugins(page);
+    counter = await openPluginDetail(plugins, "Counter");
+    await expect(counter.getByText("Installs at the next restart.")).toBeVisible({ timeout: 60_000 });
+    await page.keyboard.press("Escape");
+
+    await restartAndReload(page);
+    await expect(updatedNotice(page).getByRole("listitem").filter({ hasText: "Counter" })).toHaveText("Updated Counter 1.0.3 → 1.0.4 Undo");
   });
 });

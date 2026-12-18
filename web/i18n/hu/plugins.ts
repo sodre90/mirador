@@ -136,6 +136,7 @@ export const plugins: Messages["plugins"] = {
     "build-changed": "Jóváhagyásra vár: megváltozott a build parancs.",
     "host-code-changed": "Jóváhagyásra vár: megváltoztak a host modulok.",
     "remote-changed": "Jóváhagyásra vár: nem a hivatalos repóból származik.",
+    "uncommitted-changes": "Jóváhagyásra vár: a mappájában nem commitolt változások vannak.",
     "build-failed": "Jóváhagyásra vár: nem sikerült a build.",
     undone: "Jóváhagyásra vár: ezt a kiadást korábban visszavontad.",
     "didnt-load": "Jóváhagyásra vár: ez a kiadás korábban nem töltődött be.",

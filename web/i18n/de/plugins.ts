@@ -139,6 +139,7 @@ export const plugins: Messages["plugins"] = {
     "build-changed": "Wartet auf deine Zustimmung: Der Build-Befehl hat sich geändert.",
     "host-code-changed": "Wartet auf deine Zustimmung: Die Host-Module haben sich geändert.",
     "remote-changed": "Wartet auf deine Zustimmung: Es stammt nicht aus dem offiziellen Repo.",
+    "uncommitted-changes": "Wartet auf deine Zustimmung: Der Ordner enthält nicht committete Änderungen.",
     "build-failed": "Wartet auf deine Zustimmung: Der Build ist fehlgeschlagen.",
     undone: "Wartet auf deine Zustimmung: Du hast dieses Release rückgängig gemacht.",
     "didnt-load": "Wartet auf deine Zustimmung: Dieses Release ließ sich schon einmal nicht laden.",

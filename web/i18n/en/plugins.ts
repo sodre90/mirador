@@ -134,6 +134,7 @@ export const plugins = {
     "build-changed": "Needs your approval: its build command changed.",
     "host-code-changed": "Needs your approval: its host modules changed.",
     "remote-changed": "Needs your approval: it comes from a repo other than the official one.",
+    "uncommitted-changes": "Needs your approval: its folder has uncommitted changes.",
     "build-failed": "Needs your approval: its build failed.",
     undone: "Needs your approval: you undid this release.",
     "didnt-load": "Needs your approval: this release didn't load before.",

@@ -136,6 +136,7 @@ export const plugins: Messages["plugins"] = {
     "build-changed": "等你确认：构建命令有变化。",
     "host-code-changed": "等你确认：host 模块有变化。",
     "remote-changed": "等你确认：它不是来自官方仓库。",
+    "uncommitted-changes": "等你确认：它的文件夹中有未提交的更改。",
     "build-failed": "等你确认：构建失败。",
     undone: "等你确认：你撤销过这个发布版本。",
     "didnt-load": "等你确认：这个发布版本之前加载失败。",

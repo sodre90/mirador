@@ -157,6 +157,11 @@ describe("heldBackBecause", () => {
     expect(heldBackBecause({ ...decided, remote: null, official: officialCounter })).toBe("remote-changed");
   });
 
+  test("a checkout with uncommitted changes waits for the user", () => {
+    expect(heldBackBecause({ ...decided, uncommittedChanges: true })).toBe("uncommitted-changes");
+    expect(heldBackBecause({ ...decided, uncommittedChanges: false })).toBeNull();
+  });
+
   test("a release that renames the plugin, changes its build command or names other host modules waits for the user", () => {
     expect(heldBackBecause({ ...decided, installed, update: { ...installed, name: "counter-two" } })).toBe("renamed");
     expect(heldBackBecause({ ...decided, installed, update: { ...installed, build: "bun install && bun build.ts" } })).toBe("build-changed");
@@ -1356,5 +1361,154 @@ describe("ready plugin updates", () => {
     git(root, "clone", "--quiet", forkRepo, linkedForkTarget);
     const linkedFork = await listedOfficialFor("linked-fork", (folder) => symlinkSync(linkedForkTarget, join(folder, "counter")));
     expect(linkedFork).toMatchObject({ source: { kind: "linked" }, official: false, updatesByItself: false });
+  });
+
+  test("a checkout with modified tracked files holds back its auto-update, never swaps on restart, and resumes once clean", async () => {
+    const repo = counterRepo("dirty-checkout");
+    const pluginsFolder = join(root, "dirty-checkout", "plugins");
+    mkdirSync(pluginsFolder, { recursive: true });
+    const store = new Store(":memory:");
+    store.setPluginUpdateMode("any-restart");
+    let official: OfficialPlugin[] = [{ name: "counter", repo, release: "1.0.0", commit: git(repo, "rev-parse", "HEAD") }];
+    const plugins = new InstalledPlugins(pluginsFolder, []);
+    const ready = new ReadyPluginUpdates(pluginsFolder, plugins, store, () => official);
+    plugins.decidesUpdatesByItselfWith(ready.updatesByItself);
+    plugins.followsPinsWith(ready.pins);
+    await plugins.add(repo, null);
+
+    const installedFolder = join(pluginsFolder, "counter");
+    const editedHost = `${readFileSync(join(installedFolder, "host.ts"), "utf8")}\n// local edit\n`;
+    writeFileSync(join(installedFolder, "host.ts"), editedHost);
+
+    release(repo, "1.0.1");
+    official = [{ name: "counter", repo, release: "1.0.1", commit: git(repo, "rev-parse", "HEAD") }];
+    const found = await plugins.updatesFound(null);
+    await ready.prepare(found);
+    expect(ready.marked(found)).toMatchObject([{ folder: "counter", release: "1.0.1", ready: false, heldBack: "uncommitted-changes" }]);
+    expect(existsSync(join(readyFolderOf(pluginsFolder), "counter"))).toBe(false);
+
+    const stillDirty = await restarted(pluginsFolder, store, NONE_REVOKED, official);
+    expect(stillDirty.applied).toEqual([]);
+    expect(versionIn(installedFolder)).toBe("1.0.0");
+    expect(readFileSync(join(installedFolder, "host.ts"), "utf8"), "local edits stay in place").toBe(editedHost);
+
+    // Cleaning the checkout lets the next check prepare and the next restart apply it.
+    git(installedFolder, "checkout", "--", "host.ts");
+    const foundClean = await stillDirty.plugins.updatesFound(null);
+    await stillDirty.ready.prepare(foundClean);
+    expect(stillDirty.ready.marked(foundClean)).toMatchObject([{ folder: "counter", release: "1.0.1", ready: true, heldBack: null }]);
+
+    const updated = await restarted(pluginsFolder, store, NONE_REVOKED, official);
+    expect(updated.applied).toMatchObject([{ folder: "counter", from: "1.0.0", to: "1.0.1" }]);
+    expect(versionIn(installedFolder)).toBe("1.0.1");
+  });
+
+  test("local edits made after an update was already prepared stop it at restart and flip its status on the next check", async () => {
+    const { repo, pluginsFolder, store, plugins, ready } = await installedCounter("dirtied-after-ready");
+    release(repo, "1.0.1");
+    const found = await plugins.updatesFound(null);
+    await ready.prepare(found);
+    expect(ready.marked(found)).toMatchObject([{ folder: "counter", ready: true, heldBack: null }]);
+    expect(existsSync(join(readyFolderOf(pluginsFolder), "counter", "plugin"))).toBe(true);
+
+    // Case 1: edited right before a restart, without another check in between -> applyReadyUpdates refuses to swap.
+    const installedFolder = join(pluginsFolder, "counter");
+    const editedHost = `${readFileSync(join(installedFolder, "host.ts"), "utf8")}\n// edited after prepare\n`;
+    writeFileSync(join(installedFolder, "host.ts"), editedHost);
+    const afterRestart = await restarted(pluginsFolder, store);
+    expect(afterRestart.applied).toEqual([]);
+    expect(versionIn(installedFolder)).toBe("1.0.0");
+    expect(readFileSync(join(installedFolder, "host.ts"), "utf8")).toBe(editedHost);
+    expect(existsSync(join(readyFolderOf(pluginsFolder), "counter")), "discarded ready update").toBe(false);
+
+    // Case 2: prepared again once clean, then dirtied while running -> next prepare discards ready clone and marks heldBack.
+    git(installedFolder, "checkout", "--", "host.ts");
+    const foundAgain = await afterRestart.plugins.updatesFound(null);
+    await afterRestart.ready.prepare(foundAgain);
+    expect(afterRestart.ready.marked(foundAgain)).toMatchObject([{ folder: "counter", ready: true, heldBack: null }]);
+    expect(existsSync(join(readyFolderOf(pluginsFolder), "counter", "plugin"))).toBe(true);
+
+    writeFileSync(join(installedFolder, "host.ts"), editedHost);
+    await afterRestart.ready.prepare(foundAgain);
+    expect(afterRestart.ready.marked(foundAgain)).toMatchObject([{ folder: "counter", ready: false, heldBack: "uncommitted-changes" }]);
+    expect(existsSync(join(readyFolderOf(pluginsFolder), "counter"))).toBe(false);
+
+    // Cleaning again while the same host runs resumes preparation without needing a restart.
+    git(installedFolder, "checkout", "--", "host.ts");
+    await afterRestart.ready.prepare(foundAgain);
+    expect(afterRestart.ready.marked(foundAgain)).toMatchObject([{ folder: "counter", ready: true, heldBack: null }]);
+  });
+
+  test("untracked non-ignored files hold back auto-updates and future-API pre-staging, while gitignored build outputs do not", async () => {
+    const repo = counterRepo("untracked-files");
+    const pluginsFolder = join(root, "untracked-files", "plugins");
+    mkdirSync(pluginsFolder, { recursive: true });
+    const store = new Store(":memory:");
+    store.setPluginUpdateMode("any-restart");
+    const commit100 = git(repo, "rev-parse", "v1.0.0^{commit}");
+    let official: OfficialPlugin[] = [{ name: "counter", repo, release: "1.0.0", commit: commit100 }];
+    const plugins = new InstalledPlugins(pluginsFolder, []);
+    const ready = new ReadyPluginUpdates(pluginsFolder, plugins, store, () => official);
+    plugins.decidesUpdatesByItselfWith(ready.updatesByItself);
+    plugins.followsPinsWith(ready.pins);
+    await plugins.add(repo, null);
+
+    const installedFolder = join(pluginsFolder, "counter");
+    // Built gitignored view.js exists after add(), yet the checkout is clean and prepares 1.0.1.
+    expect(existsSync(join(installedFolder, "view.js"))).toBe(true);
+    release(repo, "1.0.1");
+    official = [{ name: "counter", repo, release: "1.0.1", commit: git(repo, "rev-parse", "v1.0.1^{commit}") }];
+    const found = await plugins.updatesFound(null);
+    await ready.prepare(found);
+    expect(ready.marked(found)).toMatchObject([{ folder: "counter", ready: true, heldBack: null }]);
+
+    // Adding a new untracked source file outside .gitignore holds back the update so it isn't lost on swap.
+    const newFile = join(installedFolder, "local-helper.ts");
+    writeFileSync(newFile, "export const x = 1;\n");
+    await ready.prepare(found);
+    expect(ready.marked(found)).toMatchObject([{ folder: "counter", ready: false, heldBack: "uncommitted-changes" }]);
+
+    // Future-API pre-staging also holds back while dirty, and stages next-plugin once clean.
+    release(repo, "2.0.0", { api: APP_PLUGIN_API + 1 });
+    const latestOfficial: OfficialPlugin[] = [{ name: "counter", repo, release: "2.0.0", commit: git(repo, "rev-parse", "v2.0.0^{commit}") }];
+    const futureReady = new ReadyPluginUpdates(pluginsFolder, plugins, store, () => [{ name: "counter", repo, release: "1.0.0", commit: commit100 }], { latestOfficial: () => latestOfficial });
+    plugins.followsPinsWith(futureReady.pins);
+    await futureReady.prepare([]);
+    expect(existsSync(join(readyFolderOf(pluginsFolder), "counter", "next-plugin"))).toBe(false);
+
+    rmSync(newFile);
+    await futureReady.prepare([]);
+    expect(existsSync(join(readyFolderOf(pluginsFolder), "counter", "next-plugin"))).toBe(true);
+  });
+
+  test("with Mirador updates, being temporarily dirty keeps catch-up so cleaning lets the update go in at the next restart", async () => {
+    const { repo, pluginsFolder, store } = await installedCounter("dirty-catchup");
+    store.setPluginUpdateMode("with-mirador");
+    store.rememberMiradorStartedAs("version 0.0.1");
+
+    const onNewMirador = await restarted(pluginsFolder, store);
+    expect(store.pluginUpdatesCatchingUp()).toEqual(["counter"]);
+
+    const installedFolder = join(pluginsFolder, "counter");
+    const hostFile = join(installedFolder, "host.ts");
+    writeFileSync(hostFile, `${readFileSync(hostFile, "utf8")}\n// temporary edit\n`);
+    release(repo, "1.0.1");
+    const look = await onNewMirador.plugins.findUpdates(null);
+    await onNewMirador.ready.prepare(look.found, { checked: look.checked, catalogRefreshed: true });
+    expect(onNewMirador.ready.marked(look.found)).toMatchObject([{ folder: "counter", ready: false, heldBack: "uncommitted-changes" }]);
+    expect(store.pluginUpdatesCatchingUp(), "temporary dirtiness does not retire catch-up").toEqual(["counter"]);
+
+    // Repeated look while still dirty keeps catch-up too.
+    await onNewMirador.ready.prepare(look.found, { checked: look.checked, catalogRefreshed: true });
+    expect(store.pluginUpdatesCatchingUp()).toEqual(["counter"]);
+
+    // Once cleaned, catch-up prepares the release as due at the next restart rather than waiting for another Mirador update.
+    git(installedFolder, "checkout", "--", "host.ts");
+    await onNewMirador.ready.prepare(look.found, { checked: look.checked, catalogRefreshed: true });
+    expect(onNewMirador.ready.marked(look.found)).toMatchObject([{ folder: "counter", release: "1.0.1", ready: true, appliesAtNextStart: true, heldBack: null }]);
+
+    const afterRestart = await restarted(pluginsFolder, store);
+    expect(afterRestart.applied).toMatchObject([{ folder: "counter", from: "1.0.0", to: "1.0.1" }]);
+    expect(store.pluginUpdatesCatchingUp()).toEqual([]);
   });
 });

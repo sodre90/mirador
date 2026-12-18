@@ -138,6 +138,7 @@ export const plugins: Messages["plugins"] = {
     "build-changed": "Espera tu aprobación: cambió su comando de build.",
     "host-code-changed": "Espera tu aprobación: cambiaron sus módulos del host.",
     "remote-changed": "Espera tu aprobación: no viene del repositorio oficial.",
+    "uncommitted-changes": "Espera tu aprobación: su carpeta tiene cambios sin commit.",
     "build-failed": "Espera tu aprobación: falló su build.",
     undone: "Espera tu aprobación: deshiciste esta versión.",
     "didnt-load": "Espera tu aprobación: esta versión ya no se pudo cargar antes.",
