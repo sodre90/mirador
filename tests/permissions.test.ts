@@ -35,6 +35,14 @@ describe("canvas tools the host allows without asking", () => {
     expect(canvasToolAskedFor(antigravityCall("mcp_github_list_issues"), [])).toBeNull();
   });
 
+  test("Vibe's id-only request is read through the MCP route its report carried", () => {
+    const reported = call("mcp_canvas.show", { kind: "other", _meta: { tool_name: "mcp_canvas.show", effect_kind: "tool" } });
+    expect(canvasToolAskedFor({ toolCallId: "t1" }, [reported])).toBe("show");
+    expect(canvasToolAskedFor(call("mcp_canvas.show"), [])).toBe("show");
+    const otherServer = call("mcp_github.list_issues", { kind: "other", _meta: { tool_name: "mcp_github.list_issues", effect_kind: "tool" } });
+    expect(canvasToolAskedFor({ toolCallId: "t1" }, [otherServer])).toBeNull();
+  });
+
   test("Copilot's bare title is read through the report it sent before the request", () => {
     expect(canvasToolAskedFor(call("ping"), [])).toBeNull();
     expect(canvasToolAskedFor(call("ping"), [call("canvas-ping", { kind: "other" })])).toBe("ping");

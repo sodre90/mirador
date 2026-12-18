@@ -14,7 +14,7 @@ export const problems: Messages["problems"] = {
     "workspace-sandbox-turned-off": "A munkaterület sandboxát kikapcsolták, miközben az ágense indult: küldd el újra az üzeneted, hogy ezen a gépen induljon.",
     "sandboxed-agent-here": "A Claude Code saját paneljei és bejelentkezése nem nyílnak meg sandboxban futó beszélgetésben: ezen a gépen futtatnák a Claude Code-ot, abban a mappában, amelyet az ágensei módosítanak.",
     "brought-agent-in-sandboxed-workspace": "Szobába hozott ágens nem dolgozhat olyan munkaterületen, amelynek ágensei sandboxban futnak: osztozna velük a sandboxon. Válassz neki másik munkaterületet, vagy kapcsold ki ennek a munkaterületnek a sandboxát.",
-    "agent-cannot-work-in-rooms-workspace": "Egyelőre csak Claude Code-, pi- és opencode-ágensek dolgozhatnak a szoba saját munkaterületén: válassz Claude Code-, pi- vagy opencode-profilt, vagy a saját munkaterületeid egyikét.",
+    "agent-cannot-work-in-rooms-workspace": "Mistral Vibe-ágensek még nem dolgozhatnak a szoba saját munkaterületén: válaszd egy másik ágens profilját, vagy a saját munkaterületeid egyikét.",
     "usage-limit-reached": "Elérted a Claude használati korlátját.",
     "conversation-has-no-profile": "Ennek a beszélgetésnek nincs profilja, vagy a profilját törölték. Válassz profilt a beszélgetés tetején.",
     "workspace-gone": "A munkaterület már nem létezik.",
@@ -23,6 +23,7 @@ export const problems: Messages["problems"] = {
     "codex-not-installed": "A Codex nincs telepítve: nincs codex program sem a PATH-on, sem a szokásos telepítési mappákban. Telepítsd így: npm install -g @openai/codex.",
     "copilot-not-installed": "A Copilot nincs telepítve: nincs copilot program sem a PATH-on, sem a szokásos telepítési mappákban. Telepítsd így: npm install -g @github/copilot.",
     "antigravity-not-installed": "Az Antigravity nincs telepítve: nincs agy program sem a PATH-on, sem a szokásos telepítési mappákban. Telepítsd az Antigravity CLI-t az antigravity.google oldalról.",
+    "vibe-not-installed": "A Mistral Vibe nincs telepítve: nincs vibe-acp program sem a PATH-on, sem a szokásos telepítési mappákban. Telepítsd így: uv tool install mistral-vibe.",
     "codex-session-held": "Ezt a munkamenetet egy másik Codex tartja. Lépj ki a Codexből a terminálban, majd futtasd: codex app-server daemon stop (a háttérfolyamat, amelyen a Codex fut, a kilépés után is tartja a munkamenetet), és küldd el újra az üzeneted itt.",
     "pi-not-installed": "A pi nincs telepítve: nincs pi program a PATH-on. Telepítsd így: npm install -g @earendil-works/pi-coding-agent.",
     "image-missing": "Az üzenet egyik képe hiányzik, illeszd be újra.",
@@ -554,7 +555,7 @@ export const problems: Messages["problems"] = {
     "docker-not-rootless": "A sandboxhoz rootless Docker kell, amelynek a démonja a saját felhasználóddal fut: ennek a Dockernek a démonja rootként fut. Lásd: docs.docker.com/engine/security/rootless.",
     "turned-off": "Ezen a Miradoron a sandboxok ki vannak kapcsolva.",
   },
-  sandboxAgentKindComing: (agent: string) => `${agent} még nem futhat sandboxban: a sandbox egyelőre Claude Code- és pi-ágenseket futtat, a többi fajta később jön.`,
+  sandboxAgentKindComing: (agent: string) => `${agent} még nem futhat sandboxban: a sandbox egyelőre Claude Code-, pi-, opencode-, Codex-, Copilot- és Antigravity-ágenseket futtat.`,
   sandboxPiModelElsewhere: {
     "no-default-model": (agent: string) =>
       `${agent} nem nevez meg alapértelmezett modellt a pi settings.json fájljában, így a Mirador nem tudja, melyik modellt érje el neki.`,

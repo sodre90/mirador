@@ -228,7 +228,7 @@ test("the agents without update notices are kept once each, in the agents' order
   expect(store.agentsWithoutUpdateNotices()).toEqual([]);
   store.setAgentsWithoutUpdateNotices(["pi", "codex", "pi"]);
   expect(store.agentsWithoutUpdateNotices()).toEqual(["codex", "pi"]);
-  store.setAgentsWithoutUpdateNotices(["copilot" as UpdatableHarness, "claude"]);
+  store.setAgentsWithoutUpdateNotices(["copilot" as UpdatableHarness, "vibe" as UpdatableHarness, "claude"]);
   expect(store.agentsWithoutUpdateNotices()).toEqual(["claude"]);
   store.setAgentsWithoutUpdateNotices([]);
   expect(store.agentsWithoutUpdateNotices()).toEqual([]);

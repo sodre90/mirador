@@ -5,10 +5,10 @@ import type { RoomAuthorRole } from "./rooms.ts";
 export type OthersTasks = "after-ok" | "any-time";
 
 /**
- * Every agent kind can be held to the canvas alone when working in a room's workspace: nothing of this computer is
- * theirs to read, change or run, whatever the room says.
+ * Every agent kind except Vibe can be held to the canvas alone when working in a room's workspace: nothing of this
+ * computer is theirs to read, change or run, whatever the room says. Vibe has no verified lockdown for that yet.
  */
-export const worksInRoomsWorkspaces = (_harness: HarnessId) => true;
+export const worksInRoomsWorkspaces = (harness: HarnessId) => harness !== "vibe";
 
 /** The profile chosen first when bringing an agent into a room: one that can work in the room's workspace, else the first profile. */
 export const defaultBroughtProfileId = (profiles: readonly { id: string; harness: HarnessId }[]) =>

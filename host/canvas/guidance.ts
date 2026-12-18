@@ -100,8 +100,8 @@ Rendering environment: every page renders in a sandboxed iframe with NO network 
 When someone is viewing the conversation, show and ask report back script errors and failed Mermaid diagrams on their pages so you can fix them.${pluginsOnRequest(plugins.onRequest)}${pluginToolLines(plugins)}`;
 }
 
-/** Claude Code and Codex publish a title after their first turn; the others are asked to name their conversation instead. */
-export const namesItsOwnConversation = (harness: HarnessId | undefined) => harness === "claude" || harness === "codex";
+/** Claude Code, Codex and Vibe publish a title after their first turn; the others are asked to name their conversation instead. */
+export const namesItsOwnConversation = (harness: HarnessId | undefined) => harness === "claude" || harness === "codex" || harness === "vibe";
 
 /**
  * For the agents that publish no title of their own, so a conversation reads as what it is about rather than as the

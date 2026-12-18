@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, join, resolve, sep } from "node:path";
 import { Database } from "bun:sqlite";
 import type { HarnessId, Launch, Profile } from "../shared/model.ts";
 import { profileEnvironmentToCome } from "./acp/harnesses.ts";
@@ -175,6 +175,14 @@ export function opencodeMessageTexts(db: Database, sessionId: string): string[] 
   return rows.flatMap(({ text }) => (typeof text === "string" && text ? [text] : []));
 }
 
+export function vibeSessionPath(environment: Record<string, string | undefined>, sessionId: string): string | null {
+  if (!sessionId || sessionId.includes("\0") || /[/\\]/.test(sessionId)) return null;
+  const home = environment.HOME || environment.USERPROFILE || homedir();
+  const root = resolve(environment.VIBE_HOME || join(home, ".vibe"), "logs", "session", "unified");
+  const path = resolve(root, sessionId);
+  return path.startsWith(`${root}${sep}`) ? path : null;
+}
+
 /** Where a harness keeps the sessions its agents run with `environment`, as one key for every profile sharing a store. */
 export function sessionStoreKeyFor(harness: HarnessId, environment: Record<string, string | undefined>): string {
   const home = environment.HOME || environment.USERPROFILE || homedir();
@@ -191,6 +199,8 @@ export function sessionStoreKeyFor(harness: HarnessId, environment: Record<strin
       return `copilot:${resolve(environment.COPILOT_HOME || join(home, ".copilot"))}`;
     case "antigravity":
       return `antigravity:${resolve(environment.FAKE_AGY_SESSIONS || home)}`;
+    case "vibe":
+      return `vibe:${resolve(environment.VIBE_HOME || join(home, ".vibe"))}`;
   }
 }
 

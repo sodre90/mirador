@@ -145,6 +145,7 @@ test("an agent that can go back to a marked reply can take a conversation back t
   const events = stored(userMessage("first"), said("msg_1"), userMessage("second"));
   expect(whyNoRewindTo("claude", events, 3)).toBeUndefined();
   expect(whyNoRewindTo("opencode", events, 3)).toEqual({ code: "agent-cannot-leave-session-behind", agent: "opencode" });
+  expect(whyNoRewindTo("vibe", events, 3)).toEqual({ code: "agent-cannot-leave-session-behind", agent: "Mistral Vibe" });
 });
 
 test("Codex, which forks whole turns, can go back to a message that began a turn but not to one that joined a running turn", () => {

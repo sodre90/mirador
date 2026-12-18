@@ -226,7 +226,7 @@ export const rooms: Messages["rooms"] = {
     "Gäste geben den Agenten keine Aufgaben, aber was sie schreiben, erreicht die Agenten mit der nächsten Aufgabe, als von einem Gast markiert. Ausgeschaltet liest es kein Agent, ob eine Aufgabe auf dich wartet oder nicht.",
   actsUnasked: "Kann handeln, ohne zu fragen",
   actsUnaskedHint:
-    "Nicht jeder Agent lässt sich in einem Raum ans Fragen binden: Codex liest jede Datei auf diesem Computer, ohne zu fragen, opencode und pi können Tools ohne Nachfrage ausführen, und Copilot fragt auf diesem Computer nicht vor jedem Lesen nach. Lass nur Personen, denen du vertraust, einem solchen Agenten Aufgaben geben.",
+    "Nicht jeder Agent lässt sich in einem Raum ans Fragen binden: Codex liest jede Datei auf diesem Computer, ohne zu fragen, opencode und pi können Tools ohne Nachfrage ausführen, und Copilot und Mistral Vibe fragen auf diesem Computer nicht vor jedem Lesen nach. Lass nur Personen, denen du vertraust, einem solchen Agenten Aufgaben geben.",
   profileValues: "Werte aus seinem Profil",
   profileValuesGiven: (given: number, all: number) => `${given} von ${all} Profilwerten`,
   profileSetsNoValues: "Sein Profil setzt keine Werte",
@@ -707,7 +707,7 @@ export const rooms: Messages["rooms"] = {
   roomsWorkspaceOf: (machine) => `Der Arbeitsbereich des Raums, auf ${machine}`,
   roomsWorkspaceShort: "Arbeitsbereich des Raums",
   broughtAgentPlace: (agent, place) => `${agent} (${place})`,
-  onlyClaudeInRoomsWorkspace: "Bisher können nur Claude-Code-, pi- und opencode-Profile im Arbeitsbereich des Raums arbeiten.",
+  cannotWorkInRoomsWorkspace: "Mistral-Vibe-Profile können noch nicht im Arbeitsbereich des Raums arbeiten.",
   bringIntoWorkspaceMeaning: [
     "Der Agent läuft auf diesem Computer, mit dem Modell und dem Konto seines Profils, und hat sonst nichts von diesem Computer: keine Dateien, keine Befehle und nichts von deinen Claude-Code-Einstellungen, Hooks, MCP-Servern, CLAUDE.md oder deinem Memory. Sobald er in den Arbeitsbereich des Raums gelassen wird, erscheinen seine Überlegungen, Schritte und Aufrufe im Arbeitsbereich in seinem Thread für alle, die die Arbeit der Agenten lesen, und bleiben hier neben dem Raum auch in Seine Arbeit.",
     "Claude Code selbst teilt dem Agenten die E-Mail-Adresse deines Kontos mit, welches System auf diesem Computer läuft und wo dieser Ordner liegt, mit deinem Benutzernamen im Pfad; der Raum kann das also erfahren.",

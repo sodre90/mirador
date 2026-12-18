@@ -193,7 +193,7 @@ export const hu: SiteWords = {
     },
     agents: {
       question: "Milyen coding agentekkel működik?",
-      answer: "Jelenleg a Claude Code-dal, az opencode-dal, a pi-vel, a Codexszel, a Copilottal és az Antigravityvel (az utóbbi négy kísérleti), az Agent Client Protocolon (ACP) keresztül. Továbbiak is jönnek.",
+      answer: "Jelenleg a Claude Code-dal, az opencode-dal, a pi-vel, a Codexszel, a Copilottal, az Antigravityvel és a Mistral Vibe-bal (az utóbbi öt kísérleti), az Agent Client Protocolon (ACP) keresztül. Továbbiak is jönnek.",
     },
     privacy: {
       question: "Elhagyja a kódom a gépemet?",
@@ -372,7 +372,7 @@ export const hu: SiteWords = {
       manuscriptTitle: "docs/architecture.md",
       manuscriptTightened: "Tömörítettem az absztraktot közvetlenül a NeoManuscriptben — az élő előnézet már frissült a `docs/architecture.md` fülön.",
     },
-    genericReply: "Értettem! Az igazi Miradorban a saját gépeden futó Claude Code, opencode, pi, Codex, Copilot vagy Antigravity ágens dolgozik a repódon a saját beállításaiddal.",
+    genericReply: "Értettem! Az igazi Miradorban a saját gépeden futó Claude Code, opencode, pi, Codex, Copilot, Antigravity vagy Mistral Vibe ágens dolgozik a repódon a saját beállításaiddal.",
     agentUpdateUnavailable: "A demóban nincs frissíthető ágens: a saját gépeden futó Mirador itt az ágens saját frissítőjét indítja el.",
   },
 };

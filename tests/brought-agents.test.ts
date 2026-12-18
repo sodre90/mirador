@@ -762,13 +762,21 @@ describe("bringing an agent to work in the room's own workspace", () => {
     expect(await Promise.all([folder, link, beside, dataDir].map((each) => isForBroughtAgents(dataDir, each)))).toEqual([true, true, false, false]);
   });
 
-  test("every agent kind can be brought to work in the room's workspace", () => {
+  test("an agent of a kind other than Vibe can be brought to work in the room's workspace", () => {
     const { brought, store, sentToAnn } = miasMirador();
     const pending = brought.bring("ann", "r1", "p2", null, "after-ok");
     expect(sentToAnn("room.bring-agent")).toHaveLength(1);
     expect(store.listBroughtAgents()).toHaveLength(1);
     expect(store.listBroughtAgents()[0]!.workspaceId).toBeNull();
     void pending.catch(() => {});
+  });
+
+  test("a Vibe agent is not brought to work in the room's workspace, and the room hears nothing of it", () => {
+    const { brought, store, sentToAnn } = miasMirador();
+    store.saveProfile({ ...profile("p3", "Viber"), harness: "vibe" });
+    expect(() => brought.bring("ann", "r1", "p3", null, "after-ok")).toThrow(expect.objectContaining({ problem: { code: "agent-cannot-work-in-rooms-workspace" } }));
+    expect(sentToAnn("room.bring-agent")).toHaveLength(0);
+    expect(store.listBroughtAgents()).toHaveLength(0);
   });
 
   test("its task's prompt says where it works and by what; one that works in a workspace of yours hears nothing of it", async () => {
@@ -1069,7 +1077,7 @@ describe("room host cannot bypass the bringer's after-ok hold or spoof the bring
 });
 
 describe("defaultBroughtProfileId", () => {
-  test("picks the first profile since every agent kind works in a room's workspace", () => {
+  test("picks the first profile whose agent kind works in a room's workspace", () => {
     expect(
       defaultBroughtProfileId([
         { id: "ag", harness: "antigravity" },
@@ -1079,6 +1087,11 @@ describe("defaultBroughtProfileId", () => {
       ]),
     ).toBe("ag");
     expect(defaultBroughtProfileId([])).toBe("");
+  });
+
+  test("passes over a Vibe profile, and picks it only when it is the only kind there is", () => {
+    expect(defaultBroughtProfileId([{ id: "vb", harness: "vibe" }, { id: "cl", harness: "claude" }])).toBe("cl");
+    expect(defaultBroughtProfileId([{ id: "vb", harness: "vibe" }])).toBe("vb");
   });
 });
 

@@ -36,15 +36,23 @@ export function claudeCodeMcpToolName(update: { _meta?: { [key: string]: unknown
   return typeof toolName === "string" && toolName.startsWith("mcp__") ? toolName : null;
 }
 
+/** Vibe routes an MCP tool as `mcp_<server>.<tool>` and keeps that route in its tool-call metadata. */
+export function vibeMcpToolName(update: { _meta?: { [key: string]: unknown } | null; title?: string | null }) {
+  const { tool_name: toolName, effect_kind: effectKind } = update._meta ?? {};
+  if (effectKind !== "tool" || typeof toolName !== "string" || (update.title != null && update.title !== toolName)) return null;
+  const [, server, tool] = /^mcp_([^.]+)\.(.+)$/.exec(toolName) ?? [];
+  return server && tool ? `mcp__${server}__${tool}` : null;
+}
+
 /** An MCP tool's call by Claude Code's name for it, from the agents that name or title such calls otherwise. */
 export const mcpToolNameOf = (update: { _meta?: { [key: string]: unknown } | null; rawInput?: unknown; name?: unknown; title?: string | null }) =>
-  claudeCodeMcpToolName(update) ?? codexMcpToolName(update) ?? antigravityMcpToolName(update);
+  claudeCodeMcpToolName(update) ?? codexMcpToolName(update) ?? antigravityMcpToolName(update) ?? vibeMcpToolName(update);
 
 /** The one canvas tool through which agents run the plugin tools that are not in their tool list. */
 export const USE_TOOL_TOOL = "use_tool";
 
 /** A canvas tool's own name, as each agent prefixes it: `mcp__canvas__ask` in Claude Code, `canvas_ask` in opencode, `mcp_canvas_ask` in Antigravity. */
-export const canvasToolName = (tool: string) => /^(?:mcp__canvas__|mcp_canvas_|canvas__|canvas_)(.+)$/.exec(tool)?.[1] ?? null;
+export const canvasToolName = (tool: string) => /^(?:mcp__canvas__|mcp_canvas_|mcp_canvas\.|canvas__|canvas_)(.+)$/.exec(tool)?.[1] ?? null;
 
 /** A codex-acp MCP call's own arguments, unwrapped from its `{ server, tool, arguments }` wrapper. */
 export function mcpArgumentsOf(rawInput: unknown, match?: { server?: string; tool?: string }): Record<string, unknown> | null {
@@ -88,6 +96,8 @@ export const toolNameOf = (update: ToolCallUpdate & { name?: unknown }) => {
   if (typeof claudeName === "string") return claudeName;
   const codexMcp = codexMcpToolName(update);
   if (codexMcp) return codexMcp;
+  const vibeMcp = vibeMcpToolName(update);
+  if (vibeMcp) return vibeMcp;
   if (typeof update.name === "string" && update.name) return update.name;
   return update.title || update.kind || "unknown";
 };

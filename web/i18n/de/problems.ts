@@ -14,7 +14,7 @@ export const problems: Messages["problems"] = {
     "workspace-sandbox-turned-off": "Die Sandbox dieses Arbeitsbereichs wurde ausgeschaltet, während sein Agent startete: Sende deine Nachricht erneut, um ihn auf diesem Computer zu starten.",
     "sandboxed-agent-here": "Die eigenen Panels und die Anmeldung von Claude Code öffnen sich nicht in einer Unterhaltung mit Sandbox: Sie würden Claude Code auf diesem Computer ausführen, im Ordner, den seine Agenten ändern.",
     "brought-agent-in-sandboxed-workspace": "Ein Agent, den du in einen Raum mitbringst, kann nicht in einem Arbeitsbereich arbeiten, dessen Agenten in einer Sandbox laufen: Er würde die Sandbox mit ihnen teilen. Wähle einen anderen Arbeitsbereich für ihn, oder schalte die Sandbox dieses Arbeitsbereichs aus.",
-    "agent-cannot-work-in-rooms-workspace": "Bisher können nur Claude-Code-, pi- und opencode-Agenten im Arbeitsbereich eines Raums arbeiten: Wähle ein Claude-Code-, pi- oder opencode-Profil oder einen deiner Arbeitsbereiche.",
+    "agent-cannot-work-in-rooms-workspace": "Mistral-Vibe-Agenten können noch nicht im Arbeitsbereich eines Raums arbeiten: Wähle das Profil eines anderen Agenten oder einen deiner Arbeitsbereiche.",
     "usage-limit-reached": "Claudes Nutzungslimit ist erreicht.",
     "conversation-has-no-profile": "Diese Unterhaltung hat kein Profil, oder ihr Profil wurde gelöscht. Wähle oben in der Unterhaltung ein Profil.",
     "workspace-gone": "Der Arbeitsbereich existiert nicht mehr.",
@@ -23,6 +23,7 @@ export const problems: Messages["problems"] = {
     "codex-not-installed": "Codex ist nicht installiert: Es gibt kein codex-Programm im PATH oder in seinen üblichen Installationsordnern. Installiere es mit npm install -g @openai/codex.",
     "copilot-not-installed": "Copilot ist nicht installiert: Es gibt kein copilot-Programm im PATH oder in seinen üblichen Installationsordnern. Installiere es mit npm install -g @github/copilot.",
     "antigravity-not-installed": "Antigravity ist nicht installiert: Es gibt kein agy-Programm im PATH oder in seinen üblichen Installationsordnern. Installiere die Antigravity-CLI von antigravity.google.",
+    "vibe-not-installed": "Mistral Vibe ist nicht installiert: Es gibt kein vibe-acp-Programm im PATH oder in seinen üblichen Installationsordnern. Installiere es mit uv tool install mistral-vibe.",
     "codex-session-held": "Ein anderes Codex hält diese Sitzung. Beende Codex im Terminal, führe dann codex app-server daemon stop aus (der Daemon, auf dem Codex läuft, hält die Sitzung auch nach dem Beenden von Codex weiter) und sende deine Nachricht hier noch einmal.",
     "pi-not-installed": "pi ist nicht installiert: Es gibt kein pi-Programm im PATH. Installiere es mit npm install -g @earendil-works/pi-coding-agent.",
     "image-missing": "Ein Bild dieser Nachricht fehlt; füge es noch einmal ein.",
@@ -559,7 +560,7 @@ export const problems: Messages["problems"] = {
     "docker-not-rootless": "Sandboxes brauchen Docker rootless, dessen Daemon unter deinem eigenen Benutzer läuft: der dieses Dockers läuft als root. Siehe docs.docker.com/engine/security/rootless.",
     "turned-off": "Sandboxes sind in diesem Mirador ausgeschaltet.",
   },
-  sandboxAgentKindComing: (agent: string) => `${agent} kann noch nicht in einer Sandbox laufen: Sandboxes führen vorerst Claude-Code- und pi-Agenten aus, andere Arten kommen noch.`,
+  sandboxAgentKindComing: (agent: string) => `${agent} kann noch nicht in einer Sandbox laufen: Sandboxes führen vorerst Claude-Code-, pi-, opencode-, Codex-, Copilot- und Antigravity-Agenten aus.`,
   sandboxPiModelElsewhere: {
     "no-default-model": (agent: string) =>
       `Das pi von ${agent} nennt in seiner settings.json kein Standardmodell, daher weiß Mirador nicht, welches Modell es dafür erreichen soll.`,

@@ -225,7 +225,7 @@ export const rooms: Messages["rooms"] = {
     "A vendégek nem adnak feladatot az ágenseknek, de amit írnak, a következő feladattal eljut hozzájuk, vendégként jelölve. Kikapcsolva egy ágens sem olvassa, akár a jóváhagyásodra vár a feladat, akár nem.",
   actsUnasked: "Kérdezés nélkül is cselekedhet",
   actsUnaskedHint:
-    "Nem minden ágenst lehet egy szobában kérdezésre kötelezni: a Codex kérdezés nélkül bármelyik fájlt elolvassa ezen a számítógépen, az opencode és a pi kérdezés nélkül is futtathat eszközöket, a Copilot pedig ezen a gépen nem kérdez minden olvasás előtt. Ilyen ágensnek csak olyanok adjanak feladatot, akikben megbízol.",
+    "Nem minden ágenst lehet egy szobában kérdezésre kötelezni: a Codex kérdezés nélkül bármelyik fájlt elolvassa ezen a számítógépen, az opencode és a pi kérdezés nélkül is futtathat eszközöket, a Copilot és a Mistral Vibe pedig ezen a gépen nem kérdez minden olvasás előtt. Ilyen ágensnek csak olyanok adjanak feladatot, akikben megbízol.",
   profileValues: "Értékek a profiljából",
   profileValuesGiven: (given: number, all: number) => `${given}/${all} profilérték`,
   profileSetsNoValues: "A profilja nem állít be értéket",
@@ -706,7 +706,7 @@ export const rooms: Messages["rooms"] = {
   roomsWorkspaceOf: (machine) => `A szoba munkaterülete, itt: ${machine}`,
   roomsWorkspaceShort: "szoba munkaterülete",
   broughtAgentPlace: (agent, place) => `${agent} (${place})`,
-  onlyClaudeInRoomsWorkspace: "A szoba munkaterületén egyelőre csak Claude Code-, pi- és opencode-profil dolgozhat.",
+  cannotWorkInRoomsWorkspace: "A szoba munkaterületén Mistral Vibe-profil még nem dolgozhat.",
   bringIntoWorkspaceMeaning: [
     "Az ágens ezen a gépen fut, a profilja modelljével és fiókjával, és semmi mást nem kap erről a gépről: sem fájlt, sem parancsot, sem a Claude Code-beállításaidat, hookjaidat, MCP-szervereidet, CLAUDE.md-det vagy memóriádat. Miután beengedték a szoba munkaterületére, a gondolatmenete, lépései és munkaterületi hívásai a témájában látszanak azok számára, akik olvassák az ágensek munkáját, és itt is megmaradnak a Munkája panelen a szoba mellett.",
     "Az ágens magától a Claude Code-tól tudja meg a fiókod e-mail-címét, hogy milyen rendszer fut ezen a gépen, és hogy hol van ez a mappa, az útvonalában a felhasználóneveddel, így mindezt a szoba is megtudhatja.",

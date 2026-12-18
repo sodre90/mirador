@@ -17,6 +17,7 @@ import {
   queryAsWritten,
   sessionStoreKeyFor,
   transcriptTexts,
+  vibeSessionPath,
 } from "../host/session-transcripts.ts";
 
 const record = (fields: Record<string, unknown>) => JSON.stringify(fields);
@@ -168,9 +169,18 @@ test("session store keys follow where each harness keeps its sessions, from the 
   expect(sessionStoreKeyFor("copilot", { HOME: "/home/me", COPILOT_HOME: "/work/copilot" })).toBe(storeKey("copilot", "/work/copilot"));
   expect(sessionStoreKeyFor("pi", { HOME: "/home/me", PI_CODING_AGENT_DIR: "/work/pi" })).toBe(storeKey("pi", "/work/pi"));
   expect(sessionStoreKeyFor("antigravity", { HOME: "/home/me" })).toBe(storeKey("antigravity", "/home/me"));
+  expect(sessionStoreKeyFor("vibe", { HOME: "/home/me" })).toBe(storeKey("vibe", "/home/me/.vibe"));
+  expect(sessionStoreKeyFor("vibe", { VIBE_HOME: "/work/vibe" })).toBe(storeKey("vibe", "/work/vibe"));
   expect(sessionStoreKeyFor("claude", { CLAUDE_CONFIG_DIR: "/work/claude/" })).toBe(storeKey("claude", "/work/claude"));
   expect(sessionStoreKeyFor("opencode", { XDG_DATA_HOME: "/srv/data/../data" })).toBe(storeKey("opencode", "/srv/data"));
   expect(sessionStoreKeyFor("codex", { USERPROFILE: "/Users/me" })).toBe(storeKey("codex", "/Users/me/.codex"));
+});
+
+test("Vibe's unified session path stays inside its session root", () => {
+  const home = mkdtempSync(join(tmpdir(), "mirador-vibe-"));
+  expect(vibeSessionPath({ VIBE_HOME: home }, "session-1")).toBe(resolve(home, "logs", "session", "unified", "session-1"));
+  expect(vibeSessionPath({ HOME: homedir() }, "session-1")).toBe(resolve(homedir(), ".vibe", "logs", "session", "unified", "session-1"));
+  for (const id of ["", ".", "..", "../session-1", "a/b", "a\\b", "bad\0id"]) expect(vibeSessionPath({ VIBE_HOME: home }, id)).toBeNull();
 });
 
 const opencodeFixture = () => {

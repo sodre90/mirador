@@ -136,6 +136,7 @@ describe("which of its profile's environment values a room's agent gets", () => 
     expect(givenTo("codex")).toEqual(["OPENAI_API_KEY", "CODEX_PATH", "LANG"]);
     expect(givenTo("copilot")).toEqual(["COPILOT_PATH", "GH_TOKEN", "LANG"]);
     expect(givenTo("antigravity")).toEqual(["AGY_PATH", "LANG"]);
+    expect(givenTo("vibe", `${PROFILE_ENVIRONMENT}\nMISTRAL_API_KEY=m\nVIBE_ACP_PATH=/vibe-acp`)).toEqual(["LANG", "MISTRAL_API_KEY", "VIBE_ACP_PATH"]);
   });
 
   test("not by default the keys that manage a whole account, nor the Codex companion's own", () => {
@@ -154,6 +155,7 @@ describe("which of its profile's environment values a room's agent gets", () => 
       codex: "CODEX_HOME=/codex\nCODEX_CONFIG='{}'",
       copilot: "COPILOT_HOME=/copilot\nCOPILOT_GITHUB_TOKEN=t",
       antigravity: "AGY_LLM_GATEWAY_URL=http://localhost:8080\nAGY_LLM_GATEWAY_WIRE_PROTOCOL=openai\nAGY_LLM_GATEWAY_API_KEY=k",
+      vibe: "VIBE_HOME=/vibe\nMISTRAL_API_KEY=k\nVIBE_AUTH_MECHANISM=api_key",
     } as const;
     for (const [harness, text] of Object.entries(examples) as [Profile["harness"], string][]) {
       expect({ harness, left: profileVariablesInRoom(kindOf(harness), text, {}).filter(({ given }) => !given) }).toEqual({ harness, left: [] });
@@ -284,11 +286,12 @@ describe("a room's agent's process environment", () => {
     expect(Object.keys(inRoom("codex"))).toEqual([...BASICS, "OPENAI_API_KEY"]);
     expect(Object.keys(inRoom("copilot"))).toEqual([...BASICS, "GITHUB_TOKEN"]);
     expect(Object.keys(inRoom("antigravity"))).toEqual(BASICS);
+    expect(Object.keys(inRoom("vibe", "", NOTHING_CHOSEN, { ...HOST, MISTRAL_API_KEY: "host-mistral" }))).toEqual([...BASICS, "MISTRAL_API_KEY"]);
   });
 
   test("holds none of this computer's keys that manage a whole account, nor the Codex companion's own", () => {
     const host = { ...HOST, OPENAI_ADMIN_KEY: "host-admin", ANTHROPIC_ADMIN_KEY: "host-admin", CODEX_COMPANION_SESSION_ID: "host-session" };
-    for (const harness of ["claude", "codex", "opencode", "pi", "copilot", "antigravity"] as const) expect(inRoom(harness, "", NOTHING_CHOSEN, host)).toEqual(inRoom(harness));
+    for (const harness of ["claude", "codex", "opencode", "pi", "copilot", "antigravity", "vibe"] as const) expect(inRoom(harness, "", NOTHING_CHOSEN, host)).toEqual(inRoom(harness));
   });
 
   test("holds Windows' basics, named in any case", () => {
@@ -380,7 +383,7 @@ describe("a room's agent's process environment", () => {
 });
 
 test("a room's agent of a kind the host can't hold to asking is told apart from one it can", () => {
-  expect((["claude", "antigravity", "codex", "opencode", "pi", "copilot"] as const).filter(heldToAskingInRooms)).toEqual(["claude", "antigravity"]);
+  expect((["claude", "antigravity", "codex", "opencode", "pi", "copilot", "vibe"] as const).filter(heldToAskingInRooms)).toEqual(["claude", "antigravity"]);
 });
 
 test("Antigravity's room environment gives its gateway, Gemini API and GCP variables by default", () => {

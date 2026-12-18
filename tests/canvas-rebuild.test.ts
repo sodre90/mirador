@@ -35,6 +35,14 @@ function codexCanvasCall(id: string, tool: string, input: Record<string, unknown
 
 const codexUseToolCall = (id: string, input: Record<string, unknown>, result: string) => codexCanvasCall(id, "use_tool", input, result);
 
+function vibeCanvasCall(id: string, tool: string, input: Record<string, unknown>, result: string): ConversationEvent[] {
+  const route = `mcp_canvas.${tool}`;
+  return [
+    acp({ sessionUpdate: "tool_call", toolCallId: id, title: route, kind: "other", status: "pending", rawInput: input, _meta: { tool_name: route, effect_kind: "tool" } }),
+    acp({ sessionUpdate: "tool_call_update", toolCallId: id, status: "completed", content: [{ type: "content", content: { type: "text", text: result } }] }),
+  ];
+}
+
 const single: AskItem = {
   id: "a",
   conversationId: "c1",
@@ -85,6 +93,18 @@ describe("canvasCallsIn", () => {
       { tool: "track_steps", input: { title: "Steps", steps: ["a"] }, result: "Tracking 1 steps.", nextUserMessage: null, userMessagesBefore: 1 },
       { tool: "finish_step", input: {}, result: "1 done.", nextUserMessage: null, userMessagesBefore: 1 },
       { tool: "track_steps", input: { title: "From Codex", steps: ["b"] }, result: "Tracking 1 steps.", nextUserMessage: null, userMessagesBefore: 1 },
+    ]);
+  });
+
+  test("reads Vibe's mcp_canvas.<tool> calls and their direct input", () => {
+    const events = stored([
+      userSays("Show and track it"),
+      ...vibeCanvasCall("t1", "show", { title: "Vibe plan", html: "<p>hi</p>" }, "Shown."),
+      ...vibeCanvasCall("t2", "use_tool", { tool: "track_steps", input: { title: "Steps", steps: ["a"] } }, "Tracking 1 steps."),
+    ]);
+    expect(canvasCallsIn(events)).toEqual([
+      { tool: "show", input: { title: "Vibe plan", html: "<p>hi</p>" }, result: "Shown.", nextUserMessage: null, userMessagesBefore: 1 },
+      { tool: "track_steps", input: { title: "Steps", steps: ["a"] }, result: "Tracking 1 steps.", nextUserMessage: null, userMessagesBefore: 1 },
     ]);
   });
 

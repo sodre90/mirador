@@ -190,8 +190,8 @@ export const settings: Messages["settings"] = {
   },
   canvas: {
     title: "Vászon",
-    hint: "Egy beszélgetés akkor veszi át a változást, amikor legközelebb elindul a munkamenete: egy új azonnal, egy megnyitott a host újraindulása után. Claude Code, pi, Codex, Copilot és Antigravity esetén; az opencode a vászon saját utasításait követi.",
-    use: "A Claude Code, a pi, a Codex, a Copilot és az Antigravity a vásznat használja",
+    hint: "Egy beszélgetés akkor veszi át a változást, amikor legközelebb elindul a munkamenete: egy új azonnal, egy megnyitott a host újraindulása után. Claude Code, pi, Codex, Copilot és Antigravity esetén, a Mistral Vibe-nál a következő új munkamenetétől; az opencode a vászon saját utasításait követi.",
+    use: "A Claude Code, a pi, a Codex, a Copilot, az Antigravity és a Mistral Vibe a vásznat használja",
     keepDeleted: "Törölt beszélgetés vásznának megőrzése",
   },
   savedPages: {

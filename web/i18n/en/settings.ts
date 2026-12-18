@@ -197,8 +197,8 @@ export const settings = {
   },
   canvas: {
     title: "Canvas",
-    hint: "A conversation picks up a change when its session next starts: a new one at once, an open one after the host restarts. Claude Code, pi, Codex, Copilot and Antigravity; opencode follows the canvas's own instructions.",
-    use: "Claude Code, pi, Codex, Copilot and Antigravity use the canvas",
+    hint: "A conversation picks up a change when its session next starts: a new one at once, an open one after the host restarts. Claude Code, pi, Codex, Copilot and Antigravity, and Mistral Vibe in its next new session; opencode follows the canvas's own instructions.",
+    use: "Claude Code, pi, Codex, Copilot, Antigravity and Mistral Vibe use the canvas",
     keepDeleted: "Keep a deleted conversation's canvas",
   },
   savedPages: {

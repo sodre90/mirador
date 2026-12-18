@@ -8,7 +8,7 @@ import { PRE_ALLOWED_CANVAS_TOOLS } from "./tool-names.ts";
  * `canvas-ask` in Copilot, `mcp.canvas.ask` in Codex. Codex and Antigravity name the tool apart from the title, as
  * `mcp__canvas__ask` once read.
  */
-const CANVAS_TOOL_TITLE = new RegExp(`^(?:mcp__${CANVAS_SERVER_NAME}__|${CANVAS_SERVER_NAME}__|${CANVAS_SERVER_NAME}_|${CANVAS_SERVER_NAME}-|mcp\\.${CANVAS_SERVER_NAME}\\.)(.+)$`);
+const CANVAS_TOOL_TITLE = new RegExp(`^(?:mcp__${CANVAS_SERVER_NAME}__|mcp_${CANVAS_SERVER_NAME}\\.|${CANVAS_SERVER_NAME}__|${CANVAS_SERVER_NAME}_|${CANVAS_SERVER_NAME}-|mcp\\.${CANVAS_SERVER_NAME}\\.)(.+)$`);
 
 /**
  * The canvas tool a permission request is for, if any. Copilot asks with the bare tool name ("ping") after reporting

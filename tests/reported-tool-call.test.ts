@@ -19,6 +19,23 @@ test("what the request carries itself stands over what was reported", () => {
   expect(withReportedToolCall(requested, [{ toolCallId: "t1", kind: "other", content: [diff] }])).toEqual({ toolCallId: "t1", kind: "edit", content: [ownDiff] });
 });
 
+test("Vibe's id-only permission request takes the title, input and metadata its report carried", () => {
+  const reported: ToolCallUpdate = {
+    toolCallId: "t1",
+    title: "mcp_canvas.show",
+    kind: "other",
+    rawInput: { title: "Plan", html: "<p>x</p>" },
+    _meta: { tool_name: "mcp_canvas.show", effect_kind: "tool" },
+  };
+  expect(withReportedToolCall({ toolCallId: "t1" }, [reported])).toEqual(reported);
+});
+
+test("what the request carries of a title, input or metadata stands over the report", () => {
+  const requested: ToolCallUpdate = { toolCallId: "t1", title: "Own title", rawInput: { own: true }, _meta: { own: true } };
+  const reported: ToolCallUpdate = { toolCallId: "t1", title: "Reported title", rawInput: { reported: true }, _meta: { reported: true } };
+  expect(withReportedToolCall(requested, [reported])).toEqual(requested);
+});
+
 test("a request for a tool call never reported stays as it came", () => {
   const requested: ToolCallUpdate = { toolCallId: "t1", title: "Run ls", rawInput: { command: "ls" } };
   expect(withReportedToolCall(requested, [])).toEqual(requested);

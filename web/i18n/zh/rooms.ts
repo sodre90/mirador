@@ -221,7 +221,7 @@ export const rooms: Messages["rooms"] = {
   agentsReadGuestsHint: "访客不能给 Agent 布置任务，但他们写的内容会随下一个任务一起送到 Agent，并标明来自访客。关闭后，无论任务是否在等你批准，都没有 Agent 会读到。",
   actsUnasked: "可能不经询问就行动",
   actsUnaskedHint:
-    "在房间里，并非每个 Agent 都能被约束为先询问：Codex 会不经询问读取这台电脑上的任何文件，opencode 和 pi 可能不经询问就运行工具，Copilot 在这台电脑上也不会在每次读取前询问。只让你信任的人给这类 Agent 布置任务。",
+    "在房间里，并非每个 Agent 都能被约束为先询问：Codex 会不经询问读取这台电脑上的任何文件，opencode 和 pi 可能不经询问就运行工具，Copilot 和 Mistral Vibe 在这台电脑上也不会在每次读取前询问。只让你信任的人给这类 Agent 布置任务。",
   profileValues: "来自其配置的值",
   profileValuesGiven: (given: number, all: number) => `${given} / ${all} 个配置值`,
   profileSetsNoValues: "其配置未设置任何值",
@@ -693,7 +693,7 @@ export const rooms: Messages["rooms"] = {
   roomsWorkspaceOf: (machine) => `房间的工作区，在 ${machine} 上`,
   roomsWorkspaceShort: "房间的工作区",
   broughtAgentPlace: (agent, place) => `${agent}（${place}）`,
-  onlyClaudeInRoomsWorkspace: "目前只有 Claude Code、pi 和 opencode 配置能在房间的工作区里工作。",
+  cannotWorkInRoomsWorkspace: "Mistral Vibe 配置还不能在房间的工作区里工作。",
   bringIntoWorkspaceMeaning: [
     "这个 Agent 在这台电脑上运行，使用它的配置的模型和账户，除此之外得不到这台电脑上的任何东西：没有文件，没有命令，也没有你的 Claude Code 设置、Hook、MCP 服务器、CLAUDE.md 或记忆。获准进入房间的工作区后，它的思考过程、步骤和工作区调用会在房间的话题里向可以查看 Agent 工作的人显示，同时也会保留在这台电脑房间旁的“它的工作”里。",
     "Claude Code 本身会告诉 Agent 你账户的电子邮件地址、这台电脑运行的系统，以及该文件夹的位置（路径中含有你的用户名），因此房间可能会得知这些。",

@@ -956,8 +956,8 @@ export function PendingApprovals({ conversationId, events }: { conversationId: s
   return waiting.map((block) => <PermissionCard key={block.permissionId} block={block} conversationId={conversationId} />);
 }
 
-const agentNames: Record<HarnessId, string> = { claude: "Claude", opencode: "opencode", pi: "pi", codex: "Codex", copilot: "Copilot", antigravity: "Antigravity" };
-export const agentMarks: Record<HarnessId, string> = { claude: "✳", opencode: "◆", pi: "π", codex: "◎", copilot: "◈", antigravity: "▲" };
+const agentNames: Record<HarnessId, string> = { claude: "Claude", opencode: "opencode", pi: "pi", codex: "Codex", copilot: "Copilot", antigravity: "Antigravity", vibe: "Vibe" };
+export const agentMarks: Record<HarnessId, string> = { claude: "✳", opencode: "◆", pi: "π", codex: "◎", copilot: "◈", antigravity: "▲", vibe: "◐" };
 
 function PersonIcon() {
   return (
@@ -1663,6 +1663,7 @@ const queuedMessagesGoOut: Record<HarnessId, string> = {
   codex: words.queue.goOutWithSteering,
   copilot: words.queue.goOutAfterTurn,
   antigravity: words.queue.goOutAfterTurn,
+  vibe: words.queue.goOutAfterTurn,
 };
 
 function DeliveryTag({ conversationId, message }: { conversationId: string; message: QueuedMessage }) {

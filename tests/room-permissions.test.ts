@@ -15,8 +15,8 @@ describe("a room's permission preset", () => {
     expect(PERMISSION_PRESETS.map((preset) => presetModeOf("codex", preset))).toEqual(["read-only", "read-only", "workspace-write", "workspace-write"]);
   });
 
-  test("leaves opencode, pi and Copilot in their profile's mode, as none of theirs gives it", () => {
-    expect((["opencode", "pi", "copilot"] as const).map((harness) => presetModeOf(harness, "work-freely"))).toEqual([null, null, null]);
+  test("leaves opencode, pi, Copilot and Vibe in their profile's mode, as none of theirs gives it", () => {
+    expect((["opencode", "pi", "copilot", "vibe"] as const).map((harness) => presetModeOf(harness, "work-freely"))).toEqual([null, null, null, null]);
   });
 
   test("asking for everything lets nothing through by itself", () => {

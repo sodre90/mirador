@@ -193,7 +193,7 @@ export const es: SiteWords = {
     },
     agents: {
       question: "¿Con qué agentes funciona?",
-      answer: "Hoy con Claude Code, opencode, pi, Codex, Copilot y Antigravity (estos cuatro últimos, experimentales), a través del Agent Client Protocol (ACP). Vienen más.",
+      answer: "Hoy con Claude Code, opencode, pi, Codex, Copilot, Antigravity y Mistral Vibe (estos cinco últimos, experimentales), a través del Agent Client Protocol (ACP). Vienen más.",
     },
     privacy: {
       question: "¿Mi código sale de mi máquina?",
@@ -372,7 +372,7 @@ export const es: SiteWords = {
       manuscriptTitle: "docs/architecture.md",
       manuscriptTightened: "Acorté el resumen directamente en NeoManuscript: ya ves la vista previa actualizada en `docs/architecture.md`.",
     },
-    genericReply: "¡Entendido! En el Mirador real, tu Claude Code, opencode, pi, Codex, Copilot o Antigravity corre localmente sobre tu repositorio con tus hooks, MCP y herramientas de lienzo.",
+    genericReply: "¡Entendido! En el Mirador real, tu Claude Code, opencode, pi, Codex, Copilot, Antigravity o Mistral Vibe corre localmente sobre tu repositorio con tus hooks, MCP y herramientas de lienzo.",
     agentUpdateUnavailable: "La demo no tiene agentes que actualizar: el Mirador de tu equipo ejecuta aquí el actualizador propio del agente.",
   },
 };

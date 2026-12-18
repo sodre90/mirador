@@ -8,8 +8,8 @@ import type { ToolCallUpdate } from "@agentclientprotocol/sdk/unstable";
  */
 export function withReportedToolCall(requested: ToolCallUpdate, reports: ToolCallUpdate[]): ToolCallUpdate {
   const reported = reports.reduce<Partial<ToolCallUpdate>>((merged, report) => ({ ...merged, ...definedFieldsOf(report) }), {});
-  const { kind, content, locations } = reported;
-  return { ...definedFieldsOf({ kind, content, locations }), ...definedFieldsOf(requested), toolCallId: requested.toolCallId };
+  const { kind, content, locations, title, rawInput, _meta } = reported;
+  return { ...definedFieldsOf({ kind, content, locations, title, rawInput, _meta }), ...definedFieldsOf(requested), toolCallId: requested.toolCallId };
 }
 
 const definedFieldsOf = <T extends object>(fields: T): Partial<T> => Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined && value !== null)) as Partial<T>;

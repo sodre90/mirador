@@ -83,7 +83,8 @@ import { END_OF_OTHERS_WORDS, ROOM_MESSAGES_HEADING } from "../shared/rooms.ts";
  * `FAKE_ACP_NEW_SESSIONS_HELD_BY` names a file no new session is answered while it exists.
  * `FAKE_ACP_COMMANDS`, a JSON list of ACP available commands, is announced as each session starts, for its / menu.
  * Each of these may come named `OPENCODE_FAKE_ACP_…` instead, as a room's opencode agent gets them of its profile.
- * A side chat's brief, sent before its first question, is written to the prompts file but leaves the commands alone.
+ * A side chat's brief, sent before its first question, and an embedded resource such as Vibe's canvas guidance are written to
+ * the prompts file but leave the commands alone.
  * Its start, its sessions and the prompts it takes go to stderr, which the host stamps into the agent's log, so a kept
  * test host's log tells how far a turn got.
  */
@@ -761,11 +762,17 @@ const agentConnection = acp
   )
   .onRequest(acp.methods.agent.session.prompt, (ctx) => {
     const textOf = (blocks: acp.ContentBlock[]) => blocks.map((block) => (block.type === "text" ? block.text : "")).join("");
-    const prompt = ctx.params.prompt.filter((block) => !(block.type === "text" && (isSideChatBrief(block.text) || isHandoverBrief(block.text) || block.text === END_OF_OTHERS_WORDS)));
+    const prompt = ctx.params.prompt.filter(
+      (block) => block.type !== "resource" && !(block.type === "text" && (isSideChatBrief(block.text) || isHandoverBrief(block.text) || block.text === END_OF_OTHERS_WORDS)),
+    );
     const text = textOf(prompt);
     trace(`prompt in ${ctx.params.sessionId}: ${text.split("\n")[0]!.slice(0, 80)}`);
     const loggedOf = (blocks: acp.ContentBlock[]) =>
-      blocks.map((block) => (block.type === "text" ? block.text : block.type === "image" ? `\n[image:${block.mimeType}:${block.data.length}]` : "")).join("");
+      blocks
+        .map((block) =>
+          block.type === "text" ? block.text : block.type === "image" ? `\n[image:${block.mimeType}:${block.data.length}]` : block.type === "resource" ? `\n[resource:${block.resource.uri}]` : "",
+        )
+        .join("");
     appendFileSync(promptsFile!, `${loggedOf(ctx.params.prompt)}\n`);
     if (startsWith(prompt, "EDIT ")) return askToEdit(ctx.client, ctx.params.sessionId, JSON.parse(text.slice("EDIT ".length)));
     if (startsWith(prompt, "ASK FORM ")) return askForm(ctx.client, ctx.params.sessionId, JSON.parse(text.slice("ASK FORM ".length)));

@@ -71,7 +71,7 @@ const CLAUDE_CODE_SETTINGS = ["ENABLE_TOOL_SEARCH", "DISABLE_", "MAX_THINKING_TO
  * Where an agent finds its programs and keeps its settings and sign-in. A profile that names one always gives it: kept
  * from the agent, it would fall back to the owner's own folder.
  */
-const LOCATIONS = ["PATH", "HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME", "PI_CODING_AGENT_DIR", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"];
+const LOCATIONS = ["PATH", "HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME", "PI_CODING_AGENT_DIR", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "VIBE_HOME"];
 
 /** What every program on this computer expects to find, on Windows in any case: who and where the user is, their language and terminal. */
 const BASICS_OF_THIS_COMPUTER = [
@@ -104,6 +104,7 @@ const agentsOwnVariables: Record<HarnessId, (environment: Record<string, string>
     "GOOGLE_CLOUD_QUOTA_PROJECT",
     "GOOGLE_APPLICATION_CREDENTIALS",
   ],
+  vibe: () => ["VIBE_", "MISTRAL_"],
 };
 
 const named = (name: string, by: string) => (by.endsWith("_") ? name.startsWith(by) : name === by);
@@ -243,9 +244,9 @@ export const narrowsClaudeSetup = (before: ClaudeSetup, after: ClaudeSetup) => C
 
 /**
  * The agents whose room sessions the host can't hold to asking on this computer: Codex reads any file in its read-only
- * mode without asking, opencode and pi may run tools without asking, and Copilot has no per-read asking lockdown on
- * this computer. Claude Code and Antigravity ask Mirador before every local read, edit, command, and URL fetch.
+ * mode without asking, opencode and pi may run tools without asking, and Copilot and Vibe have no per-read asking
+ * lockdown on this computer. Claude Code and Antigravity ask Mirador before every local read, edit, command, and URL fetch.
  */
-const UNCONFINED_IN_ROOMS: HarnessId[] = ["codex", "opencode", "pi", "copilot"];
+const UNCONFINED_IN_ROOMS: HarnessId[] = ["codex", "opencode", "pi", "copilot", "vibe"];
 
 export const heldToAskingInRooms = (harness: HarnessId) => !UNCONFINED_IN_ROOMS.includes(harness);

@@ -126,11 +126,11 @@ test("Mia brings her Claude agent to work in the room's workspace, and nothing o
     await expect(dialog.getByRole("combobox", { name: /^Agent/ }).locator("option:checked")).toHaveText("Claude Code");
     await expect(dialog.getByRole("button", { name: "Bring", exact: true })).toBeEnabled();
     await dialog.getByRole("combobox", { name: /^Agent/ }).selectOption({ label: "Other" });
-    await expect(dialog).not.toContainText("Only Claude Code, pi and opencode profiles");
+    await expect(dialog).not.toContainText("can't work in the room's workspace yet");
     await expect(dialog.getByRole("button", { name: "Bring", exact: true })).toBeEnabled();
     await dialog.getByRole("combobox", { name: /^Agent/ }).selectOption({ label: "Coder" });
     await dialog.getByLabel("Any time").check();
-    await expect(dialog).not.toContainText("Only Claude Code, pi and opencode profiles");
+    await expect(dialog).not.toContainText("can't work in the room's workspace yet");
     const meaning = (await whatItMeans(mia, dialog)).join("\n");
     expect(meaning).toContain("has nothing else of this computer: no files, no commands");
     expect(meaning).toContain("tells the agent your account's email address");

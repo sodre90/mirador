@@ -88,7 +88,7 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
     packageManager?: "apt-get" | "dnf";
     display?: boolean;
     /** The agent on PATH, if any. */
-    agent?: "claude" | "pi" | "codex" | "copilot" | "agy" | "vscode-copilot" | false;
+    agent?: "claude" | "pi" | "codex" | "copilot" | "agy" | "vibe-acp" | "vscode-copilot" | false;
     /** MIRADOR_APP_DIR, or null for the script to choose. */
     appDir?: string | null;
   };
@@ -113,6 +113,7 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
     stub("codex-agent", "codex");
     stub("copilot-agent", "copilot");
     stub("agy-agent", "agy");
+    stub("vibe-acp-agent", "vibe-acp");
     // VS Code's launcher: a copilot on PATH that is a link into its copilot-shim folder
     stub("vscode-copilot/copilot-shim", "copilot");
     mkdirSync(join(root, "vscode-copilot-agent"), { recursive: true });
@@ -160,7 +161,7 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
   }
 
   const callsTo = (calls: string[], program: string) => calls.filter((call) => call.startsWith(`${program} `));
-  const systemHasAnAgent = ["/opt/homebrew/bin", "/usr/local/bin"].some((directory) => ["claude", "opencode", "pi", "codex", "copilot", "agy"].some((program) => existsSync(join(directory, program))));
+  const systemHasAnAgent = ["/opt/homebrew/bin", "/usr/local/bin"].some((directory) => ["claude", "opencode", "pi", "codex", "copilot", "agy", "vibe-acp"].some((program) => existsSync(join(directory, program))));
 
   test("on an Apple Silicon Mac it replaces the app in the folder with the latest release's, clears the quarantine and opens it", async () => {
     const machine = machineOf({ os: "Darwin" });
@@ -306,8 +307,8 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
     }
   });
 
-  test("with only pi, only Codex, only Copilot or only Antigravity installed it says nothing about installing an agent", async () => {
-    for (const agent of ["pi", "codex", "copilot", "agy"] as const) {
+  test("with only pi, only Codex, only Copilot, only Antigravity or only Mistral Vibe installed it says nothing about installing an agent", async () => {
+    for (const agent of ["pi", "codex", "copilot", "agy", "vibe-acp"] as const) {
       const result = await install(machineOf({ os: "Linux", arch: "x86_64", agent }));
       expect(result.exitCode).toBe(0);
       expect(result.output).not.toContain("none of them is installed");
@@ -320,7 +321,7 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
     expect(result.output).toContain("none of them is installed");
   });
 
-  test.skipIf(systemHasAnAgent)("without Claude Code, opencode, pi, Codex, Copilot or Antigravity it says how to install Claude Code", async () => {
+  test.skipIf(systemHasAnAgent)("without Claude Code, opencode, pi, Codex, Copilot, Antigravity or Mistral Vibe it says how to install Claude Code", async () => {
     const result = await install(machineOf({ os: "Linux", arch: "x86_64", agent: false }));
     expect(result.exitCode).toBe(0);
     expect(result.output).toContain("curl -fsSL https://claude.ai/install.sh | bash");
@@ -419,13 +420,13 @@ describe.skipIf(process.platform !== "win32")("install.ps1", () => {
   /** PowerShell 7's PSModulePath, under which CI runs the tests, has Windows PowerShell load PowerShell 7's Expand-Archive, which fails there. */
   const NOT_OF_THE_MACHINE = ["PROCESSOR_ARCHITEW6432", "PSMODULEPATH"];
 
-  function windowsMachine({ agent = true, failingInstaller = false, architecture = "AMD64" } = {}) {
+  function windowsMachine({ agent = true, failingInstaller = false, architecture = "AMD64" }: { agent?: boolean | "vibe-acp"; failingInstaller?: boolean; architecture?: string } = {}) {
     const folder = join(windowsRoot, `machine-${++machines}`);
     const [localAppData, temp, profile] = ["local", "temp", "profile"].map((name) => join(folder, name));
     [localAppData, temp, profile].forEach((path) => mkdirSync(path, { recursive: true }));
     if (agent) {
       mkdirSync(join(profile, ".local", "bin"), { recursive: true });
-      writeFileSync(join(profile, ".local", "bin", "claude.exe"), "");
+      writeFileSync(join(profile, ".local", "bin", agent === "vibe-acp" ? "vibe-acp.exe" : "claude.exe"), "");
     }
     const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => !NOT_OF_THE_MACHINE.includes(name.toUpperCase())));
     const environment = {
@@ -456,7 +457,7 @@ describe.skipIf(process.platform !== "win32")("install.ps1", () => {
 
   const startsOf = (machine: ReturnType<typeof windowsMachine>) => readFileSync(join(machine.app, "bin", "starts.log"), "utf8").trim().split("\n");
   const setupsLeftIn = (temp: string) => readdirSync(temp).filter((name) => name.startsWith("mirador-install-"));
-  const windowsHasAnAgent = ["claude", "opencode", "pi", "codex", "copilot", "agy"].some((program) => Bun.which(program) !== null);
+  const windowsHasAnAgent = ["claude", "opencode", "pi", "codex", "copilot", "agy", "vibe-acp"].some((program) => Bun.which(program) !== null);
 
   test(
     "runs the release's installer, which closes itself once it has installed and started the app, and leaves nothing behind",
@@ -534,7 +535,17 @@ describe.skipIf(process.platform !== "win32")("install.ps1", () => {
   );
 
   test.skipIf(windowsHasAnAgent)(
-    "without Claude Code, opencode, pi, Codex, Copilot or Antigravity it says how to install Claude Code",
+    "with only Mistral Vibe installed it says nothing about installing an agent",
+    async () => {
+      const result = await installOnWindows(windowsMachine({ agent: "vibe-acp" }));
+      expect(result.output).toContain("Mirador is starting.");
+      expect(result.output).not.toContain("none of them is installed");
+    },
+    INSTALLER_TIMEOUT,
+  );
+
+  test.skipIf(windowsHasAnAgent)(
+    "without Claude Code, opencode, pi, Codex, Copilot, Antigravity or Mistral Vibe it says how to install Claude Code",
     async () => {
       const result = await installOnWindows(windowsMachine({ agent: false }));
       expect(result.output).toContain("Mirador is starting.");

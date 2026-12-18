@@ -1,4 +1,4 @@
-import { RequestError, type SystemPrompt } from "@agentclientprotocol/sdk/unstable";
+import { RequestError, type ContentBlock, type SystemPrompt } from "@agentclientprotocol/sdk/unstable";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { HostProblemError } from "../../shared/host-problems.ts";
@@ -16,6 +16,7 @@ import { claudeCommand, claudeProgramMissing, findClaudeProgram, isClaudeScript,
 import { NO_PROTECTIONS, SETTING_SOURCES, type ClaudeProtections, type SettingSource } from "./claude-protections.ts";
 import { findAntigravity } from "./antigravity-program.ts";
 import { findCopilot } from "./copilot-program.ts";
+import { findVibeAcp } from "./vibe-program.ts";
 import { CODEX_ROOMS_WORKSPACE_SYSTEM_PROMPT } from "./rooms-workspace-codex.ts";
 import { agentEnvironment } from "./environment.ts";
 import type { HarnessSpec } from "./harness.ts";
@@ -54,6 +55,12 @@ function opencodeCommand(environment?: Record<string, string>): string[] {
   return [executable, "acp"];
 }
 
+function vibeCommand(environment: Record<string, string>): string[] {
+  const executable = environment.VIBE_ACP_PATH || findVibeAcp(environment.PATH);
+  if (!executable) throw new HostProblemError({ code: "vibe-not-installed" });
+  return [executable];
+}
+
 /** Copilot asks permission for MCP tools, so the canvas tools that only show things in Mirador are allowed up front, as Claude Code's allowedTools are. */
 const copilotCommand = (environment: Record<string, string>): string[] => [
   environment.COPILOT_PATH!,
@@ -71,6 +78,7 @@ export function installedHarnesses(claudeProgramSetting: string): HarnessId[] {
     codex: () => findCodex(),
     copilot: () => findCopilot(currentPath()),
     antigravity: () => findAntigravity(currentPath()),
+    vibe: () => findVibeAcp(currentPath()),
   };
   return harnessIds.filter((harness) => programOf[harness]() !== null);
 }
@@ -82,6 +90,7 @@ const commandFor: Record<HarnessId, (environment: Record<string, string>) => str
   codex: () => [process.execPath, codexAcpEntry()],
   copilot: copilotCommand,
   antigravity: (environment) => [environment.AGY_PATH!, "acp"],
+  vibe: vibeCommand,
 };
 
 const AUTH_REQUIRED_CODE = RequestError.authRequired().code;
@@ -102,6 +111,7 @@ const loginCommandFor: Record<HarnessId, (environment: Record<string, string>, p
   codex: (environment, pageOnHost) => [environment.CODEX_PATH!, "login", ...(pageOnHost ? [] : ["--device-auth"])],
   copilot: (environment) => [environment.COPILOT_PATH!, "login"],
   antigravity: (environment) => [environment.AGY_PATH!],
+  vibe: (environment) => [...vibeCommand(environment), "--setup"],
 };
 
 /** The program of its own the agent runs, which its version and updater are of; opencode is its agent process itself. */
@@ -113,6 +123,7 @@ export function agentProgramOf({ id, command, environment }: Pick<HarnessSpec, "
     codex: () => environment.CODEX_PATH,
     copilot: () => environment.COPILOT_PATH,
     antigravity: () => environment.AGY_PATH,
+    vibe: () => environment.VIBE_ACP_PATH || command?.[0],
   };
   return programOf[id]() || null;
 }
@@ -240,6 +251,7 @@ function withBunOnPath(environment: Record<string, string>): Record<string, stri
  */
 export function launchEnvironment(harness: HarnessId, profile: Profile | null, claudeProgramSetting: string, given = allOfIt): Record<string, string> {
   const environment: Record<string, string> = { ...GIT_STATUS_WITHOUT_LOCK, ...profileEnvironment(profile, given) };
+  if (harness === "vibe") return environment;
   if (harness === "opencode") return withCanvasToolsPlugin(environment);
   if (harness === "pi") return piAcpEnvironment(environment);
   if (harness === "codex") return codexAcpEnvironment(environment);
@@ -423,6 +435,22 @@ function canvasPromptAppendix(canvasUse: CanvasUse, canvasAssetsOrigin: string, 
 /** A room's agent is not asked to name its conversation, which only the owner opens, and hears only of plugins enabled for its room. */
 const roomCanvasPromptAppendix = (canvasUse: CanvasUse, canvasAssetsOrigin: string, canvasPlugins = NO_CANVAS_PLUGINS) =>
   canvasPromptParts(canvasUse, canvasAssetsOrigin, canvasPlugins).join("\n\n");
+
+/** Where Vibe's canvas guidance says it comes from, by which Mirador knows it again in a session's replayed history. */
+export const CANVAS_GUIDANCE_URI = "mirador://canvas-guidance";
+
+/**
+ * Vibe keeps ACP's system prompt, its `_meta` and the instructions of MCP servers from its model, so the canvas server's
+ * come with a session's first message as an embedded resource: Vibe hands its model that, yet keeps it out of the
+ * session's title and preview and out of the text it reads slash commands from. Vibe names its conversations itself.
+ */
+export const vibeCanvasGuidance = (canvasUse: CanvasUse, canvasAssetsOrigin: string, canvasPlugins = NO_CANVAS_PLUGINS): ContentBlock => ({
+  type: "resource",
+  resource: { uri: CANVAS_GUIDANCE_URI, mimeType: "text/plain", text: roomCanvasPromptAppendix(canvasUse, canvasAssetsOrigin, canvasPlugins) },
+  _meta: { automatic: true },
+});
+
+export const isCanvasGuidance = (content: ContentBlock) => content.type === "resource" && content.resource.uri === CANVAS_GUIDANCE_URI;
 
 const canvasPromptParts = (canvasUse: CanvasUse, canvasAssetsOrigin: string, canvasPlugins: CanvasPluginGuidance) => [
   `# Canvas server instructions\n${canvasInstructions(canvasAssetsOrigin, canvasPlugins)}`,

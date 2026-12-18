@@ -3,6 +3,7 @@ import type { Profile } from "../../shared/model.ts";
 import { environmentInRoom, type EnvironmentChoices } from "../../shared/room-agent-setup.ts";
 import {
   modelKeyVariableOf,
+  runsInSandbox,
   sharesKernel,
   signInElsewhere,
   type HeldChangeAnswer,
@@ -102,6 +103,7 @@ export function modelInSandbox(
   { inRoom = false }: { inRoom?: boolean } = {},
 ): ModelInSandbox | { blocker: SandboxBlocker } {
   const { harness, name: agent } = profile;
+  if (!runsInSandbox(harness)) return { blocker: { kind: "agent-kind-coming", agent, harness } };
   if (harness === "claude") {
     const how = signInElsewhere(environment);
     const route = modelRouteOf(environment, roomModel ?? profile.model);

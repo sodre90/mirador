@@ -14,7 +14,7 @@ export const problems: Messages["problems"] = {
     "workspace-sandbox-turned-off": "这个工作区的沙箱在其 Agent 启动时被关闭了：请再次发送你的消息，让它在这台电脑上启动。",
     "sandboxed-agent-here": "Claude Code 自己的面板和登录不会在沙箱中的对话里打开：它们会在这台电脑上、在其 Agent 修改的文件夹里运行 Claude Code。",
     "brought-agent-in-sandboxed-workspace": "带入房间的 Agent 不能在其 Agent 运行于沙箱中的工作区里工作：它会与它们共用那个沙箱。请为它另选一个工作区，或关闭这个工作区的沙箱。",
-    "agent-cannot-work-in-rooms-workspace": "目前只有 Claude Code、pi 和 opencode 的 Agent 能在房间自己的工作区里工作：请选择一个 Claude Code、pi 或 opencode 配置，或你自己的某个工作区。",
+    "agent-cannot-work-in-rooms-workspace": "Mistral Vibe 的 Agent 还不能在房间自己的工作区里工作：请选择其他 Agent 的配置，或你自己的某个工作区。",
     "usage-limit-reached": "已达到 Claude 的用量上限。",
     "conversation-has-no-profile": "此对话没有配置，或其配置已被删除。请在对话顶部选择一个配置。",
     "workspace-gone": "该工作区已不存在。",
@@ -23,6 +23,7 @@ export const problems: Messages["problems"] = {
     "codex-not-installed": "未安装 Codex：PATH 和常用安装目录中都没有 codex 程序。请用 npm install -g @openai/codex 安装。",
     "copilot-not-installed": "未安装 Copilot：PATH 和常用安装目录中都没有 copilot 程序。请用 npm install -g @github/copilot 安装。",
     "antigravity-not-installed": "未安装 Antigravity：PATH 和常用安装目录中都没有 agy 程序。请从 antigravity.google 安装 Antigravity CLI。",
+    "vibe-not-installed": "未安装 Mistral Vibe：PATH 和常用安装目录中都没有 vibe-acp 程序。请用 uv tool install mistral-vibe 安装。",
     "codex-session-held": "另一个 Codex 正占用此会话。请在终端中退出 Codex，然后运行 codex app-server daemon stop（Codex 所运行的守护进程在 Codex 退出后仍会占用该会话），再在这里重新发送你的消息。",
     "pi-not-installed": "未安装 pi：PATH 中没有 pi 程序。请用 npm install -g @earendil-works/pi-coding-agent 安装。",
     "image-missing": "此消息的一张图片丢失了，请重新粘贴。",
@@ -518,7 +519,7 @@ export const problems: Messages["problems"] = {
     "docker-not-rootless": "沙箱需要 rootless 的 Docker，其守护进程以你自己的用户运行：这个 Docker 的守护进程以 root 身份运行。见 docs.docker.com/engine/security/rootless。",
     "turned-off": "这个 Mirador 关闭了沙箱。",
   },
-  sandboxAgentKindComing: (agent: string) => `${agent} 还不能在沙箱中运行：沙箱目前只运行 Claude Code 和 pi Agent，其他类型即将支持。`,
+  sandboxAgentKindComing: (agent: string) => `${agent} 还不能在沙箱中运行：沙箱目前只运行 Claude Code、pi、opencode、Codex、Copilot 和 Antigravity 的 Agent。`,
   sandboxPiModelElsewhere: {
     "no-default-model": (agent: string) =>
       `${agent} 的 pi 没有在 settings.json 中指定默认模型，所以 Mirador 不知道要为它访问哪个模型。`,

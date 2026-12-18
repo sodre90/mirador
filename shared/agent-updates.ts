@@ -1,7 +1,7 @@
 import type { HarnessId } from "./model.ts";
 
-/** The agents whose own program Mirador can tell the version of and run the updater of; Copilot's updater is not known. */
-export type UpdatableHarness = Exclude<HarnessId, "copilot">;
+/** The agents whose own program Mirador can tell the version of and run the updater of; Copilot's and Vibe's updaters are not wired up. */
+export type UpdatableHarness = Exclude<HarnessId, "copilot" | "vibe">;
 
 export const updatableHarnesses: UpdatableHarness[] = ["claude", "codex", "opencode", "pi", "antigravity"];
 

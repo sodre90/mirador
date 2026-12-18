@@ -88,7 +88,7 @@ export function BringAgentDialog({
             ))}
           </select>
         </label>
-        {profile && !worksThere && <p className="hint">{words.onlyClaudeInRoomsWorkspace}</p>}
+        {profile && !worksThere && <p className="hint">{words.cannotWorkInRoomsWorkspace}</p>}
         <fieldset className="room-field">
           <legend>{words.othersTasks}</legend>
           {OTHERS_TASKS.map((each) => (

@@ -15,14 +15,14 @@ export function sideChatQuestionIn(message: string): string | null {
  * Mirador answers every such question from a side chat with no. opencode's plan mode blocks edits but still runs
  * commands without asking, and pi has no permissions at all.
  */
-const readOnlyModes: Record<HarnessId, string | null> = { claude: "plan", codex: "read-only", antigravity: "plan", opencode: "plan", pi: null, copilot: null };
+const readOnlyModes: Record<HarnessId, string | null> = { claude: "plan", codex: "read-only", antigravity: "plan", opencode: "plan", pi: null, copilot: null, vibe: null };
 
-const holdsSideChatsToReading: Record<HarnessId, boolean> = { claude: true, codex: true, antigravity: true, opencode: false, pi: false, copilot: false };
+const holdsSideChatsToReading: Record<HarnessId, boolean> = { claude: true, codex: true, antigravity: true, opencode: false, pi: false, copilot: false, vibe: false };
 
 export const sideChatModeOf = (harness: HarnessId) => readOnlyModes[harness];
 
 /** Each agent's mode that asks the most and still lets it change files: Claude Code and Antigravity ask before edits there, Codex before it leaves the folder. */
-const fileChangingModes: Record<HarnessId, string | null> = { claude: "default", codex: "workspace-write", antigravity: "default", opencode: null, pi: null, copilot: null };
+const fileChangingModes: Record<HarnessId, string | null> = { claude: "default", codex: "workspace-write", antigravity: "default", opencode: null, pi: null, copilot: null, vibe: null };
 
 export const fileChangingModeOf = (harness: HarnessId) => fileChangingModes[harness];
 

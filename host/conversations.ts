@@ -113,6 +113,7 @@ import {
   CANVAS_SERVER_NAME,
   harnessSpec,
   isAuthRequiredError,
+  isCanvasGuidance,
   launchEnvironment,
   loginCommand,
   profileEnvironment,
@@ -122,6 +123,7 @@ import {
   sessionSystemPrompt,
   settingSourcesLeftOut,
   settingSourcesLoaded,
+  vibeCanvasGuidance,
   withEnvironment,
   type EnvironmentGiven,
 } from "./acp/harnesses.ts";
@@ -140,7 +142,7 @@ import { AGY_IN_VM } from "./sandbox/agent-environment.ts";
 import { agentProgramsInVm, BUN_IN_VM, NODE_IN_VM } from "./sandbox/tools-folder.ts";
 import { environmentForSandbox, modelInSandbox } from "./sandbox/sandbox-control.ts";
 import { SANDBOX_SIGN_IN_COLUMNS, SANDBOX_SIGN_IN_KEY, sandboxSignInCommand, setupTokenCaught } from "./sandbox/sandbox-sign-in.ts";
-import { NO_SANDBOX, ownerKey, type SandboxOwner } from "../shared/sandbox.ts";
+import { NO_SANDBOX, ownerKey, runsInSandbox, type SandboxOwner } from "../shared/sandbox.ts";
 import { awaitsItsInput, ToolCallReportsHeard, withReportedToolCall } from "./acp/reported-tool-call.ts";
 import { canvasToolAskedFor, isPreAllowedCanvasTool } from "./canvas/permission.ts";
 import { ROOM_CANVAS_TOOLS, ROOMS_WORKSPACE_CANVAS_TOOLS } from "./canvas/tool-names.ts";
@@ -163,7 +165,7 @@ import { claudeConfigDir } from "./terminal-sessions.ts";
 import { TerminalWork, updatesAfter } from "./terminal-catch-up.ts";
 import { copilotHomeOf, copilotSessionCredits } from "./copilot-credits.ts";
 import { claudeTranscript, claudeTranscriptEndAt, claudeTranscriptFile, lastAnsweringModel, modelChoiceFor, recordsUserMessage, userMessageTakenInAt } from "./claude-transcript.ts";
-import { claudeTranscriptPaths, codexSessionFile, distinctSessionLaunches, messageSnippetOf, openOpencodeDatabase, opencodeDatabasePath, opencodeHoldsSession, sessionStoreKeyFor } from "./session-transcripts.ts";
+import { claudeTranscriptPaths, codexSessionFile, distinctSessionLaunches, messageSnippetOf, openOpencodeDatabase, opencodeDatabasePath, opencodeHoldsSession, sessionStoreKeyFor, vibeSessionPath } from "./session-transcripts.ts";
 import { UserCommandRunner } from "./user-commands.ts";
 import { AgentReleases } from "./agent-updates.ts";
 import { isUpdatableHarness, type UpdatableHarness } from "../shared/agent-updates.ts";
@@ -484,6 +486,8 @@ interface Runtime {
   sideChatAccessToTell?: SideChatAccess;
   /** A room's agent on a new session after an earlier one, which lost all it was told in the room: its next prompt tells it again. */
   roomContextLost?: boolean;
+  /** A Vibe session not yet told how to use the canvas: its next prompt that is no slash command carries the canvas guidance. */
+  owesCanvasGuidance?: boolean;
   /** Surviving commands or background tasks from before a host or agent-process restart, told ahead of the next prompt so the agent does not start duplicates. */
   restartContext?: RestartBackgroundContext;
   /** The latest permission request still reading the files it would edit; the next one shows after it. */
@@ -552,6 +556,10 @@ const SESSION_STATE_UPDATES = new Set<acp.SessionUpdate["sessionUpdate"]>(["avai
 
 /** Antigravity sends the whole history again on session/resume, as on session/load, so its sessions reopen by a load whose replay is left out. */
 const replaysHistoryOnResume = (harness: HarnessId) => harness === "antigravity";
+/** Vibe's sessions reopen by loading, whose history shows whether the session holds the canvas guidance; a resume shows none. */
+const reopensByLoading = (harness: HarnessId) => harness === "vibe";
+const holdsCanvasGuidance = (history: acp.SessionNotification[]) =>
+  history.some(({ update }) => update.sessionUpdate === "user_message_chunk" && isCanvasGuidance(update.content));
 
 /**
  * Claude Code reads the files named with an @ in the last block of a prompt, wherever they lie, into it without asking:
@@ -564,7 +572,7 @@ const readsFilesNamedInLastBlock = (harness: HarnessId) => harness === "claude";
  * conversation's session. opencode reads them once per process, so a /reload starts that again, as it does Antigravity's,
  * which serves only its own conversation.
  */
-const readsSettingsPerSession = (harness: HarnessId) => harness === "claude" || harness === "pi" || harness === "codex" || harness === "copilot";
+const readsSettingsPerSession = (harness: HarnessId) => harness === "claude" || harness === "pi" || harness === "codex" || harness === "copilot" || harness === "vibe";
 
 /** claude-agent-acp and pi-acp start the agent's own program for each session; the other agents run one for all of theirs. */
 const startsItsProgramPerSession = (harness: HarnessId) => harness === "claude" || harness === "pi";
@@ -577,6 +585,7 @@ const WORKS_FREELY_MODES: Record<HarnessId, string | null> = {
   opencode: null,
   pi: null,
   copilot: null,
+  vibe: null,
 };
 
 /**
@@ -1766,10 +1775,11 @@ export class ConversationService {
     const capabilities = (await harness.start()).agentCapabilities;
     const sessionRequest = await this.sessionRequest(sideChatId);
     const copied = parent?.acpSessionId && capabilities?.sessionCapabilities?.fork && capabilities.loadSession && this.canFork(parentId) ? parent.acpSessionId : null;
-    const { sessionId, configOptions } = copied ? await this.sideChatCopyOf(harness, copied, sessionRequest) : await harness.newSession(sessionRequest);
+    const { sessionId, configOptions, history } = copied ? await this.sideChatCopyOf(harness, copied, sessionRequest) : { ...(await harness.newSession(sessionRequest)), history: [] };
     this.closeSessionIfConversationDeleted(sideChatId, harness, sessionId);
     this.muteNotifier(sideChat, sessionId);
     this.bindSession(sideChatId, sessionId, configOptions);
+    runtime.owesCanvasGuidance = sideChat.harness === "vibe" && !holdsCanvasGuidance(history);
     const modelAndEffort = (parent?.configOptions ?? []).filter(({ category }) => category === "model" || category === "thought_level");
     await this.restoreConfigChoices(sideChatId, sessionId, modelAndEffort);
     await this.applySideChatMode(sideChatId, sessionId);
@@ -1784,11 +1794,12 @@ export class ConversationService {
     return { conversation: parent ? conversationAsText(this.store.listEvents(parent.id)) : "" };
   }
 
-  /** The agent's copy of the session, opened without replaying the history the side chat doesn't show. */
+  /** The agent's copy of the session, opened without showing the side chat the history it replays, which tells what the copy holds. */
   private async sideChatCopyOf(harness: HarnessProcess, sessionId: string, sessionRequest: Awaited<ReturnType<ConversationService["sessionRequest"]>>) {
     const { sessionId: copyId } = await harness.forkSession({ sessionId, cwd: sessionRequest.cwd });
-    const { configOptions } = await this.loadWithoutReplay(harness, copyId, sessionRequest, []);
-    return { sessionId: copyId, configOptions };
+    const history: acp.SessionNotification[] = [];
+    const { configOptions } = await this.loadWithoutReplay(harness, copyId, sessionRequest, history);
+    return { sessionId: copyId, configOptions, history };
   }
 
   /**
@@ -3029,7 +3040,14 @@ export class ConversationService {
         const reintroducedToTheRoom = this.takeRoomContextLost(runtime) && turnSeq !== undefined;
         const sent = reintroducedToTheRoom ? this.roomRules.reintroduced(conversationId, turnSeq, text) : text;
         const handover = reintroducedToTheRoom ? [] : this.handoverWords(conversationId, turnSeq);
-        const prompt = [...this.takeSideChatWords(conversationId), ...handover, ...this.takeRestartWords(conversationId), ...(await this.promptContent(conversationId, withNotes(notes, sent), imageIds))];
+        const canvasGuidance = this.canvasGuidanceOwed(conversationId, text);
+        const prompt = [
+          ...this.takeSideChatWords(conversationId),
+          ...handover,
+          ...this.takeRestartWords(conversationId),
+          ...(await this.promptContent(conversationId, withNotes(notes, sent), imageIds)),
+          ...canvasGuidance,
+        ];
         const conversationBeforePrompt = this.store.findConversation(conversationId);
         if (!conversationBeforePrompt) return;
         const harness = this.harnessFor(conversationBeforePrompt);
@@ -3038,6 +3056,7 @@ export class ConversationService {
         const answered = harness.prompt(sessionId, prompt);
         if (turn.stoppedBeforePrompt) this.cancel(conversationId).catch((error) => console.error(`stopping the turn of conversation ${conversationId} failed:`, error));
         response = await answered;
+        if (canvasGuidance.length > 0) runtime.owesCanvasGuidance = undefined;
         this.showHeldBackReply(conversationId);
         const conversation = this.store.findConversation(conversationId);
         if (conversation) {
@@ -4492,7 +4511,7 @@ export class ConversationService {
     const capabilities = await this.startedFor(conversationId, harness);
     const sessionRequest = await this.sessionRequest(conversationId);
 
-    const canResume = Boolean(capabilities.agentCapabilities?.sessionCapabilities?.resume) && !replaysHistoryOnResume(conversation.harness);
+    const canResume = Boolean(capabilities.agentCapabilities?.sessionCapabilities?.resume) && !replaysHistoryOnResume(conversation.harness) && !reopensByLoading(conversation.harness);
     const canLoad = Boolean(capabilities.agentCapabilities?.loadSession);
     if (conversation.acpSessionId && (canResume || canLoad) && this.agentHasRecorded(conversationId) && setupKept) {
       try {
@@ -4504,6 +4523,7 @@ export class ConversationService {
           : await this.loadWithoutReplay(harness, conversation.acpSessionId, sessionRequest, replay);
         this.assertRoomsWorkspaceModel(conversation, harness, conversation.acpSessionId, resumed);
         this.bindSession(conversationId, conversation.acpSessionId, resumed.configOptions);
+        runtime.owesCanvasGuidance = conversation.harness === "vibe" && !holdsCanvasGuidance(replay);
         replay.filter(({ update }) => SESSION_STATE_UPDATES.has(update.sessionUpdate)).forEach((notification) => this.handleSessionUpdate(notification));
         if (applyProfile) await this.applyProfileModel(conversationId, conversation.acpSessionId, Date.now() + this.startChoicesTimeoutMs);
         await this.restoreConfigChoices(
@@ -4533,6 +4553,7 @@ export class ConversationService {
     this.assertRoomsWorkspaceModel(conversation, harness, created.sessionId, created);
     this.muteNotifier(conversation, created.sessionId);
     this.bindSession(conversationId, created.sessionId, created.configOptions);
+    runtime.owesCanvasGuidance = conversation.harness === "vibe";
     runtime.roomContextLost = Boolean(conversation.roomId) && (!isFirstSession || this.contextClearedBefore(conversationId) || this.startedANewSessionBefore(conversationId));
     if (conversation.sideChatOf && this.owesSideChatBrief(conversationId)) runtime.sideChatHandover = this.sideChatHandoverFor(conversation);
     const applyingProfile = isFirstSession || applyProfile;
@@ -4713,6 +4734,7 @@ export class ConversationService {
     this.closeSessionIfConversationDeleted(conversationId, harness, loadedId);
     this.assertRoomsWorkspaceModel(conversation, harness, loadedId, loaded);
     this.bindSession(conversationId, loadedId, loaded.configOptions);
+    this.runtime(conversationId).owesCanvasGuidance = conversation.harness === "vibe" && !holdsCanvasGuidance(replay);
     replay.forEach((notification) => this.handleSessionUpdate(notification));
     this.store.setPendingAdoption(conversationId, null);
     if (applyProfile) await this.applyProfileModel(conversationId, loadedId, Date.now() + this.startChoicesTimeoutMs);
@@ -4881,6 +4903,7 @@ export class ConversationService {
     if (harness === "pi") return "pi";
     const sandbox = this.sandboxOf(conversation);
     if (sandbox) {
+      if (!runsInSandbox(harness)) return null;
       if (harness === "claude") return sessionStoreKeyFor("claude", { CLAUDE_CONFIG_DIR: sandboxConfigFolder(this.config.dataDir, sandbox.owner, "claude") });
       const folder = sandboxConfigFolder(this.config.dataDir, sandbox.owner, harness, profile?.id);
       if (harness === "opencode") return sessionStoreKeyFor("opencode", { XDG_DATA_HOME: join(folder, "data") });
@@ -4938,6 +4961,10 @@ export class ConversationService {
     if (harness === "copilot") return existsSync(join(copilotHomeOf(environment), "session-state", sessionId, "events.jsonl"));
     if (harness === "antigravity") {
       const path = antigravityTranscriptPath(antigravityAppDataDir(environment), sessionId);
+      return path !== null && existsSync(path);
+    }
+    if (harness === "vibe") {
+      const path = vibeSessionPath(environment, sessionId);
       return path !== null && existsSync(path);
     }
     return false;
@@ -5417,6 +5444,7 @@ export class ConversationService {
     }
     if (fromHarness && this.runtimes.get(conversationId)?.harness !== fromHarness) return;
     const update = notification.update;
+    if (update.sessionUpdate === "user_message_chunk" && isCanvasGuidance(update.content)) return;
     const finishedToolCall = toolCallFinishedBy(update);
     if (finishedToolCall) this.toolCallFinished(conversationId, finishedToolCall, { cutShortByStop: this.runtimes.get(conversationId)?.turn?.stoppedToCarryOn === true });
     this.followSubagentTask(conversationId, update);
@@ -5950,6 +5978,12 @@ export class ConversationService {
     const lost = runtime.roomContextLost === true;
     runtime.roomContextLost = undefined;
     return lost;
+  }
+
+  /** The canvas guidance a Vibe session is owed, which goes with its next message that Vibe won't take for a slash command. */
+  private canvasGuidanceOwed(conversationId: string, text: string): acp.ContentBlock[] {
+    if (!this.runtime(conversationId).owesCanvasGuidance || this.get(conversationId).harness !== "vibe" || text.trimStart().startsWith("/")) return [];
+    return [vibeCanvasGuidance(this.store.canvasUse(), this.config.canvasAssetsOrigin, this.canvasPlugins(conversationId))];
   }
 
   /** What a side chat's agent hears ahead of a message that starts a turn: its brief with the first question, later what it was switched to since it last heard. */

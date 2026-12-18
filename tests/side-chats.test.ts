@@ -86,16 +86,18 @@ describe("what a side chat's agent hears first", () => {
 
 describe("read-only", () => {
   test("is a mode of each agent that has one, and is promised only where the agent enforces it", () => {
-    expect([sideChatModeOf("claude"), sideChatModeOf("codex"), sideChatModeOf("antigravity"), sideChatModeOf("opencode"), sideChatModeOf("pi")]).toEqual([
+    expect([sideChatModeOf("claude"), sideChatModeOf("codex"), sideChatModeOf("antigravity"), sideChatModeOf("opencode"), sideChatModeOf("pi"), sideChatModeOf("vibe")]).toEqual([
       "plan",
       "read-only",
       "plan",
       "plan",
       null,
+      null,
     ]);
     expect(sideChatIsReadOnly({ harness: "claude" })).toBe(true);
     expect(sideChatIsReadOnly({ harness: "opencode" })).toBe(false);
     expect(sideChatIsReadOnly({ harness: "pi" })).toBe(false);
+    expect(sideChatIsReadOnly({ harness: "vibe" })).toBe(false);
   });
 
   test("is not promised to a side chat that Settings or its workspace let change files", () => {
@@ -128,6 +130,7 @@ describe("whether a new side chat may change files", () => {
   test("can be switched only where an agent can be held to reading, outside rooms", () => {
     expect(sideChatAccessIsAChoice(ownConversation)).toBe(true);
     expect(sideChatAccessIsAChoice({ ...ownConversation, harness: "opencode" })).toBe(false);
+    expect(sideChatAccessIsAChoice({ ...ownConversation, harness: "vibe" })).toBe(false);
     expect(sideChatAccessIsAChoice({ ...ownConversation, roomId: "room" })).toBe(false);
     expect(sideChatAccessIsAChoice({ ...ownConversation, broughtIntoRoom: true })).toBe(false);
   });
@@ -139,7 +142,7 @@ describe("whether a new side chat may change files", () => {
   });
 
   test("is no choice on agents that can't be held to reading, whose side chats can change files anyway", () => {
-    expect((["claude", "codex", "antigravity", "opencode", "pi", "copilot"] as const).filter(canHoldSideChatsToReading)).toEqual(["claude", "codex", "antigravity"]);
+    expect((["claude", "codex", "antigravity", "opencode", "pi", "copilot", "vibe"] as const).filter(canHoldSideChatsToReading)).toEqual(["claude", "codex", "antigravity"]);
     expect(sideChatMayChangeFiles({ ...lettingChanges, parent: { ...ownConversation, harness: "opencode" } })).toBe(false);
     expect(sideChatIsReadOnly({ harness: "pi", sideChatMayChangeFiles: true })).toBe(false);
   });

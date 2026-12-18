@@ -237,7 +237,7 @@ export const rooms = {
     "Guests give the agents no tasks, but what they write reaches the agents with the next task, marked as a guest's. Turned off, no agent reads it, whether a task waits for you or not.",
   actsUnasked: "Can act without asking",
   actsUnaskedHint:
-    "Not every agent can be held to asking in a room: Codex reads any file on this computer unasked, opencode and pi may run tools unasked, and Copilot has no per-read asking lockdown on this computer. Let only people you trust give such an agent tasks.",
+    "Not every agent can be held to asking in a room: Codex reads any file on this computer unasked, opencode and pi may run tools unasked, and Copilot and Mistral Vibe have no per-read asking lockdown on this computer. Let only people you trust give such an agent tasks.",
   profileValues: "Values from its profile",
   profileValuesGiven: (given: number, all: number) => `${given} of ${all} profile values`,
   profileSetsNoValues: "Its profile sets no values",
@@ -721,7 +721,7 @@ export const rooms = {
   roomsWorkspaceOf: (machine: string) => `The room's workspace, on ${machine}`,
   roomsWorkspaceShort: "room's workspace",
   broughtAgentPlace: (agent: string, place: string) => `${agent} (${place})`,
-  onlyClaudeInRoomsWorkspace: "Only Claude Code, pi and opencode profiles can work in the room's workspace so far.",
+  cannotWorkInRoomsWorkspace: "Mistral Vibe profiles can't work in the room's workspace yet.",
   bringIntoWorkspaceMeaning: [
     "The agent runs on this computer, on its profile's model and account, and has nothing else of this computer: no files, no commands, and none of your Claude Code settings, hooks, MCP servers, CLAUDE.md or memory. Once let into the room's workspace, its reasoning, steps and workspace calls show in its thread in the room for those who read the agents' work, and stay in Its work beside the room here too.",
     "Claude Code itself tells the agent your account's email address, which system this computer runs and where that folder is, with your user name in its path, so the room may learn these.",

@@ -46,6 +46,9 @@ COPILOT_GITHUB_TOKEN=$(op read op://vault/copilot/token)`,
 AGY_LLM_GATEWAY_URL=http://localhost:8080
 AGY_LLM_GATEWAY_WIRE_PROTOCOL=openai
 AGY_LLM_GATEWAY_API_KEY=$(security find-generic-password -s gateway -w)`,
+  vibe: `VIBE_HOME=/Users/you/.vibe-work
+MISTRAL_API_KEY=$(security find-generic-password -s mistral -w)
+VIBE_AUTH_MECHANISM=api_key`,
 };
 
 function useSaveProfile(onSaved: (profileId: string) => void) {
