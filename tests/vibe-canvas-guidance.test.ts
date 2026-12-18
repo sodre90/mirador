@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk";
+import { RequestError } from "@agentclientprotocol/sdk/unstable";
 import { CANVAS_GUIDANCE_URI, vibeCanvasGuidance } from "../host/acp/harnesses.ts";
 import { canvasInstructions, namesItsOwnConversation, titleGuidance } from "../host/canvas/guidance.ts";
 import { loadConfig } from "../host/config.ts";
@@ -47,7 +48,12 @@ function storeWith(harness: HarnessId) {
 function hostOn(
   store: Store,
   harness: HarnessId,
-  { replay = () => [], failFirstPrompt = false, histories = new Map() }: { replay?: Replay; failFirstPrompt?: boolean; histories?: Histories } = {},
+  {
+    replay = () => [],
+    failFirstPrompt = false,
+    histories = new Map(),
+    forkError,
+  }: { replay?: Replay; failFirstPrompt?: boolean; histories?: Histories; forkError?: Error } = {},
 ) {
   const dataDir = join(scratch, crypto.randomUUID());
   mkdirSync(dataDir, { recursive: true });
@@ -66,23 +72,34 @@ function hostOn(
     mcpServer: (conversationId: string) => { type: "http"; name: string; url: string; headers: [] };
   };
   internal.mcpServer = () => ({ type: "http", name: "canvas", url: "http://127.0.0.1:1/mcp", headers: [] });
-  const calls = { newSession: 0, resumed: [] as string[], loaded: [] as string[], prompts: [] as acp.ContentBlock[][] };
+  const calls = { newSession: 0, resumed: [] as string[], loaded: [] as string[], closed: [] as string[], forks: [] as { sessionId: string; mcpServers?: unknown[] }[], prompts: [] as acp.ContentBlock[][] };
+  const open = new Set<string>();
   const historyOf = (sessionId: string) => (histories.get(sessionId) ?? []).map((content) => ({ sessionId, update: { sessionUpdate: "user_message_chunk" as const, content } }));
   let promptsToFail = failFirstPrompt ? 1 : 0;
   internal.agentProcesses.set("p1", {
     spec: { id: harness, label: harness, environment: {} },
     start: async () => ({ agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {}, fork: {} } } }),
-    newSession: async () => ({ sessionId: `fresh-${++calls.newSession}`, configOptions: [] }),
+    newSession: async () => {
+      const sessionId = `fresh-${++calls.newSession}`;
+      open.add(sessionId);
+      return { sessionId, configOptions: [] };
+    },
     resumeSession: async ({ sessionId }: { sessionId: string }) => {
       calls.resumed.push(sessionId);
+      open.add(sessionId);
       return { sessionId, configOptions: [] };
     },
     loadSession: async ({ sessionId }: { sessionId: string }) => {
       calls.loaded.push(sessionId);
+      open.add(sessionId);
       [...replay(sessionId), ...historyOf(sessionId)].forEach((notification) => internal.handleSessionUpdate(notification));
       return { configOptions: [] };
     },
-    forkSession: async ({ sessionId }: { sessionId: string }) => {
+    forkSession: async ({ sessionId, mcpServers }: { sessionId: string; mcpServers?: unknown[] }) => {
+      calls.forks.push({ sessionId, mcpServers });
+      if (forkError) throw forkError;
+      if (harness === "vibe" && !open.has(sessionId)) throw new RequestError(-32602, `Session not found: ${sessionId}`, { session_id: sessionId });
+      open.add(`${sessionId}-fork`);
       histories.set(`${sessionId}-fork`, [...(histories.get(sessionId) ?? [])]);
       return { sessionId: `${sessionId}-fork` };
     },
@@ -93,7 +110,10 @@ function hostOn(
       return { stopReason: "end_turn" as const };
     },
     setSessionConfigOption: async () => ({ configOptions: [] }),
-    closeSession: async () => {},
+    closeSession: async (sessionId: string) => {
+      calls.closed.push(sessionId);
+      open.delete(sessionId);
+    },
     stop: async () => {},
   });
   return { conversations, calls };
@@ -201,6 +221,7 @@ test("a side chat on a copy of a Vibe session is told the guidance only when the
     while (calls.prompts.length < 2 && Date.now() < deadline) await Bun.sleep(10);
     expect(calls.prompts).toHaveLength(2);
     expect({ first, owed: guidanceIn(calls.prompts[1]).length }).toEqual({ first, owed });
+    expect(calls.forks.map(({ mcpServers }) => mcpServers)).toEqual([[expect.objectContaining({ name: "canvas" })]]);
   }
 });
 
@@ -225,4 +246,43 @@ test("another agent's prompts carry no Vibe guidance", async () => {
   const conversation = conversations.create("w1");
   await conversations.prompt(conversation.id, "Hello");
   expect(guidanceIn(calls.prompts[0])).toEqual([]);
+});
+
+test("a Vibe session left behind by a host restart is opened to be forked into a side chat or a fork, and closed again", async () => {
+  const store = storeWith("vibe");
+  const histories: Histories = new Map();
+  const before = hostOn(store, "vibe", { histories });
+  const conversation = before.conversations.create("w1");
+  await before.conversations.prompt(conversation.id, "Draw the architecture");
+
+  const after = hostOn(store, "vibe", { histories });
+  after.conversations.startSideChat(conversation.id, "What does it do?");
+  const deadline = Date.now() + 5_000;
+  while (after.calls.prompts.length < 1 && Date.now() < deadline) await Bun.sleep(10);
+  expect(after.calls.loaded).toEqual(["fresh-1", "fresh-1-fork"]);
+  expect(after.calls.closed).toContain("fresh-1");
+  expect(after.calls.newSession).toBe(0);
+  expect(guidanceIn(after.calls.prompts[0])).toEqual([]);
+
+  const forked = after.conversations.fork(conversation.id);
+  await after.conversations.prompt(forked.id, "Carry on in the fork");
+  expect(after.calls.loaded.filter((id) => id === "fresh-1")).toHaveLength(2);
+  expect(after.conversations.get(forked.id).acpSessionId).toBe("fresh-1-fork");
+  expect(after.calls.newSession).toBe(0);
+});
+
+test("a fork Vibe refuses for another reason than a session not open is refused, and no session is opened or closed for it", async () => {
+  const store = storeWith("vibe");
+  const histories: Histories = new Map();
+  const before = hostOn(store, "vibe", { histories });
+  const conversation = before.conversations.create("w1");
+  await before.conversations.prompt(conversation.id, "Draw the architecture");
+
+  const after = hostOn(store, "vibe", { histories, forkError: new RequestError(-32603, "disk full") });
+  const forked = after.conversations.fork(conversation.id);
+  await after.conversations.prompt(forked.id, "Carry on in the fork");
+  expect(after.calls.forks).toHaveLength(1);
+  expect(after.calls.loaded).toEqual([]);
+  expect(after.calls.closed).toEqual([]);
+  expect(after.calls.prompts).toEqual([]);
 });

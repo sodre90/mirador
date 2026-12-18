@@ -97,6 +97,14 @@ const commandFor: Record<HarnessId, (environment: Record<string, string>) => str
 };
 
 const AUTH_REQUIRED_CODE = RequestError.authRequired().code;
+const INVALID_PARAMS_CODE = RequestError.invalidParams().code;
+
+/** Vibe's answer to a request about a session not open in its process. */
+export const isVibeSessionNotOpen = (error: unknown, sessionId: string) =>
+  typeof error === "object" &&
+  error !== null &&
+  (error as { code?: unknown }).code === INVALID_PARAMS_CODE &&
+  (error as { data?: { session_id?: unknown } }).data?.session_id === sessionId;
 
 /** The agent refuses prompts until the user signs in again. */
 export const isAuthRequiredError = (error: unknown) =>

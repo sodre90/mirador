@@ -117,6 +117,7 @@ import {
   isAuthRequiredError,
   isCanvasGuidance,
   isDeepseekAuthError,
+  isVibeSessionNotOpen,
   launchEnvironment,
   loginCommand,
   profileEnvironment,
@@ -561,6 +562,10 @@ const SESSION_STATE_UPDATES = new Set<acp.SessionUpdate["sessionUpdate"]>(["avai
 const replaysHistoryOnResume = (harness: HarnessId) => harness === "antigravity";
 /** Vibe's sessions reopen by loading, whose history shows whether the session holds the canvas guidance; a resume shows none. */
 const reopensByLoading = (harness: HarnessId) => harness === "vibe";
+/** Vibe forks only a session open in its own process. */
+const forksOnlyOpenSessions = (harness: HarnessId) => harness === "vibe";
+/** Vibe opens a fork with the MCP servers its request names, which a load of the fork after doesn't change. */
+const forkTakesMcpServers = (harness: HarnessId) => harness === "vibe";
 const holdsCanvasGuidance = (history: acp.SessionNotification[]) =>
   history.some(({ update }) => update.sessionUpdate === "user_message_chunk" && isCanvasGuidance(update.content));
 
@@ -1809,7 +1814,11 @@ export class ConversationService {
 
   /** The agent's copy of the session, opened without showing the side chat the history it replays, which tells what the copy holds. */
   private async sideChatCopyOf(harness: HarnessProcess, sessionId: string, sessionRequest: Awaited<ReturnType<ConversationService["sessionRequest"]>>) {
-    const { sessionId: copyId } = await harness.forkSession({ sessionId, cwd: sessionRequest.cwd });
+    const { sessionId: copyId } = await this.forkOfOpened(harness, {
+      sessionId,
+      cwd: sessionRequest.cwd,
+      ...(forkTakesMcpServers(harness.spec.id) && { mcpServers: sessionRequest.mcpServers }),
+    });
     const history: acp.SessionNotification[] = [];
     const { configOptions } = await this.loadWithoutReplay(harness, copyId, sessionRequest, history);
     return { sessionId: copyId, configOptions, history };
@@ -4663,6 +4672,25 @@ export class ConversationService {
   }
 
   /**
+   * A fork of the session. Vibe forks only a session open in its process, which one released or left behind by a host
+   * restart is not: that one is opened just to be forked, by a load without canvas tools whose replay is left out, and
+   * closed again unless a conversation took it up meanwhile.
+   */
+  private async forkOfOpened(harness: HarnessProcess, request: Parameters<HarnessProcess["forkSession"]>[0]) {
+    try {
+      return await harness.forkSession(request);
+    } catch (error) {
+      if (!forksOnlyOpenSessions(harness.spec.id) || !isVibeSessionNotOpen(error, request.sessionId)) throw error;
+      await this.loadWithoutReplay(harness, request.sessionId, { cwd: request.cwd, mcpServers: [] }, []);
+      try {
+        return await harness.forkSession(request);
+      } finally {
+        if (!this.sessions.conversationOf(request.sessionId)) harness.closeSession(request.sessionId).catch(() => {});
+      }
+    }
+  }
+
+  /**
    * An agent reopening a session by loading it replays the whole history, which the transcript already
    * holds; what it sends is kept in `replay`, for the session's state (commands, mode) to be read from once it is bound.
    */
@@ -4722,7 +4750,7 @@ export class ConversationService {
     const sessionRequest = await this.sessionRequest(conversationId);
     const loadedId =
       mode === "fork"
-        ? (await harness.forkSession({ ...sessionRequest, sessionId, ...(forkPoint && { _meta: { ...sessionRequest._meta, ...forkPointMeta(forkPoint.messageId) } }) })).sessionId
+        ? (await this.forkOfOpened(harness, { ...sessionRequest, sessionId, ...(forkPoint && { _meta: { ...sessionRequest._meta, ...forkPointMeta(forkPoint.messageId) } }) })).sessionId
         : sessionId;
     const sourceSessionId = adoption.source?.sessionId ?? sessionId;
     const sourceMode = adoption.source?.mode ?? mode;
