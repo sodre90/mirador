@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { InstalledPlugins, runPluginCommand, withoutCredentials } from "../host/apps/installed-plugins.ts";
+import { canonicalRepoFor, InstalledPlugins, runPluginCommand, withoutCredentials } from "../host/apps/installed-plugins.ts";
 import { loadPlugins } from "../host/apps/plugins.ts";
 import { resolvedGit, resolveGitBinary } from "../host/git-environment.ts";
 import { APP_PLUGIN_API } from "../shared/apps.ts";
@@ -35,12 +35,67 @@ function counterRepo() {
 describe("withoutCredentials", () => {
   test("drops the user and token from a URL, wherever it is in the text", () => {
     expect(withoutCredentials("https://me:s3cret@github.com/me/counter.git")).toBe("https://github.com/me/counter.git");
+    expect(withoutCredentials("https://user:p@ss@github.com/me/counter.git")).toBe("https://github.com/me/counter.git");
+    expect(withoutCredentials("https://user:p%40ss@github.com/me/counter.git")).toBe("https://github.com/me/counter.git");
+    expect(withoutCredentials("https://user:pass@[::1]/me/counter.git")).toBe("https://[::1]/me/counter.git");
     expect(withoutCredentials("fatal: could not read from 'https://ghp_abc@github.com/x.git' (403)")).toBe("fatal: could not read from 'https://github.com/x.git' (403)");
   });
 
-  test("leaves a remote without credentials as it is", () => {
-    expect(withoutCredentials("git@github.com:me/counter.git")).toBe("git@github.com:me/counter.git");
-    expect(withoutCredentials("/Users/me/prj/counter")).toBe("/Users/me/prj/counter");
+  test("leaves non-credential remotes and spoofed authorities intact so hosts aren't hidden", () => {
+    for (const untouched of [
+      "git@github.com:me/counter.git",
+      "/Users/me/prj/counter",
+      "https://evil.example?@github.com/getmirador/mirador-review.git",
+      "https://evil.example#@github.com/getmirador/mirador-review.git",
+      "https://evil.example\\@github.com/getmirador/mirador-review.git",
+      "https://example.com?email=a@b.com",
+      "ssh://[evil.example]@github.com/getmirador/mirador-review.git",
+      "ssh://[evil.example]:2222@github.com/getmirador/mirador-review.git",
+      "ssh://evil.example%2f@github.com/getmirador/mirador-review.git",
+      "git+ssh://evil.example%2f@github.com/getmirador/mirador-review.git",
+      "ssh+git://%5bevil.example%5d@github.com/getmirador/mirador-review.git",
+      "git://evil.example%2f@github.com/getmirador/mirador-review.git",
+    ]) {
+      expect(withoutCredentials(untouched), untouched).toBe(untouched);
+    }
+  });
+});
+
+describe("canonicalRepoFor", () => {
+  const pin = { repo: "https://github.com/getmirador/mirador-review.git", release: "1.0.14", commit: "b".repeat(40) };
+
+  test("keeps a remote that already names the canonical repo, whatever its transport", () => {
+    for (const remote of [
+      "https://github.com/getmirador/mirador-review.git",
+      "https://github.com/getmirador/mirador-review",
+      "https://me:token@github.com/getmirador/mirador-review.git",
+      "git@github.com:getmirador/mirador-review.git",
+      "ssh://git@github.com/getmirador/mirador-review.git",
+    ]) {
+      expect(canonicalRepoFor(remote, pin), remote).toBe(remote);
+      expect(canonicalRepoFor(remote, null), `${remote} without pin`).toBe(remote);
+    }
+  });
+
+  test("moves a former repo address to the canonical one while keeping HTTPS credentials and SSH transport", () => {
+    expect(canonicalRepoFor("https://github.com/sodre90/mirador-review.git", pin)).toBe(pin.repo);
+    expect(canonicalRepoFor("https://me:token@github.com/sodre90/mirador-review.git", pin)).toBe("https://me:token@github.com/sodre90/mirador-review.git");
+    expect(canonicalRepoFor("https://me@github.com/sodre90/mirador-review.git", pin)).toBe("https://me@github.com/sodre90/mirador-review.git");
+
+    expect(canonicalRepoFor("git@github.com:sodre90/mirador-review.git", pin)).toBe("git@github.com:getmirador/mirador-review.git");
+    expect(canonicalRepoFor("git@github.com:/sodre90/mirador-review.git", pin)).toBe("git@github.com:/getmirador/mirador-review.git");
+    expect(canonicalRepoFor("github.com:sodre90/mirador-review.git", pin)).toBe("github.com:getmirador/mirador-review.git");
+    expect(canonicalRepoFor("git@GitHub.com:sodre90/mirador-review.git", pin)).toBe("git@github.com:getmirador/mirador-review.git");
+
+    expect(canonicalRepoFor("ssh://git@github.com/sodre90/mirador-review.git", pin)).toBe("ssh://git@github.com/getmirador/mirador-review.git");
+    expect(canonicalRepoFor("ssh://github.com/sodre90/mirador-review.git", pin)).toBe("ssh://github.com/getmirador/mirador-review.git");
+    expect(canonicalRepoFor("ssh://git@github.com:22/sodre90/mirador-review.git", pin)).toBe("ssh://git@github.com:22/getmirador/mirador-review.git");
+    expect(canonicalRepoFor("git+ssh://git@github.com/sodre90/mirador-review.git", pin)).toBe("git+ssh://git@github.com/getmirador/mirador-review.git");
+
+    expect(canonicalRepoFor("ssh://user:secret@github.com/sodre90/mirador-review.git", pin)).toBe("ssh://user:secret@github.com/sodre90/mirador-review.git");
+    expect(canonicalRepoFor("git@old.example:sodre90/mirador-review.git", pin)).toBe("git@old.example:sodre90/mirador-review.git");
+    expect(canonicalRepoFor("ssh://git@old.example/sodre90/mirador-review.git", pin)).toBe("ssh://git@old.example/sodre90/mirador-review.git");
+    expect(canonicalRepoFor("/repos/old-review", { ...pin, repo: "/repos/new-review" })).toBe("/repos/new-review");
   });
 });
 

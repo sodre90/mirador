@@ -19,13 +19,106 @@ const OUTPUT_SHOWN_CHARACTERS = 4000;
 const WITH_FILES_AS_COMMITTED = "--config=core.autocrlf=false";
 
 /** Text that may hold a remote, as it may be shown: `https://user:token@host/…` loses its user and token. */
-export const withoutCredentials = (text: string) => text.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, "$1");
+export const withoutCredentials = (text: string) =>
+  text.replace(/([a-z][a-z0-9+.-]*:\/\/)([^\s/?#\\[\]'"]+)@/gi, (match, prefix: string, userinfo: string) =>
+    /^git:\/\/$/i.test(prefix) || (/^(?:ssh|git\+ssh|ssh\+git):\/\/$/i.test(prefix) && userinfo.includes("%")) ? match : prefix,
+  );
 
-export const comparableRemote = (remote: string) => withoutCredentials(remote.trim()).replace(/\/+$/, "").replace(/\.git$/, "");
+/** Git's transport dispatch is case-sensitive: uppercase schemes invoke external `git-remote-*` helpers instead. */
+const DEFAULT_PORT = new Map([
+  ["https", "443"],
+  ["ssh", "22"],
+  ["git+ssh", "22"],
+  ["ssh+git", "22"],
+]);
+const URL_SCHEME = /^([a-z][a-z0-9+.-]*):\/\//i;
+const URL_AUTHORITY_AND_PATH = /^(?:([^/?#\\\s@[\]]+)@)?(\[[^[\]/?#\\\s@]+\]|[^/?#\\\s@:[\]]+)(?::(\d+))?\/(.+)$/;
+/** Git's scp-like syntax, `[user@]host:path`, with no slash before the colon; a one-letter host is a Windows drive. */
+const SCP_LIKE_REMOTE = /^(?:([^@:/\\\s[\]]+)@)?(\[[^[\]/?#\\\s@]+\]|[^@:/\\\s[\]]{2,}):(\/?)(.+)$/;
 
-/** The catalog's canonical repo when an official plugin moved from a former address, keeping any credentialed remote as the user gave it. */
-const canonicalRepoFor = (remote: string, pin: PluginPin | null) =>
-  pin && withoutCredentials(remote) === remote && comparableRemote(remote) !== comparableRemote(pin.repo) ? pin.repo : remote;
+type NetworkRemote =
+  | { kind: "https"; userinfo: string | null; host: string; port: string | null; path: string }
+  | { kind: "ssh-url"; scheme: string; userinfo: string | null; host: string; port: string | null; path: string }
+  | { kind: "scp"; user: string | null; host: string; leadingSlash: boolean; path: string };
+
+function parseNetworkRemote(remote: string): NetworkRemote | null {
+  const trimmed = remote.trim();
+  const schemeMatch = trimmed.match(URL_SCHEME);
+  if (schemeMatch) {
+    const scheme = schemeMatch[1]!;
+    if (!DEFAULT_PORT.has(scheme)) return null;
+    const rest = trimmed.slice(schemeMatch[0].length).match(URL_AUTHORITY_AND_PATH);
+    if (!rest) return null;
+    const [, userinfo = null, host, port = null, path] = rest;
+    if (host!.includes("%")) return null;
+    // Git's parse_connect_url percent-decodes ssh URLs before splitting host and path, so `%` in userinfo can smuggle a host.
+    if (scheme !== "https" && userinfo?.includes("%")) return null;
+    return scheme === "https"
+      ? { kind: "https", userinfo, host: host!, port, path: path! }
+      : { kind: "ssh-url", scheme, userinfo, host: host!, port, path: path! };
+  }
+  const scp = trimmed.match(SCP_LIKE_REMOTE);
+  if (!scp) return null;
+  const [, user = null, host, slash, path] = scp;
+  return { kind: "scp", user, host: host!, leadingSlash: slash === "/", path: path! };
+}
+
+const stripGitSuffix = (text: string) => text.replace(/\/+$/, "").replace(/\.git$/, "");
+
+const asciiLower = (text: string) => text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+
+const nonDefaultPort = (remote: NetworkRemote) => {
+  if (remote.kind === "scp" || remote.port === null) return null;
+  const scheme = remote.kind === "https" ? "https" : remote.scheme;
+  return remote.port === DEFAULT_PORT.get(scheme) ? null : remote.port;
+};
+
+const RAW_USERINFO_SCHEMES = new Set(["http", "ftp", "ftps"]);
+
+/** Fallback key for schemes outside https/ssh and local paths; strips only a single clean userinfo on curl schemes so malformed or helper authorities stay distinct. */
+function rawComparable(trimmed: string): string {
+  const schemeMatch = trimmed.match(URL_SCHEME);
+  if (schemeMatch && RAW_USERINFO_SCHEMES.has(schemeMatch[1]!)) {
+    const afterScheme = trimmed.slice(schemeMatch[0].length);
+    const authorityEnd = afterScheme.search(/[/?#\\]/);
+    const authority = authorityEnd === -1 ? afterScheme : afterScheme.slice(0, authorityEnd);
+    const at = authority.indexOf("@");
+    if (at !== -1 && authority.indexOf("@", at + 1) === -1 && !/[\s[\]]/.test(authority.slice(0, at))) {
+      return `raw:${stripGitSuffix(schemeMatch[0] + afterScheme.slice(at + 1))}`;
+    }
+  }
+  return `raw:${stripGitSuffix(trimmed)}`;
+}
+
+/**
+ * Comparable repo identity across https and SSH: `git@host:owner/repo.git`, `ssh://git@host/owner/repo` and
+ * `https://host/owner/repo` are one repo, while other schemes and local paths stay in a separate namespace so they
+ * can't collide with an official repo.
+ */
+export const comparableRemote = (remote: string) => {
+  const parsed = parseNetworkRemote(remote);
+  if (!parsed) return rawComparable(remote.trim());
+  const port = nonDefaultPort(parsed);
+  return `net:${asciiLower(parsed.host)}${port ? `:${port}` : ""}/${stripGitSuffix(parsed.path)}`;
+};
+
+/** The catalog's canonical repo when an official plugin moved from a former address, keeping credentials and SSH transport as the user gave them. */
+export function canonicalRepoFor(remote: string, pin: PluginPin | null): string {
+  if (!pin || comparableRemote(remote) === comparableRemote(pin.repo)) return remote;
+  const parsed = parseNetworkRemote(remote);
+  if (parsed?.kind === "scp" || parsed?.kind === "ssh-url") {
+    const target = parseNetworkRemote(pin.repo);
+    if (!target || asciiLower(target.host) !== asciiLower(parsed.host) || nonDefaultPort(parsed) !== nonDefaultPort(target)) return remote;
+    if (parsed.kind === "scp") {
+      if (target.path.startsWith("/")) return remote;
+      return `${parsed.user ? `${parsed.user}@` : ""}${target.host}:${parsed.leadingSlash ? "/" : ""}${target.path}`;
+    }
+    if (parsed.userinfo?.includes(":")) return remote;
+    return `${parsed.scheme}://${parsed.userinfo ? `${parsed.userinfo}@` : ""}${target.host}${parsed.port ? `:${parsed.port}` : ""}/${target.path}`;
+  }
+  if (parsed?.kind === "https") return parsed.userinfo === null ? pin.repo : remote;
+  return withoutCredentials(remote) === remote ? pin.repo : remote;
+}
 
 const lastPart = (output: string) => (output.length > OUTPUT_SHOWN_CHARACTERS ? `…${output.slice(-OUTPUT_SHOWN_CHARACTERS)}` : output);
 
@@ -164,21 +257,22 @@ async function headInfo(folder: string): Promise<{ head: string; commit: string;
   return head && commit ? { head, commit, subject: subject.trim() } : null;
 }
 
-async function sourceAndHeadOf(folder: string): Promise<{ source: PluginSource; head: string | null }> {
+async function sourceAndHeadOf(folder: string): Promise<{ source: PluginSource; rawRemote: string | null; head: string | null }> {
   if (lstatSync(folder).isSymbolicLink()) {
     const target = resolve(dirname(folder), readlinkSync(folder));
-    return { source: { kind: "linked", target }, head: existsSync(join(folder, ".git")) ? await headOf(folder) : null };
+    return { source: { kind: "linked", target }, rawRemote: null, head: existsSync(join(folder, ".git")) ? await headOf(folder) : null };
   }
-  if (!existsSync(join(folder, ".git"))) return { source: { kind: "folder" }, head: null };
+  if (!existsSync(join(folder, ".git"))) return { source: { kind: "folder" }, rawRemote: null, head: null };
   const [remote, branch, head, release] = await Promise.all([
     gitOutput(folder, ["remote", "get-url", "origin"]),
     gitOutput(folder, ["symbolic-ref", "--quiet", "--short", "HEAD"]),
     headInfo(folder),
     releaseCheckedOut(folder),
   ]);
-  if (!head) return { source: { kind: "folder" }, head: null };
+  if (!head) return { source: { kind: "folder" }, rawRemote: null, head: null };
   return {
     source: { kind: "git", remote: remote && withoutCredentials(remote), branch, release: branch ? null : release, commit: head.commit, subject: head.subject },
+    rawRemote: remote,
     head: head.head,
   };
 }
@@ -316,8 +410,8 @@ const isLink = (folder: string) => lstatSync(folder).isSymbolicLink();
 
 const byTitle = ({ title, folder }: PluginInfo) => title ?? folder;
 
-/** What decides whether a plugin's releases may go in without asking. */
-export type UpdatesByItself = (plugin: Pick<PluginInfo, "folder" | "name" | "source">) => boolean;
+/** What decides whether a plugin's releases may go in without asking, given its raw origin remote. */
+export type UpdatesByItself = (plugin: { folder: string; name: string | null; remote: string | null; atRelease: boolean }) => boolean;
 
 /** The pins of the official plugins: the only release an install or update of one takes, at the only commit it accepts. */
 export interface PluginPins {
@@ -345,6 +439,7 @@ export async function commitsOf(folders: string[]): Promise<Map<string, string>>
 /** A release cloned for an update that may go in without asking, next to the plugin it would replace. */
 export interface ClonedRelease {
   staged: string;
+  remote: string;
   manifest: PluginManifest;
   installed: PluginManifest | null;
   installedCommit: string | null;
@@ -401,8 +496,10 @@ export class InstalledPlugins {
     const [startedBefore, endedBefore] = [this.changesStarted, this.changesEnded];
     const plugins = await Promise.all(
       pluginFolders(this.folder).map(async (folder) => {
-        const { source, head } = await sourceAndHeadOf(folder).catch((): { source: PluginSource; head: null } => ({ source: { kind: "folder" }, head: null }));
-        return this.info(folder, source, head);
+        const { source, rawRemote, head } = await sourceAndHeadOf(folder).catch(
+          (): { source: PluginSource; rawRemote: null; head: null } => ({ source: { kind: "folder" }, rawRemote: null, head: null }),
+        );
+        return this.info(folder, source, rawRemote, head);
       }),
     );
     const changedMeanwhile = this.changesStarted !== startedBefore || this.changesEnded !== endedBefore || this.changesEnded !== this.changesStarted;
@@ -413,7 +510,7 @@ export class InstalledPlugins {
     return plugins.sort((one, other) => byTitle(one).localeCompare(byTitle(other)));
   }
 
-  private async info(folder: string, source: PluginSource, head: string | null): Promise<PluginInfo> {
+  private async info(folder: string, source: PluginSource, rawRemote: string | null, head: string | null): Promise<PluginInfo> {
     const waitsForRestart = this.changed.has(basename(folder));
     const loadedCanvas = this.loadedCanvases.find((canvas) => canvas.folder === folder);
     const { pictures, ...fields } = await manifestFields(folder);
@@ -425,7 +522,9 @@ export class InstalledPlugins {
       ...this.loadProblemOf(folder),
       waitsForRestart,
       tools: loadedCanvas && !waitsForRestart ? toolsOf(loadedCanvas) : [],
-      updatesByItself: source.kind === "git" && this.updatesByItself({ folder: basename(folder), name: fields.name, source }),
+      updatesByItself:
+        source.kind === "git" &&
+        this.updatesByItself({ folder: basename(folder), name: fields.name, remote: rawRemote, atRelease: source.branch === null && source.release !== null }),
       revokedBecause: this.revocations.revocationOf(head),
     };
   }
@@ -661,7 +760,7 @@ export class InstalledPlugins {
     if (followed.branch !== null) throw new HostProblemError({ code: "plugin-has-nothing-to-update-from", folder: folderName });
     const pin = this.pins.ofPlugin({ name: installed?.name ?? null, remote: followed.remote });
     const { staged, manifest, commit } = await this.cloned(canonicalRepoFor(followed.remote, pin), releaseTag(release), pin?.commit ?? null);
-    return { staged, manifest, installed, installedCommit, commit };
+    return { staged, remote: followed.remote, manifest, installed, installedCommit, commit };
   }
 
   /** Builds a clone from cloneRelease where it is. */

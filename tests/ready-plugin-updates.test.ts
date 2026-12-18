@@ -16,6 +16,7 @@ import {
   mayUpdateByItself,
   miradorIdentity,
   miradorUpdated,
+  officialness,
   pinOf,
   pinOfRepo,
   previousFolderOf,
@@ -201,6 +202,97 @@ describe("pins of official plugins", () => {
     expect(pinOfRepo("https://github.com/getmirador/mirador-review", official)).toEqual(expected);
     expect(pinOfRepo("https://github.com/sodre90/mirador-review", official)).toEqual(expected);
     expect(pinOfRepo("https://github.com/someone/mirador-review.git", official)).toBeNull();
+  });
+
+  test("a remote over SSH names the same repo as its https address", () => {
+    const expected = { repo: "https://github.com/getmirador/mirador-review.git", release: "1.0.14", commit: "b".repeat(40) };
+    for (const remote of [
+      "git@github.com:getmirador/mirador-review.git",
+      "git@github.com:/getmirador/mirador-review.git",
+      "github.com:getmirador/mirador-review.git",
+      "git@GitHub.com:getmirador/mirador-review.git/",
+      "git@github.com:getmirador/mirador-review/",
+      "ssh://git@github.com/getmirador/mirador-review",
+      "ssh://git@github.com:22/getmirador/mirador-review.git",
+      "git+ssh://git@github.com/getmirador/mirador-review.git",
+      "ssh+git://git@github.com/getmirador/mirador-review.git",
+      "https://github.com:443/getmirador/mirador-review.git/",
+      "https://GitHub.com/getmirador/mirador-review",
+      "https://user:p%40ss@github.com/getmirador/mirador-review.git",
+      "git@github.com:sodre90/mirador-review.git",
+      "ssh://git@github.com/sodre90/mirador-review.git",
+    ]) {
+      expect(pinOf({ name: "review", remote }, official), remote).toEqual(expected);
+      expect(pinOfRepo(remote, official), remote).toEqual(expected);
+      expect(officialness({ name: "review", remote }, official), remote).toBe("official");
+    }
+    for (const remote of [
+      "git@github.com:someone/mirador-review.git",
+      "git@gitlab.com:getmirador/mirador-review.git",
+      "ssh://git@github.com:2222/getmirador/mirador-review",
+      "https://github.com:22/getmirador/mirador-review.git",
+      "ssh://git@github.com:443/getmirador/mirador-review.git",
+      "evil.example:x@github.com:getmirador/mirador-review.git",
+      "[evil.example]:x@github.com:getmirador/mirador-review.git",
+      "[evil.example]@github.com:getmirador/mirador-review.git",
+      "ssh://[evil.example]@github.com/getmirador/mirador-review.git",
+      "ssh://[evil.example]:2222@github.com/getmirador/mirador-review.git",
+      "ssh://[evil.example]github.com/getmirador/mirador-review.git",
+      "ssh://evil.example%2f@github.com/getmirador/mirador-review.git",
+      "git+ssh://evil.example%2f@github.com/getmirador/mirador-review.git",
+      "ssh+git://%5bevil.example%5d@github.com/getmirador/mirador-review.git",
+      "ssh://evil.example%3a2222%2f@github.com/getmirador/mirador-review.git",
+      "a@b@github.com:getmirador/mirador-review.git",
+      "https://a@b@github.com/getmirador/mirador-review.git",
+      "ssh://a@b@github.com/getmirador/mirador-review.git",
+      "https://evil.example?@github.com/getmirador/mirador-review.git",
+      "https://evil.example#@github.com/getmirador/mirador-review.git",
+      "https://evil.example\\@github.com/getmirador/mirador-review.git",
+      "github.com/getmirador/mirador-review",
+      "github.com/getmirador/mirador-review.git",
+      "http://github.com/getmirador/mirador-review.git",
+      "git://github.com/getmirador/mirador-review.git",
+      "file://github.com/getmirador/mirador-review.git",
+      "custom-helper://github.com/getmirador/mirador-review.git",
+      "SSH://git@github.com/getmirador/mirador-review.git",
+      "GIT+SSH://git@github.com/getmirador/mirador-review.git",
+      "SSH+GIT://git@github.com/getmirador/mirador-review.git",
+      "HTTPS://github.com/getmirador/mirador-review.git",
+      "toString://github.com/getmirador/mirador-review.git",
+    ]) {
+      expect(pinOfRepo(remote, official), remote).toBeNull();
+      expect(officialness({ name: "review", remote }, official), remote).toBe("name-only");
+    }
+  });
+
+  test("bracketed IPv6 remotes match across https and SSH", () => {
+    const ipv6 = [{ name: "review", repo: "https://[::1]/getmirador/mirador-review.git", release: "1.0.0", commit: "e".repeat(40) }];
+    const expected = { repo: "https://[::1]/getmirador/mirador-review.git", release: "1.0.0", commit: "e".repeat(40) };
+    expect(pinOfRepo("git@[::1]:getmirador/mirador-review.git", ipv6)).toEqual(expected);
+    expect(pinOfRepo("ssh://git@[::1]/getmirador/mirador-review", ipv6)).toEqual(expected);
+    expect(pinOfRepo("ssh://git@[::1]extra/getmirador/mirador-review", ipv6)).toBeNull();
+  });
+
+  test("a local path or non-https/ssh scheme stays in its own namespace without authority spoofing", () => {
+    const local = [
+      { name: "counter", repo: "C:/repos/counter", release: "1.0.0", commit: "d".repeat(40) },
+      { name: "win", repo: "C:\\repos\\win", release: "1.0.0", commit: "d".repeat(40) },
+      { name: "posix", repo: "/repos/posix", release: "1.0.0", commit: "d".repeat(40) },
+      { name: "plain", repo: "http://host/repo", release: "1.0.0", commit: "d".repeat(40) },
+      { name: "gitproto", repo: "git://host/repo.git", release: "1.0.0", commit: "d".repeat(40) },
+      { name: "bb", repo: "https://bitbucket.org/org/repo.git", release: "1.0.0", commit: "d".repeat(40) },
+    ];
+    expect(pinOfRepo("C:/repos/counter.git", local)).toEqual({ repo: "C:/repos/counter", release: "1.0.0", commit: "d".repeat(40) });
+    expect(pinOfRepo("C:/repos/other", local)).toBeNull();
+    expect(pinOfRepo("/repos/counter", local)).toBeNull();
+    expect(pinOfRepo("C:\\repos\\win.git", local)).toEqual({ repo: "C:\\repos\\win", release: "1.0.0", commit: "d".repeat(40) });
+    expect(pinOfRepo("file:///repos/posix", local)).toBeNull();
+    expect(pinOfRepo("http://me:tok@host/repo.git", local)).toEqual({ repo: "http://host/repo", release: "1.0.0", commit: "d".repeat(40) });
+    expect(pinOfRepo("http://evil.example\\@host/repo", local)).toBeNull();
+    expect(pinOfRepo("http://a@b@host/repo", local)).toBeNull();
+    expect(pinOfRepo("http://[evil.example]@host/repo", local)).toBeNull();
+    expect(pinOfRepo("git://evil.example%2f@host/repo.git", local)).toBeNull();
+    expect(pinOfRepo("git@bitbuc\u212Aet.org:org/repo.git", local)).toBeNull();
   });
 });
 
@@ -811,5 +903,39 @@ describe("ready plugin updates", () => {
     const { applied, plugins: afterStart } = await restarted(pluginsFolder, store, NONE_REVOKED, official);
     expect(applied).toMatchObject([{ folder: "counter", from: "1.0.0", to: "1.0.1" }]);
     expect((await afterStart.list())[0]).toMatchObject({ version: "1.0.1", updatesByItself: true, source: { kind: "git", remote: newRepo } });
+  });
+
+  test("a spoofed remote never looks official to updatesByItself or prepare even when withoutCredentials alters it", async () => {
+    const repo = counterRepo("spoofed-remote");
+    const pluginsFolder = join(root, "spoofed-remote", "plugins");
+    mkdirSync(pluginsFolder, { recursive: true });
+    const store = new Store(":memory:");
+    store.setPluginUpdateMode("any-restart");
+    const plugins = new InstalledPlugins(pluginsFolder, []);
+    const official: OfficialPlugin[] = [{ name: "counter", repo: "https://github.com/getmirador/mirador-counter.git", release: "1.0.0", commit: git(repo, "rev-parse", "HEAD") }];
+    const ready = new ReadyPluginUpdates(pluginsFolder, plugins, store, () => official);
+    plugins.decidesUpdatesByItselfWith(ready.updatesByItself);
+    plugins.followsPinsWith(ready.pins);
+    await plugins.add(repo, null);
+
+    const installedFolder = join(pluginsFolder, "counter");
+    const listed = (await plugins.list())[0]!;
+    const from = listed.source.kind === "git" ? listed.source.commit : "";
+    for (const spoofed of [
+      "https://evil.example\\@github.com/getmirador/mirador-counter.git",
+      "https://a@b@github.com/getmirador/mirador-counter.git",
+      "ssh://a@b@github.com/getmirador/mirador-counter.git",
+      "ssh://[evil.example]@github.com/getmirador/mirador-counter.git",
+      "ssh://evil.example%2f@github.com/getmirador/mirador-counter.git",
+    ]) {
+      git(installedFolder, "remote", "set-url", "origin", spoofed);
+      ready.forget("counter");
+      expect((await plugins.list())[0]?.updatesByItself, spoofed).toBe(false);
+      store.setPluginUpdatesByItself("counter", true);
+      const found = [{ folder: "counter", title: "Counter", from, release: "1.0.1", commits: [], rollsBack: false, ready: false, heldBack: null }];
+      expect(ready.marked(found), `${spoofed} before prepare`).toMatchObject([{ folder: "counter", ready: false, heldBack: null }]);
+      await ready.prepare(found);
+      expect(ready.marked(found), spoofed).toMatchObject([{ folder: "counter", ready: false, heldBack: "remote-changed" }]);
+    }
   });
 });

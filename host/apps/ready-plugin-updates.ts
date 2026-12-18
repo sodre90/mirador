@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import type { AppliedPluginUpdate, PluginInfo, PluginManifest, PluginUpdate, PluginUpdateHeldBack, PluginUpdateMode } from "../../shared/apps.ts";
+import type { AppliedPluginUpdate, PluginManifest, PluginUpdate, PluginUpdateHeldBack, PluginUpdateMode } from "../../shared/apps.ts";
 import { HostProblemError } from "../../shared/host-problems.ts";
 import { isNewerVersion } from "../../shared/newer-version.ts";
 import { MIRADOR_VERSION } from "../../shared/version.ts";
@@ -265,10 +265,6 @@ interface Status {
   heldBack: PluginUpdateHeldBack | null;
 }
 
-const remoteOf = ({ source }: Pick<PluginInfo, "source">) => (source.kind === "git" ? source.remote : null);
-
-const isAtRelease = ({ source }: Pick<PluginInfo, "source">) => source.kind === "git" && source.branch === null && source.release !== null;
-
 /**
  * Prepares the releases the host finds for the plugins that may update by themselves: clones and builds each in the
  * ready folder, where it waits for a start the mode says, or notes why it waits for the user instead. A rollback from
@@ -310,8 +306,7 @@ export class ReadyPluginUpdates {
     ofRepo: (url) => pinOfRepo(url, this.official()),
   };
 
-  readonly updatesByItself: UpdatesByItself = (plugin) =>
-    mayUpdateByItself({ folder: plugin.folder, name: plugin.name, remote: remoteOf(plugin), atRelease: isAtRelease(plugin) }, this.store.pluginUpdatesByItself(), this.official());
+  readonly updatesByItself: UpdatesByItself = (plugin) => mayUpdateByItself(plugin, this.store.pluginUpdatesByItself(), this.official());
 
   get appliedAtStart(): AppliedPluginUpdate[] {
     return this.applied;
@@ -374,7 +369,8 @@ export class ReadyPluginUpdates {
       }
       const known = this.statuses.get(update.folder);
       if (known && known.release === update.release && (known.heldBack !== "build-failed" || this.buildRetryStillWaits(update))) continue;
-      const decided = { release: update.release, undone: this.store.pluginUpdatesUndone()[update.folder], didntLoad: this.store.pluginUpdatesThatDidntLoad()[update.folder], name: plugin.name, remote: remoteOf(plugin), official: this.official() };
+      const remote = await gitOutput(join(this.pluginsFolder, plugin.folder), ["remote", "get-url", "origin"]);
+      const decided = { release: update.release, undone: this.store.pluginUpdatesUndone()[update.folder], didntLoad: this.store.pluginUpdatesThatDidntLoad()[update.folder], name: plugin.name, remote, official: this.official() };
       const heldBack = heldBackBecause(decided);
       if (heldBack || decided.release === null) {
         this.setStatus(update.folder, { release: update.release, heldBack });
@@ -397,7 +393,7 @@ export class ReadyPluginUpdates {
     try {
       const fitsThePlugin = cloned.installedCommit?.startsWith(update.from) && isNewerVersion(release, cloned.installed?.version ?? "");
       if (!fitsThePlugin) return;
-      let heldBack = heldBackBecause({ ...decided, installed: cloned.installed, update: cloned.manifest });
+      let heldBack = heldBackBecause({ ...decided, remote: cloned.remote, installed: cloned.installed, update: cloned.manifest });
       if (!heldBack) {
         await this.plugins.buildClone(cloned.staged, cloned.manifest).catch((error) => {
           console.warn(`building ${release} of the ${update.folder} plugin failed, so it waits for you: ${messageOf(error)}`);
