@@ -119,6 +119,8 @@ const PROFILE_ENVIRONMENT = [
   "COPILOT_PATH=/copilot",
   "GH_TOKEN=gh",
   "AGY_PATH=/agy",
+  "DSH_PATH=/dsh",
+  "DEEPSEEK_API_KEY=sk-deepseek",
   "AWS_REGION=eu-west-1",
   "LANG=fr_FR.UTF-8",
   "DEPLOY_TOKEN=deploy",
@@ -131,12 +133,13 @@ const givenTo = (harness: Profile["harness"], text = PROFILE_ENVIRONMENT, chosen
 describe("which of its profile's environment values a room's agent gets", () => {
   test("by default, the basics and only those its kind reads for its program, settings, model and sign-in", () => {
     expect(givenTo("claude")).toEqual(["ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "ENABLE_TOOL_SEARCH", "LANG"]);
-    expect(givenTo("opencode")).toEqual(["ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENCODE_CONFIG_CONTENT", "LANG"]);
-    expect(givenTo("pi")).toEqual(["ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "PI_ACP_PI_COMMAND", "LANG"]);
+    expect(givenTo("opencode")).toEqual(["ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENCODE_CONFIG_CONTENT", "DEEPSEEK_API_KEY", "LANG"]);
+    expect(givenTo("pi")).toEqual(["ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "PI_ACP_PI_COMMAND", "DEEPSEEK_API_KEY", "LANG"]);
     expect(givenTo("codex")).toEqual(["OPENAI_API_KEY", "CODEX_PATH", "LANG"]);
     expect(givenTo("copilot")).toEqual(["COPILOT_PATH", "GH_TOKEN", "LANG"]);
     expect(givenTo("antigravity")).toEqual(["AGY_PATH", "LANG"]);
     expect(givenTo("vibe", `${PROFILE_ENVIRONMENT}\nMISTRAL_API_KEY=m\nVIBE_ACP_PATH=/vibe-acp`)).toEqual(["LANG", "MISTRAL_API_KEY", "VIBE_ACP_PATH"]);
+    expect(givenTo("deepseek")).toEqual(["ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "DSH_PATH", "DEEPSEEK_API_KEY", "LANG"]);
   });
 
   test("not by default the keys that manage a whole account, nor the Codex companion's own", () => {
@@ -156,6 +159,7 @@ describe("which of its profile's environment values a room's agent gets", () => 
       copilot: "COPILOT_HOME=/copilot\nCOPILOT_GITHUB_TOKEN=t",
       antigravity: "AGY_LLM_GATEWAY_URL=http://localhost:8080\nAGY_LLM_GATEWAY_WIRE_PROTOCOL=openai\nAGY_LLM_GATEWAY_API_KEY=k",
       vibe: "VIBE_HOME=/vibe\nMISTRAL_API_KEY=k\nVIBE_AUTH_MECHANISM=api_key",
+      deepseek: "DSH_HOME=/dsh\nDEEPSEEK_API_KEY=sk-deepseek",
     } as const;
     for (const [harness, text] of Object.entries(examples) as [Profile["harness"], string][]) {
       expect({ harness, left: profileVariablesInRoom(kindOf(harness), text, {}).filter(({ given }) => !given) }).toEqual({ harness, left: [] });
@@ -291,7 +295,7 @@ describe("a room's agent's process environment", () => {
 
   test("holds none of this computer's keys that manage a whole account, nor the Codex companion's own", () => {
     const host = { ...HOST, OPENAI_ADMIN_KEY: "host-admin", ANTHROPIC_ADMIN_KEY: "host-admin", CODEX_COMPANION_SESSION_ID: "host-session" };
-    for (const harness of ["claude", "codex", "opencode", "pi", "copilot", "antigravity", "vibe"] as const) expect(inRoom(harness, "", NOTHING_CHOSEN, host)).toEqual(inRoom(harness));
+    for (const harness of ["claude", "codex", "opencode", "pi", "copilot", "antigravity", "vibe", "deepseek"] as const) expect(inRoom(harness, "", NOTHING_CHOSEN, host)).toEqual(inRoom(harness));
   });
 
   test("holds Windows' basics, named in any case", () => {
@@ -383,7 +387,7 @@ describe("a room's agent's process environment", () => {
 });
 
 test("a room's agent of a kind the host can't hold to asking is told apart from one it can", () => {
-  expect((["claude", "antigravity", "codex", "opencode", "pi", "copilot", "vibe"] as const).filter(heldToAskingInRooms)).toEqual(["claude", "antigravity"]);
+  expect((["claude", "antigravity", "codex", "opencode", "pi", "copilot", "vibe", "deepseek"] as const).filter(heldToAskingInRooms)).toEqual(["claude", "antigravity"]);
 });
 
 test("Antigravity's room environment gives its gateway, Gemini API and GCP variables by default", () => {

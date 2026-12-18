@@ -48,6 +48,7 @@ test.skipIf(process.platform === "win32")("each program the profiles run is list
     profileOf("home codex", "codex", `CODEX_PATH=${codex}`),
     profileOf("old codex", "codex", `CODEX_PATH=${otherCodex}`),
     profileOf("copilot", "copilot", `COPILOT_PATH=${codex}`),
+    profileOf("deepseek", "deepseek", `DSH_PATH=${codex}`),
     profileOf("claude profile", "claude", `CLAUDE_CODE_EXECUTABLE=${claude}`),
     profileOf("vibe profile", "vibe", "VIBE_ACP_PATH=/opt/vibe-acp"),
   ];

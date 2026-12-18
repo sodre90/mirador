@@ -32,6 +32,7 @@ export const problems = {
     "copilot-not-installed": "Copilot is not installed: no copilot executable on PATH or in its usual install directories. Install it with npm install -g @github/copilot.",
     "antigravity-not-installed": "Antigravity is not installed: no agy executable on PATH or in its usual install directories. Install the Antigravity CLI from antigravity.google.",
     "vibe-not-installed": "Mistral Vibe is not installed: no vibe-acp executable on PATH or in its usual install directories. Install it with uv tool install mistral-vibe.",
+    "deepseek-not-installed": "DeepSeek Harness is not installed: no dsh executable on PATH or in its usual install directories. Install it with npm install -g @deepseek-ai/dsh@latest.",
     "codex-session-held": "Another Codex holds this session. Quit Codex in the terminal, then run codex app-server daemon stop (the daemon Codex runs on keeps holding the session after Codex quits) and send your message here again.",
     "pi-not-installed": "pi is not installed: no pi executable on PATH. Install it with npm install -g @earendil-works/pi-coding-agent.",
     "image-missing": "An image of this message is missing; paste it again.",
@@ -251,6 +252,12 @@ export const problems = {
     `Claude Code cannot start from ${program}: Windows cannot run a .cmd or .bat wrapper here. Use claude.exe or a .js file in Settings › Host instead.`,
   claudeProgramTooOld: (program: string, version: string, oldest: string) =>
     `Claude Code ${version} (${program}) is too old: Mirador needs ${oldest} or newer. Update it with \`claude update\`, or set a newer claude in Settings › Host.`,
+  deepseekNeedsNewerNode: (version?: string) =>
+    `DeepSeek Harness needs Node 24 or later${version ? ` (found ${version})` : ""}: its dsh launcher exited without output.`,
+  deepseekRoomUnconfined: (plugins: string[]) =>
+    plugins.length > 0
+      ? `DeepSeek Harness could not be confined to the room's workspace: unexpected plugins are enabled (${plugins.join(", ")}).`
+      : "DeepSeek Harness could not be confined to the room's workspace: its resolved configuration could not be verified.",
   claudeNotInstalled: (installFolders: string, installCommand: string) =>
     `Claude Code is not installed: no claude on PATH or in ${installFolders}. Install it with \`${installCommand}\`, or set its path in Settings › Host.`,
   profileEnvironmentInvalid: (profile: string, errors: string) => `Profile "${profile}" has an invalid environment: ${errors}`,

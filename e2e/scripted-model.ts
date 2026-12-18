@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { findAntigravity } from "../host/acp/antigravity-program.ts";
 import { findCopilot } from "../host/acp/copilot-program.ts";
+import { findDeepseek, isDeepseekRunnable } from "../host/acp/deepseek-program.ts";
 import { foldersOnPath, programIn } from "./test-host.ts";
 
 type ChatMessage = { role: string; content?: string | { type: string; text?: string }[] | null };
@@ -83,6 +84,10 @@ function antigravitySubagentMessage(message: ChatMessage | undefined): { sender:
 /** Antigravity may follow the user's message with a notice of its own, such as that a restart stopped its background tasks. */
 const isAntigravityNotice = (message: ChatMessage) =>
   message.role === "user" && textOf(message).includes("<SYSTEM_MESSAGE>") && !textOf(message).includes("<USER_REQUEST>") && antigravitySubagentMessage(message) === null;
+
+/** DeepSeek Harness appends `<system-reminder>…</system-reminder>` user messages (skills, workspace, approval policy) after the user's prompt. */
+const isDeepseekReminder = (message: ChatMessage) =>
+  message.role === "user" && /^<system-reminder>[\s\S]*<\/system-reminder>$/.test(textOf(message).trim());
 
 /** Antigravity refuses a run_command or MCP tool call without `toolSummary`; its own subagent tools don't take it. */
 function withAntigravityToolSummary(request: ChatRequest, reply: Reply): Reply {
@@ -224,7 +229,7 @@ export class ScriptedModel {
 
   private scriptedReply(request: ChatRequest): Reply {
     const tools = (request.tools ?? []).map(({ function: { name } }) => name);
-    const last = request.messages.findLast((message) => !isAntigravityNotice(message));
+    const last = request.messages.findLast((message) => !isAntigravityNotice(message) && !isDeepseekReminder(message));
     if (tools.length === 0) return { text: titleFor(last) };
     const isAntigravitySubagent =
       tools.includes("send_message") && !request.messages.some((message) => message.role === "user" && textOf(message).includes("<USER_REQUEST>"));
@@ -489,4 +494,51 @@ export function scriptedAntigravityEnvironment(model: ScriptedModel, root: strin
   const home = join(root, "antigravity-home");
   mkdirSync(home, { recursive: true });
   return [`HOME=${home}`, `AGY_LLM_GATEWAY_URL=${model.url.replace(/\/v1$/, "")}`, "AGY_LLM_GATEWAY_WIRE_PROTOCOL=openai", "AGY_LLM_GATEWAY_API_KEY=unused"].join("\n");
+}
+
+/** The DeepSeek Harness CLI, `dsh`, from `DSH_PATH` or PATH, when runnable on this Node (24+); null otherwise. */
+export function deepseekProgram() {
+  const explicit = process.env.DSH_PATH?.trim();
+  const candidate = explicit && existsSync(explicit) ? explicit : findDeepseek(process.env.PATH);
+  return candidate && isDeepseekRunnable(candidate) ? candidate : null;
+}
+
+/**
+ * A profile environment that points DeepSeek Harness at the scripted model through its built-in `llm-pi-ai` provider,
+ * needing no DeepSeek API key, and keeps profiles, credentials, sessions and shared agents under `root`.
+ */
+export function scriptedDeepseekEnvironment(model: ScriptedModel, root: string) {
+  const dshHome = join(root, "deepseek-home");
+  const agentsHome = join(root, "deepseek-agents");
+  const profileDir = join(dshHome, "profiles", "acp");
+  mkdirSync(profileDir, { recursive: true });
+  mkdirSync(agentsHome, { recursive: true });
+  writeFileSync(
+    join(profileDir, "package.json"),
+    `${JSON.stringify({ name: "dsh-profile-acp", private: true, dsh: { profile: { bundles: ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-acp-app"] } } }, null, 2)}\n`,
+  );
+  const patch = [
+    {
+      id: "llm-pi-ai",
+      config: {
+        providers: {
+          e2e: {
+            apiKeyEnv: "SCRIPTED_API_KEY",
+            api: "openai-completions",
+            baseURL: model.url,
+            models: [{ id: "scripted", name: "Scripted", contextWindow: 128_000 }],
+          },
+        },
+      },
+    },
+    { id: "acp", config: { provider: "e2e", model: "scripted" } },
+  ];
+  writeFileSync(join(profileDir, "cordis.patch.yml"), `${JSON.stringify(patch, null, 2)}\n`);
+  return [
+    `DSH_HOME=${dshHome}`,
+    `DSH_AGENTS_HOME=${agentsHome}`,
+    "SCRIPTED_API_KEY=unused",
+    "DSH_TELEMETRY_DISABLED=1",
+    ...(process.env.DSH_PATH?.trim() ? [`DSH_PATH=${process.env.DSH_PATH.trim()}`] : []),
+  ].join("\n");
 }

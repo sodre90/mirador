@@ -17,6 +17,7 @@ import { NO_PROTECTIONS, SETTING_SOURCES, type ClaudeProtections, type SettingSo
 import { findAntigravity } from "./antigravity-program.ts";
 import { findCopilot } from "./copilot-program.ts";
 import { findVibeAcp } from "./vibe-program.ts";
+import { findDeepseek, runDeepseekCommand } from "./deepseek-program.ts";
 import { CODEX_ROOMS_WORKSPACE_SYSTEM_PROMPT } from "./rooms-workspace-codex.ts";
 import { agentEnvironment } from "./environment.ts";
 import type { HarnessSpec } from "./harness.ts";
@@ -79,6 +80,7 @@ export function installedHarnesses(claudeProgramSetting: string): HarnessId[] {
     copilot: () => findCopilot(currentPath()),
     antigravity: () => findAntigravity(currentPath()),
     vibe: () => findVibeAcp(currentPath()),
+    deepseek: () => findDeepseek(currentPath()),
   };
   return harnessIds.filter((harness) => programOf[harness]() !== null);
 }
@@ -91,6 +93,7 @@ const commandFor: Record<HarnessId, (environment: Record<string, string>) => str
   copilot: copilotCommand,
   antigravity: (environment) => [environment.AGY_PATH!, "acp"],
   vibe: vibeCommand,
+  deepseek: (environment) => [environment.DSH_PATH!, "--profile", "acp"],
 };
 
 const AUTH_REQUIRED_CODE = RequestError.authRequired().code;
@@ -98,6 +101,26 @@ const AUTH_REQUIRED_CODE = RequestError.authRequired().code;
 /** The agent refuses prompts until the user signs in again. */
 export const isAuthRequiredError = (error: unknown) =>
   typeof error === "object" && error !== null && (error as { code?: unknown }).code === AUTH_REQUIRED_CODE;
+
+const DEEPSEEK_AUTH_ERROR =
+  /Sign in to DeepSeek to use the account provider|llm-deepseek: no API key for provider route|the API key resolved from \S+ is |ACCOUNT_SIGN_IN_REQUIRED|ACCOUNT_TOKEN_INVALID|MISSING_CREDENTIAL|\bstatus(?:\s+code)?\s*401\b|\bHTTP\s*401\b|\bAuthentication Fails\b/i;
+
+/** Whether a DeepSeek Harness prompt failure indicates missing or rejected credentials (dsh-acp advertises no authMethods). */
+export const isDeepseekAuthError = (message: string) => DEEPSEEK_AUTH_ERROR.test(message);
+
+/**
+ * Refuses to spawn `dsh` when its launcher exits 0 with no output — the silent failure mode on Node < 24,
+ * where `import.meta.main` in `dsh`'s `lib/bin.js` is undefined.
+ */
+export async function refuseUnrunnableDeepseek(environment: Record<string, string>) {
+  const program = environment.DSH_PATH;
+  if (!program) return;
+  const { status, stdout, stderr } = await runDeepseekCommand(program, ["--version"], environment, 5_000);
+  if (status !== 0 || stdout.trim() !== "" || stderr.trim() !== "") return;
+  const nodeRun = await runDeepseekCommand("node", ["--version"], environment, 3_000);
+  const version = nodeRun.status === 0 ? nodeRun.stdout.trim().split("\n")[0] || undefined : undefined;
+  throw new HostProblemError({ code: "deepseek-needs-newer-node", ...(version && { version }) });
+}
 
 /**
  * Each harness's own sign-in, run by the program the agent runs, so it signs in that installation. Codex's browser
@@ -112,6 +135,7 @@ const loginCommandFor: Record<HarnessId, (environment: Record<string, string>, p
   copilot: (environment) => [environment.COPILOT_PATH!, "login"],
   antigravity: (environment) => [environment.AGY_PATH!],
   vibe: (environment) => [...vibeCommand(environment), "--setup"],
+  deepseek: (environment, pageOnHost) => [environment.DSH_PATH!, "web", ...(pageOnHost ? [] : ["--no-open"])],
 };
 
 /** The program of its own the agent runs, which its version and updater are of; opencode is its agent process itself. */
@@ -124,6 +148,7 @@ export function agentProgramOf({ id, command, environment }: Pick<HarnessSpec, "
     copilot: () => environment.COPILOT_PATH,
     antigravity: () => environment.AGY_PATH,
     vibe: () => environment.VIBE_ACP_PATH || command?.[0],
+    deepseek: () => environment.DSH_PATH,
   };
   return programOf[id]() || null;
 }
@@ -193,6 +218,7 @@ export function harnessSpec(profile: Profile, claudeProgramSetting: string, give
     }),
     prelaunch: profile.prelaunch,
     ...(harness === "claude" && { checkProgram: refuseTooOldClaudeCode }),
+    ...(harness === "deepseek" && { checkProgram: refuseUnrunnableDeepseek }),
   };
 }
 
@@ -257,6 +283,7 @@ export function launchEnvironment(harness: HarnessId, profile: Profile | null, c
   if (harness === "codex") return codexAcpEnvironment(environment);
   if (harness === "copilot") return copilotEnvironment(environment);
   if (harness === "antigravity") return antigravityEnvironment(environment);
+  if (harness === "deepseek") return deepseekEnvironment(environment);
   if (environment.CLAUDE_CODE_EXECUTABLE) {
     const executable = environment.CLAUDE_CODE_EXECUTABLE;
     if (isWindowsBatchFile(executable)) {
@@ -307,6 +334,14 @@ function antigravityEnvironment(environment: Record<string, string>): Record<str
   const program = findAntigravity(environment.PATH);
   if (!program) throw new HostProblemError({ code: "antigravity-not-installed" });
   return { ...environment, AGY_PATH: program };
+}
+
+/** DeepSeek Harness runs the `dsh` in DSH_PATH, else the one on the profile's PATH, as Antigravity does AGY_PATH. */
+function deepseekEnvironment(environment: Record<string, string>): Record<string, string> {
+  if (environment.DSH_PATH) return environment;
+  const program = findDeepseek(environment.PATH);
+  if (!program) throw new HostProblemError({ code: "deepseek-not-installed" });
+  return { ...environment, DSH_PATH: program };
 }
 
 /** An agent process's environment of the host's and its profile's: the profile's on top of all the host's, or only what a room gives its agent. */

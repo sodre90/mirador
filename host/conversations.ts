@@ -6,6 +6,8 @@ import { worksInRoomsWorkspaces } from "../shared/brought-agents.ts";
 import { antigravityRoomCommand, antigravityRoomsWorkspaceCommand, prepareAntigravityRoomDir, prepareAntigravityRoomsWorkspaceDir } from "./acp/rooms-workspace-antigravity.ts";
 import { codexRoomsWorkspaceEnvironment } from "./acp/rooms-workspace-codex.ts";
 import { copilotRoomsWorkspaceCommand, copilotRoomsWorkspaceEnvironment } from "./acp/rooms-workspace-copilot.ts";
+import { dshHomeOf } from "./acp/deepseek-program.ts";
+import { deepseekRoomsWorkspaceCommand, prepareDeepseekRoomsWorkspaceDir, verifyDeepseekRoomsWorkspaceConfinement } from "./acp/rooms-workspace-deepseek.ts";
 import { assertOpencodeModelAvailable, OPENCODE_EXPECTED_MODEL_ENV, opencodeRoomsWorkspaceEnvironment } from "./acp/rooms-workspace-opencode.ts";
 import { piRoomsWorkspaceEnvironment } from "./acp/rooms-workspace-pi.ts";
 import type { PluginActivity } from "../shared/canvas-plugins.ts";
@@ -114,6 +116,7 @@ import {
   harnessSpec,
   isAuthRequiredError,
   isCanvasGuidance,
+  isDeepseekAuthError,
   launchEnvironment,
   loginCommand,
   profileEnvironment,
@@ -165,7 +168,7 @@ import { claudeConfigDir } from "./terminal-sessions.ts";
 import { TerminalWork, updatesAfter } from "./terminal-catch-up.ts";
 import { copilotHomeOf, copilotSessionCredits } from "./copilot-credits.ts";
 import { claudeTranscript, claudeTranscriptEndAt, claudeTranscriptFile, lastAnsweringModel, modelChoiceFor, recordsUserMessage, userMessageTakenInAt } from "./claude-transcript.ts";
-import { claudeTranscriptPaths, codexSessionFile, distinctSessionLaunches, messageSnippetOf, openOpencodeDatabase, opencodeDatabasePath, opencodeHoldsSession, sessionStoreKeyFor, vibeSessionPath } from "./session-transcripts.ts";
+import { claudeTranscriptPaths, codexSessionFile, deepseekSessionExists, distinctSessionLaunches, messageSnippetOf, openOpencodeDatabase, opencodeDatabasePath, opencodeHoldsSession, sessionStoreKeyFor, vibeSessionPath } from "./session-transcripts.ts";
 import { UserCommandRunner } from "./user-commands.ts";
 import { AgentReleases } from "./agent-updates.ts";
 import { isUpdatableHarness, type UpdatableHarness } from "../shared/agent-updates.ts";
@@ -569,10 +572,13 @@ const readsFilesNamedInLastBlock = (harness: HarnessId) => harness === "claude";
 
 /**
  * Agents that read their settings, MCP servers among them, anew for each session they open, so a /reload reopens only the
- * conversation's session. opencode reads them once per process, so a /reload starts that again, as it does Antigravity's,
- * which serves only its own conversation.
+ * conversation's session. opencode and DeepSeek Harness read them once per process, so a /reload starts that again, as it
+ * does Antigravity's, which serves only its own conversation.
  */
 const readsSettingsPerSession = (harness: HarnessId) => harness === "claude" || harness === "pi" || harness === "codex" || harness === "copilot" || harness === "vibe";
+
+/** DeepSeek Harness resumes sessions only at their original cwd and advertises no session/load, so a worktree session cannot move to a fresh worktree. */
+const resumesInPlaceOnly = (harness: HarnessId) => harness === "deepseek";
 
 /** claude-agent-acp and pi-acp start the agent's own program for each session; the other agents run one for all of theirs. */
 const startsItsProgramPerSession = (harness: HarnessId) => harness === "claude" || harness === "pi";
@@ -586,6 +592,7 @@ const WORKS_FREELY_MODES: Record<HarnessId, string | null> = {
   pi: null,
   copilot: null,
   vibe: null,
+  deepseek: null,
 };
 
 /**
@@ -1566,6 +1573,7 @@ export class ConversationService {
     const harness = this.harnessFor(launch);
     const capabilities = await harness.start();
     if (!capabilities.agentCapabilities?.sessionCapabilities?.list) throw new HostProblemError({ code: "agent-cannot-list-sessions", agent: harness.spec.label });
+    const canLoad = Boolean(capabilities.agentCapabilities?.loadSession);
     const conversations = this.store.listConversations().filter((conversation) => conversation.harness === harness.spec.id);
     const conversationIdBySession = new Map<string, string>();
     const heldElsewhere = new Set<string>();
@@ -1590,6 +1598,7 @@ export class ConversationService {
         if (seenSessions.has(session.sessionId) || heldElsewhere.has(session.sessionId)) continue;
         const inWorktree = isInWorktreesDirectory(session.cwd, worktreesDir);
         if (session.cwd !== directory && !inWorktree) continue;
+        if (inWorktree && !canLoad && !conversationIdBySession.has(session.sessionId)) continue;
         seenSessions.add(session.sessionId);
         sessions.push(externalSession(session, conversationIdBySession, launch, inWorktree));
       }
@@ -1604,13 +1613,17 @@ export class ConversationService {
 
   /**
    * Continues (or forks) a session started elsewhere, e.g. in a terminal or a deleted worktree, replaying its history
-   * into the conversation. A session that ran in a worktree gets a fresh worktree of its own; one from the project
-   * folder stays there. A sandboxed workspace's agents keep their sessions in its sandbox, which holds none from this
-   * computer.
+   * into the conversation when the agent supports `session/load` (agents that only support `session/resume`, such as
+   * DeepSeek Harness, continue in the project folder without replaying earlier turns). A session that ran in a worktree
+   * gets a fresh worktree of its own when the agent can load it there; one from the project folder stays there. A
+   * sandboxed workspace's agents keep their sessions in its sandbox, which holds none from this computer.
    */
   async adopt(workspaceId: string, launch: Launch, session: Pick<ExternalSession, "sessionId" | "title" | "inWorktree">, mode: AdoptMode): Promise<Conversation> {
     await this.sandboxSettingsSaved(workspaceId);
     this.refuseSessionsFromThisComputerIn(workspaceId);
+    if (session.inWorktree && resumesInPlaceOnly(launch.harness)) {
+      throw new HostProblemError({ code: "agent-cannot-load-sessions", agent: harnessLabels[launch.harness] });
+    }
     if (this.sessionHeldOutsideWorkspace(workspaceId, launch.harness, session.sessionId)) {
       throw new HostProblemError({ code: "session-already-open" });
     }
@@ -4687,8 +4700,10 @@ export class ConversationService {
   }
 
   /**
-   * Replayed history arrives as session updates during `loadSession`, buffered in `replaysBeingRead` so a failed load
-   * writes no partial events and keeps `pendingAdoption` persisted for retry rather than falling back to a fresh session.
+   * Opens an external session on the agent: through `session/load` (which replays its history, buffered in
+   * `replaysBeingRead` so a failed load writes no partial events), or through `session/resume` when the agent
+   * advertises only resume (which continues the session in place without replaying earlier turns into the timeline).
+   * Keeps `pendingAdoption` persisted for retry on failure rather than falling back to a fresh session.
    */
   private async loadExternalSession(
     conversationId: string,
@@ -4699,8 +4714,10 @@ export class ConversationService {
     const conversation = this.get(conversationId);
     const harness = this.processToOpenOn(conversation);
     const capabilities = await harness.start();
-    if (!capabilities.agentCapabilities?.loadSession) throw new HostProblemError({ code: "agent-cannot-load-sessions", agent: harness.spec.label });
-    if (mode === "fork" && !capabilities.agentCapabilities.sessionCapabilities?.fork) throw new HostProblemError({ code: "agent-cannot-fork-sessions", agent: harness.spec.label });
+    const canLoad = Boolean(capabilities.agentCapabilities?.loadSession);
+    const canResume = Boolean(capabilities.agentCapabilities?.sessionCapabilities?.resume) && !replaysHistoryOnResume(conversation.harness);
+    if (mode === "fork" && !capabilities.agentCapabilities?.sessionCapabilities?.fork) throw new HostProblemError({ code: "agent-cannot-fork-sessions", agent: harness.spec.label });
+    if (!canLoad && (!(mode === "continue" && canResume) || Boolean(conversation.worktree))) throw new HostProblemError({ code: "agent-cannot-load-sessions", agent: harness.spec.label });
     this.setBusy(conversationId, "loading-history");
     const sessionRequest = await this.sessionRequest(conversationId);
     const loadedId =
@@ -4722,9 +4739,11 @@ export class ConversationService {
     this.updatesForUnknownSessions.take(loadedId);
     const replay: acp.SessionNotification[] = [];
     this.replaysBeingRead.set(loadedId, replay);
-    let loaded: acp.LoadSessionResponse;
+    let loaded: { configOptions?: acp.SessionConfigOption[] | null; models?: { currentModelId?: string; availableModels?: { modelId: string }[] } | null };
     try {
-      loaded = await harness.loadSession({ ...sessionRequest, sessionId: loadedId });
+      loaded = canLoad
+        ? await harness.loadSession({ ...sessionRequest, sessionId: loadedId })
+        : await harness.resumeSession({ ...sessionRequest, sessionId: loadedId });
     } catch (error: unknown) {
       this.closeSessionIfConversationDeleted(conversationId, harness, loadedId);
       throw asCodexSessionHeld(error);
@@ -4911,6 +4930,9 @@ export class ConversationService {
       if (harness === "copilot") return sessionStoreKeyFor("copilot", { COPILOT_HOME: folder });
       return `antigravity:${resolve(folder)}`;
     }
+    if (harness === "deepseek" && conversation.worksInRoomsWorkspace) {
+      return `deepseek:${resolve(this.broughtConfigDir("deepseek", conversation, { id: profile?.id ?? "default" }))}`;
+    }
     if (harness === "antigravity" && conversation.worksInRoomsWorkspace) {
       return `antigravity:${resolve(this.broughtConfigDir("antigravity", conversation, { id: profile?.id ?? "default" }))}`;
     }
@@ -4967,6 +4989,7 @@ export class ConversationService {
       const path = vibeSessionPath(environment, sessionId);
       return path !== null && existsSync(path);
     }
+    if (harness === "deepseek") return deepseekSessionExists(dshHomeOf(environment), sessionId);
     return false;
   }
 
@@ -5205,9 +5228,17 @@ export class ConversationService {
     const baseOnThisComputer = withEnvironment(spec, (environment) =>
       lockForRoomsWorkspace({ ...environment, ...this.scriptEnvironmentFor(launch, environment.PATH), ...this.testModelEnvironment(launch) }),
     );
+    const deepseekRoomDir = launch.worksInRoomsWorkspace && profile.harness === "deepseek" ? this.broughtConfigDir("deepseek", launch, profile) : undefined;
+    const checkProgram = deepseekRoomDir
+      ? async (environment: Record<string, string>) => {
+          await baseOnThisComputer.checkProgram?.(environment);
+          await verifyDeepseekRoomsWorkspaceConfinement(environment.DSH_PATH || baseOnThisComputer.command[0]!, deepseekRoomDir, environment);
+        }
+      : baseOnThisComputer.checkProgram;
     const onThisComputer = {
       ...baseOnThisComputer,
       command: this.roomsWorkspaceCommand(launch, profile, baseOnThisComputer.environment, baseOnThisComputer.command),
+      ...(checkProgram && { checkProgram }),
       ...(cwd && { cwd }),
     };
     const mayBeSandboxed =
@@ -5385,6 +5416,10 @@ export class ConversationService {
       const isolatedDir = this.broughtConfigDir("antigravity", launch, profile);
       return (environment) => prepareAntigravityRoomsWorkspaceDir(environment, isolatedDir);
     }
+    if (profile.harness === "deepseek") {
+      const isolatedDir = this.broughtConfigDir("deepseek", launch, profile);
+      return (environment) => prepareDeepseekRoomsWorkspaceDir(environment, isolatedDir);
+    }
     return (environment) => environment;
   }
 
@@ -5395,6 +5430,9 @@ export class ConversationService {
     }
     if (profile.harness === "antigravity") {
       return antigravityRoomsWorkspaceCommand(environment.AGY_PATH || command[0]!, this.broughtConfigDir("antigravity", launch, profile));
+    }
+    if (profile.harness === "deepseek") {
+      return deepseekRoomsWorkspaceCommand(environment.DSH_PATH || command[0]!, this.broughtConfigDir("deepseek", launch, profile));
     }
     return command;
   }
@@ -6269,7 +6307,8 @@ export class ConversationService {
     const conversation = this.store.findConversation(conversationId);
     if (conversation && isUsageLimitError(error, conversation.harness)) return this.recordUsageLimit(conversationId, usageLimitMessage(error), promptSent, spent);
     const failure = { message: errorMessage(error), ...problemOf(error) };
-    this.append(conversationId, { type: "error", ...failure, ...(promptSent && { continuable: true as const }), ...(isAuthRequiredError(error) && { authRequired: true as const }), endsTurn: true, ...spent });
+    const authRequired = isAuthRequiredError(error) || (conversation?.harness === "deepseek" && isDeepseekAuthError(failure.message));
+    this.append(conversationId, { type: "error", ...failure, ...(promptSent && { continuable: true as const }), ...(authRequired && { authRequired: true as const }), endsTurn: true, ...spent });
     return { error: failure.message, ...problemOf(error) };
   }
 

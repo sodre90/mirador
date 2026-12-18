@@ -1,7 +1,9 @@
+import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve, sep } from "node:path";
 import { Database } from "bun:sqlite";
 import type { HarnessId, Launch, Profile } from "../shared/model.ts";
+import { dshHomeOf } from "./acp/deepseek-program.ts";
 import { profileEnvironmentToCome } from "./acp/harnesses.ts";
 import { textOf } from "./claude-transcript.ts";
 
@@ -183,6 +185,41 @@ export function vibeSessionPath(environment: Record<string, string | undefined>,
   return path.startsWith(`${root}${sep}`) ? path : null;
 }
 
+/** Mirrors `@deepseek-ai/dsh-session-persistence-jsonl`'s `encodeSegment` so session lookups never interpolate raw glob patterns. */
+function encodeDeepseekSegment(raw: string): string {
+  if (raw === ".") return "~002E";
+  if (raw === "..") return "~002E~002E";
+  let out = "";
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i);
+    const ch = String.fromCharCode(code);
+    out += ch !== "~" && /^[A-Za-z0-9._-]$/.test(ch) ? ch : `~${code.toString(16).toUpperCase().padStart(4, "0")}`;
+  }
+  return out;
+}
+
+/** Whether DeepSeek Harness keeps a persisted session under `dshHome/sessions/<cwd>/<encodedSessionId>`. */
+export async function deepseekSessionExists(dshHome: string, sessionId: string): Promise<boolean> {
+  if (!sessionId) return false;
+  const folderName = encodeDeepseekSegment(sessionId);
+  const sessionsRoot = join(dshHome, "sessions");
+  try {
+    for (const workspace of readdirSync(sessionsRoot, { withFileTypes: true })) {
+      if (!workspace.isDirectory()) continue;
+      let entries: string[];
+      try {
+        entries = readdirSync(join(sessionsRoot, workspace.name, folderName));
+      } catch {
+        continue;
+      }
+      if (entries.some((name) => name.startsWith("session") && name.includes(".jsonl"))) return true;
+    }
+  } catch {
+    // no sessions directory at all
+  }
+  return false;
+}
+
 /** Where a harness keeps the sessions its agents run with `environment`, as one key for every profile sharing a store. */
 export function sessionStoreKeyFor(harness: HarnessId, environment: Record<string, string | undefined>): string {
   const home = environment.HOME || environment.USERPROFILE || homedir();
@@ -201,6 +238,8 @@ export function sessionStoreKeyFor(harness: HarnessId, environment: Record<strin
       return `antigravity:${resolve(environment.FAKE_AGY_SESSIONS || home)}`;
     case "vibe":
       return `vibe:${resolve(environment.VIBE_HOME || join(home, ".vibe"))}`;
+    case "deepseek":
+      return `deepseek:${dshHomeOf(environment)}`;
   }
 }
 

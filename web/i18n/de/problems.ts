@@ -24,6 +24,7 @@ export const problems: Messages["problems"] = {
     "copilot-not-installed": "Copilot ist nicht installiert: Es gibt kein copilot-Programm im PATH oder in seinen üblichen Installationsordnern. Installiere es mit npm install -g @github/copilot.",
     "antigravity-not-installed": "Antigravity ist nicht installiert: Es gibt kein agy-Programm im PATH oder in seinen üblichen Installationsordnern. Installiere die Antigravity-CLI von antigravity.google.",
     "vibe-not-installed": "Mistral Vibe ist nicht installiert: Es gibt kein vibe-acp-Programm im PATH oder in seinen üblichen Installationsordnern. Installiere es mit uv tool install mistral-vibe.",
+    "deepseek-not-installed": "DeepSeek Harness ist nicht installiert: Es gibt kein dsh-Programm im PATH oder in seinen üblichen Installationsordnern. Installiere es mit npm install -g @deepseek-ai/dsh@latest.",
     "codex-session-held": "Ein anderes Codex hält diese Sitzung. Beende Codex im Terminal, führe dann codex app-server daemon stop aus (der Daemon, auf dem Codex läuft, hält die Sitzung auch nach dem Beenden von Codex weiter) und sende deine Nachricht hier noch einmal.",
     "pi-not-installed": "pi ist nicht installiert: Es gibt kein pi-Programm im PATH. Installiere es mit npm install -g @earendil-works/pi-coding-agent.",
     "image-missing": "Ein Bild dieser Nachricht fehlt; füge es noch einmal ein.",
@@ -243,6 +244,12 @@ export const problems: Messages["problems"] = {
     `Claude Code kann nicht gestartet werden (${program}): Windows kann hier keinen .cmd- oder .bat-Wrapper ausführen. Gib stattdessen unter Einstellungen › Host claude.exe oder eine .js-Datei an.`,
   claudeProgramTooOld: (program, version, oldest) =>
     `Claude Code ist zu alt: ${version} (${program}). Mirador braucht Version ${oldest} oder neuer. Aktualisiere es mit \`claude update\`, oder lege unter Einstellungen › Host ein neueres Programm fest.`,
+  deepseekNeedsNewerNode: (version) =>
+    `DeepSeek Harness braucht Node 24 oder neuer${version ? ` (gefunden: ${version})` : ""}: Der dsh-Starter hat sich ohne Ausgabe beendet.`,
+  deepseekRoomUnconfined: (plugins) =>
+    plugins.length > 0
+      ? `DeepSeek Harness ließ sich nicht auf den Arbeitsbereich des Raums beschränken: unerwartete Plugins sind aktiviert (${plugins.join(", ")}).`
+      : "DeepSeek Harness ließ sich nicht auf den Arbeitsbereich des Raums beschränken: Die aufgelöste Konfiguration konnte nicht geprüft werden.",
   claudeNotInstalled: (installFolders, installCommand) =>
     `Claude Code ist nicht installiert: Es gibt kein claude im PATH oder in ${installFolders}. Installiere es mit \`${installCommand}\`, oder lege seinen Pfad unter Einstellungen › Host fest.`,
   profileEnvironmentInvalid: (profile, errors) => `Das Profil „${profile}“ hat eine ungültige Umgebung: ${errors}`,

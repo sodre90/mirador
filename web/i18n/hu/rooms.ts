@@ -225,7 +225,7 @@ export const rooms: Messages["rooms"] = {
     "A vendégek nem adnak feladatot az ágenseknek, de amit írnak, a következő feladattal eljut hozzájuk, vendégként jelölve. Kikapcsolva egy ágens sem olvassa, akár a jóváhagyásodra vár a feladat, akár nem.",
   actsUnasked: "Kérdezés nélkül is cselekedhet",
   actsUnaskedHint:
-    "Nem minden ágenst lehet egy szobában kérdezésre kötelezni: a Codex kérdezés nélkül bármelyik fájlt elolvassa ezen a számítógépen, az opencode és a pi kérdezés nélkül is futtathat eszközöket, a Copilot és a Mistral Vibe pedig ezen a gépen nem kérdez minden olvasás előtt. Ilyen ágensnek csak olyanok adjanak feladatot, akikben megbízol.",
+    "Nem minden ágenst lehet egy szobában kérdezésre kötelezni: a Codex kérdezés nélkül bármelyik fájlt elolvassa ezen a számítógépen, az opencode és a pi kérdezés nélkül is futtathat eszközöket, a Copilot, a Mistral Vibe és a DeepSeek Harness pedig ezen a gépen nem kérdez minden olvasás előtt. Ilyen ágensnek csak olyanok adjanak feladatot, akikben megbízol.",
   profileValues: "Értékek a profiljából",
   profileValuesGiven: (given: number, all: number) => `${given}/${all} profilérték`,
   profileSetsNoValues: "A profilja nem állít be értéket",

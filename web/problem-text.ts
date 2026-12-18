@@ -174,6 +174,10 @@ export function problemText(problem: HostProblem, words: ProblemWords): string {
       return words.claudeProgramBatchFile(problem.program);
     case "claude-program-too-old":
       return words.claudeProgramTooOld(problem.program, problem.version, problem.oldest);
+    case "deepseek-needs-newer-node":
+      return words.deepseekNeedsNewerNode(problem.version);
+    case "deepseek-room-unconfined":
+      return words.deepseekRoomUnconfined(problem.plugins);
     case "claude-not-installed":
       return words.claudeNotInstalled(problem.installFolders, problem.installCommand);
     case "profile-environment-invalid":

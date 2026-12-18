@@ -34,6 +34,7 @@ const presetModes: Record<HarnessId, Record<PermissionPreset, string> | null> = 
   pi: null,
   copilot: null,
   vibe: null,
+  deepseek: null,
 };
 
 /** The mode a room's conversation on this agent runs in; null where the agent has none for the preset, and keeps its profile's. */

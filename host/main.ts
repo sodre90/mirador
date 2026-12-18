@@ -310,6 +310,7 @@ const mcp = new CanvasMcpEndpoints({
   },
   approveHostAction: (conversationId, request) => rooms.approveHostAction(conversationId, request),
   antigravityAskWaitMs: config.antigravityAskWaitMs,
+  deepseekAskWaitMs: config.deepseekAskWaitMs,
   keepWarmAskWaitMs: keepWarmAskWaitMs(config.keepWarmEveryMs),
 });
 rooms.proxiesPluginsWith({

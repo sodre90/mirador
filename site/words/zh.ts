@@ -193,7 +193,7 @@ export const zh: SiteWords = {
     },
     agents: {
       question: "支持哪些编程 Agent？",
-      answer: "目前通过 Agent Client Protocol（ACP）支持 Claude Code、opencode、pi、Codex、Copilot、Antigravity 和 Mistral Vibe（后五者为实验性）。更多 Agent 在路上。",
+      answer: "目前通过 Agent Client Protocol（ACP）支持 Claude Code、opencode、pi、Codex、Copilot、Antigravity、Mistral Vibe 和 DeepSeek Harness（后六者为实验性）。更多 Agent 在路上。",
     },
     privacy: {
       question: "我的代码会离开我的电脑吗？",
@@ -372,7 +372,7 @@ export const zh: SiteWords = {
       manuscriptTitle: "docs/architecture.md",
       manuscriptTightened: "已在 NeoManuscript 中直接精简了摘要，切换到 `docs/architecture.md` 标签即可看到更新后的实时预览。",
     },
-    genericReply: "收到！在本地安装的 Mirador 里，你真正的 Claude Code、opencode、pi、Codex、Copilot、Antigravity 或 Mistral Vibe 会在你的代码库上使用你自己的配置、Hook 和画布工具运行。",
+    genericReply: "收到！在本地安装的 Mirador 里，你真正的 Claude Code、opencode、pi、Codex、Copilot、Antigravity、Mistral Vibe 或 DeepSeek Harness 会在你的代码库上使用你自己的配置、Hook 和画布工具运行。",
     agentUpdateUnavailable: "演示中没有可更新的 Agent：在你电脑上的 Mirador 里，这里会运行 Agent 自带的更新程序。",
   },
 };

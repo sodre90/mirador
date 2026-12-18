@@ -24,6 +24,7 @@ export const problems: Messages["problems"] = {
     "copilot-not-installed": "Copilot no está instalado: no hay un ejecutable copilot en el PATH ni en sus carpetas de instalación habituales. Instálalo con npm install -g @github/copilot.",
     "antigravity-not-installed": "Antigravity no está instalado: no hay un ejecutable agy en el PATH ni en sus carpetas de instalación habituales. Instala la CLI de Antigravity desde antigravity.google.",
     "vibe-not-installed": "Mistral Vibe no está instalado: no hay un ejecutable vibe-acp en el PATH ni en sus carpetas de instalación habituales. Instálalo con uv tool install mistral-vibe.",
+    "deepseek-not-installed": "DeepSeek Harness no está instalado: no hay un ejecutable dsh en el PATH ni en sus carpetas de instalación habituales. Instálalo con npm install -g @deepseek-ai/dsh@latest.",
     "codex-session-held": "Otro Codex tiene esta sesión. Sal de Codex en la terminal, ejecuta codex app-server daemon stop (el daemon sobre el que se ejecuta Codex sigue reteniendo la sesión después de salir) y vuelve a enviar tu mensaje aquí.",
     "pi-not-installed": "pi no está instalado: no hay un ejecutable pi en el PATH. Instálalo con npm install -g @earendil-works/pi-coding-agent.",
     "image-missing": "Falta una imagen de este mensaje; pégala de nuevo.",
@@ -243,6 +244,12 @@ export const problems: Messages["problems"] = {
     `Claude Code no puede iniciarse desde ${program}: Windows no puede ejecutar aquí un archivo .cmd ni .bat. Indica en su lugar claude.exe o un archivo .js en Configuración › Host.`,
   claudeProgramTooOld: (program, version, oldest) =>
     `Claude Code es demasiado antiguo: ${version} (${program}). Mirador necesita la versión ${oldest} o posterior. Actualízalo con \`claude update\`, o indica uno más reciente en Configuración › Host.`,
+  deepseekNeedsNewerNode: (version) =>
+    `DeepSeek Harness necesita Node 24 o posterior${version ? ` (se encontró ${version})` : ""}: su lanzador dsh terminó sin salida.`,
+  deepseekRoomUnconfined: (plugins) =>
+    plugins.length > 0
+      ? `No se pudo limitar DeepSeek Harness al espacio de trabajo de la sala: hay plugins inesperados activados (${plugins.join(", ")}).`
+      : "No se pudo limitar DeepSeek Harness al espacio de trabajo de la sala: no se pudo verificar su configuración resuelta.",
   claudeNotInstalled: (installFolders, installCommand) =>
     `Claude Code no está instalado: no hay claude en el PATH ni en ${installFolders}. Instálalo con \`${installCommand}\`, o indica su ruta en Configuración › Host.`,
   profileEnvironmentInvalid: (profile, errors) => `El perfil “${profile}” tiene un entorno no válido: ${errors}`,

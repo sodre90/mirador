@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import { HostProblemError, type AgentGone, type PrelaunchFailure } from "../../shared/host-problems.ts";
+import { quoteForWindowsBatch } from "./deepseek-program.ts";
 import type { HarnessId } from "../../shared/model.ts";
 import { switchedOn } from "../../shared/room-agent-setup.ts";
 import { MIRADOR_VERSION } from "../../shared/version.ts";
@@ -130,10 +131,10 @@ async function killedAfterGrace(child: ChildProcess, endInside: (() => Promise<v
   if (isRunning(child)) child.kill("SIGKILL");
 }
 
-/** The agent's arguments are the host's own, such as `acp`, so only the program's path, which may hold spaces, needs quoting for cmd.exe. */
+/** Quotes the program path and any arguments holding spaces or cmd metacharacters (e.g. --patch, --gemini-dir, --allow-tool) for cmd.exe. */
 const spawnAgent = (program: string, args: string[], environment: Record<string, string>, cwd?: string): ChildProcess =>
   isWindowsBatchFile(program)
-    ? spawn(`"${program}"`, args, { stdio: ["pipe", "pipe", "pipe"], env: environment, ...(cwd && { cwd }), shell: true })
+    ? spawn(`"${program}"`, args.map(quoteForWindowsBatch), { stdio: ["pipe", "pipe", "pipe"], env: environment, ...(cwd && { cwd }), shell: true })
     : spawn(program, args, { stdio: ["pipe", "pipe", "pipe"], env: environment, ...(cwd && { cwd }) });
 
 /**

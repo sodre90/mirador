@@ -196,8 +196,8 @@ export const settings: Messages["settings"] = {
   },
   canvas: {
     title: "Lienzo",
-    hint: "Una conversación recoge el cambio la próxima vez que empieza su sesión: una nueva, de inmediato; una abierta, tras reiniciar el host. Para Claude Code, pi, Codex, Copilot y Antigravity, y para Mistral Vibe en su próxima sesión nueva; opencode sigue las instrucciones propias del lienzo.",
-    use: "Claude Code, pi, Codex, Copilot, Antigravity y Mistral Vibe usan el lienzo",
+    hint: "Una conversación recoge el cambio la próxima vez que empieza su sesión: una nueva, de inmediato; una abierta, tras reiniciar el host. Para Claude Code, pi, Codex, Copilot, Antigravity y DeepSeek Harness, y para Mistral Vibe en su próxima sesión nueva; opencode sigue las instrucciones propias del lienzo.",
+    use: "Claude Code, pi, Codex, Copilot, Antigravity, Mistral Vibe y DeepSeek Harness usan el lienzo",
     keepDeleted: "Conservar el lienzo de una conversación eliminada",
   },
   savedPages: {

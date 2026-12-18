@@ -34,6 +34,8 @@ export type HostProblem =
   | { code: "claude-program-missing"; program: string }
   | { code: "claude-program-batch-file"; program: string }
   | { code: "claude-program-too-old"; program: string; version: string; oldest: string }
+  | { code: "deepseek-needs-newer-node"; version?: string }
+  | { code: "deepseek-room-unconfined"; plugins: string[] }
   | { code: "claude-not-installed"; installFolders: string; installCommand: string }
   | { code: "profile-environment-invalid"; profile: string; errors: string }
   | { code: "environment-command-failed"; profile: string; variable: string; failure: PrelaunchFailure; output: string }

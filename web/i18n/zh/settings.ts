@@ -188,8 +188,8 @@ export const settings: Messages["settings"] = {
   },
   canvas: {
     title: "画布",
-    hint: "对话会在其会话下次启动时采用更改：新对话立即采用，已打开的在 host 重启后采用。适用于 Claude Code、pi、Codex、Copilot 和 Antigravity，Mistral Vibe 则从它的下一个新会话起适用；opencode 遵循画布自己的说明。",
-    use: "Claude Code、pi、Codex、Copilot、Antigravity 和 Mistral Vibe 使用画布",
+    hint: "对话会在其会话下次启动时采用更改：新对话立即采用，已打开的在 host 重启后采用。适用于 Claude Code、pi、Codex、Copilot、Antigravity 和 DeepSeek Harness，Mistral Vibe 则从它的下一个新会话起适用；opencode 遵循画布自己的说明。",
+    use: "Claude Code、pi、Codex、Copilot、Antigravity、Mistral Vibe 和 DeepSeek Harness 使用画布",
     keepDeleted: "保留已删除对话的画布",
   },
   savedPages: {

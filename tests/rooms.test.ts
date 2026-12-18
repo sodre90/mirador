@@ -2074,16 +2074,16 @@ describe("the conversation of an agent you brought into a room elsewhere", () =>
   }, 15_000);
 
   test("runs on an agent process of its own", () => {
-    const harnesses = ["claude", "opencode", "pi", "codex", "copilot", "antigravity", "vibe"] as const;
+    const harnesses = ["claude", "opencode", "pi", "codex", "copilot", "antigravity", "vibe", "deepseek"] as const;
     expect(harnesses.map((harness) => agentProcessKey({ id: "p1", harness }, { harness, profileId: "p1", id: "c1", broughtIntoRoom: true }, false))).toEqual(harnesses.map(() => "p1/c1"));
   });
 });
 
 describe("a room conversation's agent process", () => {
   test("is its own on every agent, as an Antigravity conversation's is and a sandboxed workspace's, apart from any on this computer; the owner's other conversations share their profile's", () => {
-    const harnesses = ["claude", "opencode", "pi", "codex", "copilot", "antigravity", "vibe"] as const;
+    const harnesses = ["claude", "opencode", "pi", "codex", "copilot", "antigravity", "vibe", "deepseek"] as const;
     expect(harnesses.map((harness) => agentProcessKey({ id: "p1", harness }, { harness, profileId: "p1", id: "c1", roomId: "r1" }, false))).toEqual(harnesses.map(() => "p1/c1"));
-    expect(harnesses.map((harness) => agentProcessKey({ id: "p1", harness }, { harness, profileId: "p1", id: "c1" }, false))).toEqual(["p1", "p1", "p1", "p1", "p1", "p1/c1", "p1"]);
+    expect(harnesses.map((harness) => agentProcessKey({ id: "p1", harness }, { harness, profileId: "p1", id: "c1" }, false))).toEqual(["p1", "p1", "p1", "p1", "p1", "p1/c1", "p1", "p1"]);
     expect(harnesses.map((harness) => agentProcessKey({ id: "p1", harness }, { harness, profileId: "p1", id: "c1" }, true))).toEqual(harnesses.map(() => "p1/c1/sandboxed"));
     expect(agentProcessKey({ id: "p1", harness: "opencode" }, { harness: "opencode", profileId: "p1" }, false)).toBe("p1");
   });

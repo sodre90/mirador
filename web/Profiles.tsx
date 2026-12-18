@@ -49,6 +49,9 @@ AGY_LLM_GATEWAY_API_KEY=$(security find-generic-password -s gateway -w)`,
   vibe: `VIBE_HOME=/Users/you/.vibe-work
 MISTRAL_API_KEY=$(security find-generic-password -s mistral -w)
 VIBE_AUTH_MECHANISM=api_key`,
+  deepseek: `DSH_HOME=/Users/you/.dsh-work
+# or an API key from a keychain or vault:
+DEEPSEEK_API_KEY=$(security find-generic-password -s deepseek -w)`,
 };
 
 function useSaveProfile(onSaved: (profileId: string) => void) {

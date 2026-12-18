@@ -24,6 +24,7 @@ export const problems: Messages["problems"] = {
     "copilot-not-installed": "未安装 Copilot：PATH 和常用安装目录中都没有 copilot 程序。请用 npm install -g @github/copilot 安装。",
     "antigravity-not-installed": "未安装 Antigravity：PATH 和常用安装目录中都没有 agy 程序。请从 antigravity.google 安装 Antigravity CLI。",
     "vibe-not-installed": "未安装 Mistral Vibe：PATH 和常用安装目录中都没有 vibe-acp 程序。请用 uv tool install mistral-vibe 安装。",
+    "deepseek-not-installed": "未安装 DeepSeek Harness：PATH 和常用安装目录中都没有 dsh 程序。请用 npm install -g @deepseek-ai/dsh@latest 安装。",
     "codex-session-held": "另一个 Codex 正占用此会话。请在终端中退出 Codex，然后运行 codex app-server daemon stop（Codex 所运行的守护进程在 Codex 退出后仍会占用该会话），再在这里重新发送你的消息。",
     "pi-not-installed": "未安装 pi：PATH 中没有 pi 程序。请用 npm install -g @earendil-works/pi-coding-agent 安装。",
     "image-missing": "此消息的一张图片丢失了，请重新粘贴。",
@@ -241,6 +242,12 @@ export const problems: Messages["problems"] = {
     `无法从 ${program} 启动 Claude Code：Windows 在此处无法运行 .cmd 或 .bat 包装脚本。请在“设置 › Host”中改用 claude.exe 或 .js 文件。`,
   claudeProgramTooOld: (program, version, oldest) =>
     `Claude Code 版本过旧：${version}（${program}）。Mirador 需要 ${oldest} 或更新版本。请用 \`claude update\` 更新，或在“设置 › Host”中设置更新的版本。`,
+  deepseekNeedsNewerNode: (version) =>
+    `DeepSeek Harness 需要 Node 24 或更新版本${version ? `（当前为 ${version}）` : ""}：dsh 启动器未输出任何内容即退出。`,
+  deepseekRoomUnconfined: (plugins) =>
+    plugins.length > 0
+      ? `无法将 DeepSeek Harness 限制在房间的工作区内：启用了预期之外的插件（${plugins.join("、")}）。`
+      : "无法将 DeepSeek Harness 限制在房间的工作区内：无法验证其解析后的配置。",
   claudeNotInstalled: (installFolders, installCommand) =>
     `未安装 Claude Code：PATH 和 ${installFolders} 中都没有 claude。请用 \`${installCommand}\` 安装，或在“设置 › Host”中设置它的路径。`,
   profileEnvironmentInvalid: (profile, errors) => `配置“${profile}”的环境无效：${errors}`,

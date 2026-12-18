@@ -24,6 +24,7 @@ export const problems: Messages["problems"] = {
     "copilot-not-installed": "A Copilot nincs telepítve: nincs copilot program sem a PATH-on, sem a szokásos telepítési mappákban. Telepítsd így: npm install -g @github/copilot.",
     "antigravity-not-installed": "Az Antigravity nincs telepítve: nincs agy program sem a PATH-on, sem a szokásos telepítési mappákban. Telepítsd az Antigravity CLI-t az antigravity.google oldalról.",
     "vibe-not-installed": "A Mistral Vibe nincs telepítve: nincs vibe-acp program sem a PATH-on, sem a szokásos telepítési mappákban. Telepítsd így: uv tool install mistral-vibe.",
+    "deepseek-not-installed": "A DeepSeek Harness nincs telepítve: nincs dsh program sem a PATH-on, sem a szokásos telepítési mappákban. Telepítsd így: npm install -g @deepseek-ai/dsh@latest.",
     "codex-session-held": "Ezt a munkamenetet egy másik Codex tartja. Lépj ki a Codexből a terminálban, majd futtasd: codex app-server daemon stop (a háttérfolyamat, amelyen a Codex fut, a kilépés után is tartja a munkamenetet), és küldd el újra az üzeneted itt.",
     "pi-not-installed": "A pi nincs telepítve: nincs pi program a PATH-on. Telepítsd így: npm install -g @earendil-works/pi-coding-agent.",
     "image-missing": "Az üzenet egyik képe hiányzik, illeszd be újra.",
@@ -243,6 +244,12 @@ export const problems: Messages["problems"] = {
     `A Claude Code nem indítható ebből: ${program} — Windows alatt itt nem futtatható .cmd vagy .bat fájl. A Beállítások › Host alatt adj meg helyette claude.exe-t vagy egy .js fájlt.`,
   claudeProgramTooOld: (program, version, oldest) =>
     `Ez a Claude Code túl régi: ${version} (${program}). A Miradornak ${oldest} vagy újabb verzió kell. Frissítsd így: \`claude update\`, vagy adj meg egy újabbat a Beállítások › Host alatt.`,
+  deepseekNeedsNewerNode: (version) =>
+    `A DeepSeek Harness működéséhez Node 24 vagy újabb kell${version ? ` (a talált verzió: ${version})` : ""}: a dsh indító kimenet nélkül kilépett.`,
+  deepseekRoomUnconfined: (plugins) =>
+    plugins.length > 0
+      ? `A DeepSeek Harness nem korlátozható a szoba munkaterületére: váratlan bővítmények vannak bekapcsolva (${plugins.join(", ")}).`
+      : "A DeepSeek Harness nem korlátozható a szoba munkaterületére: a feloldott beállításai nem ellenőrizhetők.",
   claudeNotInstalled: (installFolders, installCommand) =>
     `A Claude Code nincs telepítve: nincs claude a PATH-on, sem itt: ${installFolders}. Telepítsd így: \`${installCommand}\`, vagy add meg az útvonalát a Beállítások › Host alatt.`,
   profileEnvironmentInvalid: (profile, errors) => `Hibás a profil környezete („${profile}”): ${errors}`,

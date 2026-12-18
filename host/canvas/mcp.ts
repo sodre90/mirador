@@ -21,7 +21,7 @@ import type { CanvasPlugins } from "./plugins.ts";
 import { waitSetUpReply } from "../../shared/job-waits.ts";
 import { errorList } from "./notes.ts";
 import { answerAsToolResult, severalQuestionsRequest, withSomethingElse, withTakenBackAsks, type AnswerWaitGivenUp, type CanvasService, type RenderOutcome } from "./service.ts";
-import { ANTIGRAVITY_ASK_WAIT_MS } from "../config.ts";
+import { ANTIGRAVITY_ASK_WAIT_MS, DEEPSEEK_ASK_WAIT_MS } from "../config.ts";
 import { keepWarmAskWaitMs } from "../prompt-cache-keep-alive.ts";
 import { MIRADOR_VERSION } from "../../shared/version.ts";
 import { worksForARoom, type AskItem, type CanvasUse, type HarnessId, type ShowItem } from "../../shared/model.ts";
@@ -216,12 +216,12 @@ class CutInstructionsWarning {
 }
 
 /**
- * Copilot has no system prompt Mirador can append to, so the canvas use guidance Claude Code, pi and Codex get there
- * comes in the canvas server's instructions.
+ * Copilot and DeepSeek Harness have no system prompt Mirador can append to, so the canvas use guidance Claude Code,
+ * pi, Codex and Antigravity get there comes in the canvas server's instructions.
  */
 export function canvasServerInstructions(harness: HarnessId | undefined, canvasUse: CanvasUse, assetsOrigin: string, plugins: CanvasPluginGuidance) {
   const parts = [canvasInstructions(assetsOrigin, plugins)];
-  if (harness === "copilot" && canvasUse === "often") parts.push(canvasUseGuidance(plugins));
+  if ((harness === "copilot" || harness === "deepseek") && canvasUse === "often") parts.push(canvasUseGuidance(plugins));
   if (!namesItsOwnConversation(harness)) parts.push(titleGuidance());
   return parts.join("\n\n");
 }
@@ -247,6 +247,7 @@ export interface CanvasServerParts {
   broughtPlugins?: BroughtRoomPlugins | null;
   approveHostAction?: ApproveHostAction | null;
   antigravityAskWaitMs?: number;
+  deepseekAskWaitMs?: number;
   keepWarmAskWaitMs?: number;
 }
 
@@ -288,6 +289,7 @@ function registerShowAndAskTools(
     store = null,
     broughtCanvas = null,
     antigravityAskWaitMs = ANTIGRAVITY_ASK_WAIT_MS,
+    deepseekAskWaitMs = DEEPSEEK_ASK_WAIT_MS,
     keepWarmAskWaitMs: warmAskWaitMs = keepWarmAskWaitMs(),
   } = parts;
 
@@ -352,6 +354,7 @@ function registerShowAndAskTools(
       }
       const askLimits = [
         ...(harness === "antigravity" ? [antigravityAskWaitMs] : []),
+        ...(harness === "deepseek" ? [deepseekAskWaitMs] : []),
         ...(conversations.keepsCacheWarm?.(caller) ? [warmAskWaitMs] : []),
       ];
       const askWaitLimitMs = askLimits.length > 0 ? Math.min(...askLimits) : null;

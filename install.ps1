@@ -43,7 +43,7 @@
 
   function Test-Agent {
     $installed = @("$env:USERPROFILE\.local\bin\claude.exe", "$env:USERPROFILE\.local\bin\vibe-acp.exe", "$env:USERPROFILE\.opencode\bin\opencode.exe") | Where-Object { Test-Path $_ }
-    (Get-Command claude, opencode, pi, codex, copilot, agy, vibe-acp -ErrorAction SilentlyContinue) -or $installed
+    (Get-Command claude, opencode, pi, codex, copilot, agy, vibe-acp, dsh -ErrorAction SilentlyContinue) -or $installed
   }
 
   function Install-Mirador {
@@ -76,7 +76,7 @@
 
     if (-not (Test-Agent)) {
       Write-Host ''
-      Write-Host 'Mirador runs Claude Code, opencode, pi, Codex, Copilot, Antigravity or Mistral Vibe, and none of them is installed yet. Claude Code installs with:'
+      Write-Host 'Mirador runs Claude Code, opencode, pi, Codex, Copilot, Antigravity, Mistral Vibe or DeepSeek Harness, and none of them is installed yet. Claude Code installs with:'
       Write-Host '  irm https://claude.ai/install.ps1 | iex'
     }
   }

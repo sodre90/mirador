@@ -2,9 +2,9 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { launchEnvironment } from "../host/acp/harnesses.ts";
 import type { HarnessId, Profile } from "../shared/model.ts";
 
-const ANY_PROGRAM = "CLAUDE_CODE_EXECUTABLE=/opt/claude\nPI_ACP_PI_COMMAND=/opt/pi\nCODEX_PATH=/opt/codex\nCOPILOT_PATH=/opt/copilot\nAGY_PATH=/opt/agy\nVIBE_ACP_PATH=/opt/vibe-acp";
+const ANY_PROGRAM = "CLAUDE_CODE_EXECUTABLE=/opt/claude\nPI_ACP_PI_COMMAND=/opt/pi\nCODEX_PATH=/opt/codex\nCOPILOT_PATH=/opt/copilot\nAGY_PATH=/opt/agy\nVIBE_ACP_PATH=/opt/vibe-acp\nDSH_PATH=/opt/dsh";
 const profileWith = (environment = "") => ({ name: "Work", environment: `${ANY_PROGRAM}\n${environment}` }) as Profile;
-const harnesses: HarnessId[] = ["claude", "opencode", "pi", "codex", "copilot", "antigravity", "vibe"];
+const harnesses: HarnessId[] = ["claude", "opencode", "pi", "codex", "copilot", "antigravity", "vibe", "deepseek"];
 const runningTests = process.env.GIT_OPTIONAL_LOCKS;
 
 beforeAll(() => {

@@ -142,7 +142,7 @@ describe("whether a new side chat may change files", () => {
   });
 
   test("is no choice on agents that can't be held to reading, whose side chats can change files anyway", () => {
-    expect((["claude", "codex", "antigravity", "opencode", "pi", "copilot", "vibe"] as const).filter(canHoldSideChatsToReading)).toEqual(["claude", "codex", "antigravity"]);
+    expect((["claude", "codex", "antigravity", "opencode", "pi", "copilot", "vibe", "deepseek"] as const).filter(canHoldSideChatsToReading)).toEqual(["claude", "codex", "antigravity"]);
     expect(sideChatMayChangeFiles({ ...lettingChanges, parent: { ...ownConversation, harness: "opencode" } })).toBe(false);
     expect(sideChatIsReadOnly({ harness: "pi", sideChatMayChangeFiles: true })).toBe(false);
   });

@@ -661,7 +661,7 @@ export const isHeldChangeAnswer = (value: unknown): value is HeldChangeAnswer =>
 /** The most of a held file's text a page is shown. */
 export const HELD_TEXT_SHOWN = 100_000;
 
-const AGENT_CONFIG_FOLDERS = [".claude", ".codex", ".opencode", ".pi", ".gemini", ".agents", ".agent", "_agents", "_agent", ".copilot"];
+const AGENT_CONFIG_FOLDERS = [".claude", ".codex", ".opencode", ".pi", ".gemini", ".agents", ".agent", "_agents", "_agent", ".copilot", ".dsh"];
 const AGENT_CONFIG_FILES = ["claude.md", "claude.local.md", "agents.md", "gemini.md", "copilot-instructions.md", ".mcp.json", "opencode.json", "opencode.jsonc"];
 const RUN_BY_THEMSELVES_FOLDERS = [".husky", ".githooks", ".vscode"];
 const RUN_BY_THEMSELVES_FILES = [".pre-commit-config.yaml", "lefthook.yml", "lefthook.yaml", ".lefthook.yml", ".lefthook.yaml", "lefthook-local.yml", "lefthook-local.yaml", ".envrc", SANDBOX_FILE];

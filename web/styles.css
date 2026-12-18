@@ -3890,11 +3890,15 @@ input.picker-search {
   --agent-colour: #f7b500;
 }
 
+.agent-deepseek {
+  --agent-colour: #4d6bfe;
+}
+
 .agent-gone {
   --agent-colour: #8a8f98;
 }
 
-.avatar:is(.agent-claude, .agent-opencode, .agent-pi, .agent-codex, .agent-copilot, .agent-antigravity, .agent-vibe, .agent-gone) {
+.avatar:is(.agent-claude, .agent-opencode, .agent-pi, .agent-codex, .agent-copilot, .agent-antigravity, .agent-vibe, .agent-deepseek, .agent-gone) {
   background: var(--agent-colour);
 }
 

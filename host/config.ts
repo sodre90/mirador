@@ -41,6 +41,9 @@ export interface Reachability {
 /** Antigravity ends every MCP tool call after 3 minutes, so its canvas questions stop waiting a little before. */
 export const ANTIGRAVITY_ASK_WAIT_MS = 170_000;
 
+/** DeepSeek Harness's MCP client ends every tool call after 60 seconds, so its canvas questions stop waiting a little before. */
+export const DEEPSEEK_ASK_WAIT_MS = 55_000;
+
 /** A room's agent process idle this long since its last turn ended stops; the next tag starts another, which reopens the session. */
 export const ROOM_AGENT_IDLE_MS = 10 * 60_000;
 
@@ -71,6 +74,8 @@ export interface HostConfig {
   testSkipsUserSettings: boolean;
   /** How long a canvas question waits in an Antigravity tool call; e2e shortens it with MIRADOR_ANTIGRAVITY_ASK_WAIT_MS. */
   antigravityAskWaitMs: number;
+  /** How long a canvas question waits in a DeepSeek Harness tool call; e2e shortens it with MIRADOR_DEEPSEEK_ASK_WAIT_MS. */
+  deepseekAskWaitMs: number;
   /** How long a room's agent process stays up idle; tests shorten it with MIRADOR_ROOM_AGENT_IDLE_MS. */
   roomAgentIdleMs: number;
   /** How long a sandbox's connection the owner could let through waits for their answer; e2e shortens it with MIRADOR_NETWORK_HOLD_MS. */
@@ -306,6 +311,7 @@ export function loadConfig(env = process.env, sourceDir = dirname(import.meta.di
     userConfigFile: userConfigFilePath(env),
     testSkipsUserSettings: env.MIRADOR_TEST_SKIP_USER_SETTINGS === "1",
     antigravityAskWaitMs: Number(env.MIRADOR_ANTIGRAVITY_ASK_WAIT_MS) || ANTIGRAVITY_ASK_WAIT_MS,
+    deepseekAskWaitMs: Number(env.MIRADOR_DEEPSEEK_ASK_WAIT_MS) || DEEPSEEK_ASK_WAIT_MS,
     roomAgentIdleMs: Number(env.MIRADOR_ROOM_AGENT_IDLE_MS) || ROOM_AGENT_IDLE_MS,
     networkHoldMs: Number(env.MIRADOR_NETWORK_HOLD_MS) || HELD_FOR_OWNER_MS,
     keepWarmEveryMs: Number(env.MIRADOR_KEEP_WARM_EVERY_MS) || KEEP_WARM_EVERY_MS,

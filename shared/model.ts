@@ -14,7 +14,7 @@ import type { EditDiff } from "./review.ts";
 import type { SandboxSetting } from "./sandbox.ts";
 import type { TerminalLayout } from "./terminal-layout.ts";
 
-export type HarnessId = "claude" | "opencode" | "pi" | "codex" | "copilot" | "antigravity" | "vibe";
+export type HarnessId = "claude" | "opencode" | "pi" | "codex" | "copilot" | "antigravity" | "vibe" | "deepseek";
 
 export const harnessLabels: Record<HarnessId, string> = {
   claude: "Claude Code",
@@ -24,6 +24,7 @@ export const harnessLabels: Record<HarnessId, string> = {
   copilot: "Copilot",
   antigravity: "Antigravity",
   vibe: "Mistral Vibe",
+  deepseek: "DeepSeek Harness",
 };
 
 export const harnessIds = Object.keys(harnessLabels) as HarnessId[];
@@ -33,7 +34,7 @@ export const harnessIds = Object.keys(harnessLabels) as HarnessId[];
  * earlier turn. Claude Code, pi and Codex answer the fork point Mirador names; opencode takes `session/fork` but ignores
  * the point, so it would copy the whole session rather than leave anything behind.
  */
-export const harnessRewinds: Record<HarnessId, boolean> = { claude: true, opencode: false, pi: true, codex: true, copilot: false, antigravity: false, vibe: false };
+export const harnessRewinds: Record<HarnessId, boolean> = { claude: true, opencode: false, pi: true, codex: true, copilot: false, antigravity: false, vibe: false, deepseek: false };
 
 export type AskMode = "wait" | "next-message";
 
