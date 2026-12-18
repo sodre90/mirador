@@ -293,6 +293,7 @@ const schema = `
     used_percent REAL NOT NULL, resets_at INTEGER, at INTEGER NOT NULL,
     PRIMARY KEY (profile_id, window, group_name, at));
   CREATE INDEX IF NOT EXISTS plan_quota_samples_at ON plan_quota_samples (at);
+  CREATE TABLE IF NOT EXISTS profile_offered_options (profile_id TEXT PRIMARY KEY, options TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS sandbox_connections (
     id INTEGER PRIMARY KEY, owner_kind TEXT NOT NULL, owner_id TEXT NOT NULL,
     conversation_id TEXT REFERENCES conversations(id) ON DELETE CASCADE, brought_agent TEXT,
@@ -3275,10 +3276,22 @@ export class Store {
     this.db.query("UPDATE profiles SET sandbox_sign_in = ? WHERE id = ?").run(token, profileId);
   }
 
+  /** What the profile's agent last said it offers when asked; null when it hasn't been asked since its launch, its agent or its models last changed. */
+  offeredOptionsOf(profileId: string): Conversation["configOptions"] | null {
+    const row = this.db.query("SELECT options FROM profile_offered_options WHERE profile_id = ?").get(profileId) as { options: string } | null;
+    return row ? JSON.parse(row.options) : null;
+  }
+
+  setOfferedOptions(profileId: string, options: Conversation["configOptions"] | null) {
+    if (options) this.db.query("INSERT OR REPLACE INTO profile_offered_options (profile_id, options) VALUES (?, ?)").run(profileId, JSON.stringify(options));
+    else this.db.query("DELETE FROM profile_offered_options WHERE profile_id = ?").run(profileId);
+  }
+
   deleteProfile(id: string) {
     this.db.query("DELETE FROM profiles WHERE id = ?").run(id);
     this.db.query("UPDATE workspaces SET default_profile_id = NULL WHERE default_profile_id = ?").run(id);
     this.deletePlanQuotaSamples(id);
+    this.setOfferedOptions(id, null);
   }
 
   /** The agents that workspaces and conversations from before profiles were required still run without one. */

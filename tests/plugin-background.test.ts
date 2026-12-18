@@ -313,23 +313,25 @@ describe("loading a plugin with background work", () => {
   });
 });
 
-/**
- * A conversation service whose Helper profile's agent answers each prompt at once, or once `turnHeld` settles, or fails
- * with `fails`, with the prompts it got; with `told`, what it tells the user goes there.
- */
-/** The helper profile's agent answering as `answer` says when asked what it offers, with what plugins heard of it. */
+/** The helper profile's agent answering as `answer` says when asked what it offers, with what plugins heard of it; conversation c1 on it hears its agent list options. */
 function agentOfHelperAnswering(conversations: ConversationService, answer: () => SessionConfigOption[] | null | Promise<SessionConfigOption[] | null>) {
   const service = conversations as unknown as {
     askProfileChoices: () => Promise<SessionConfigOption[] | null>;
     profileChoicesCache: Map<string, { at: number }>;
+    saveConfigOptions: (conversationId: string, configOptions: SessionConfigOption[]) => void;
   };
   service.askProfileChoices = async () => answer();
   const heard: string[] = [];
   conversations.hearProfileChoicesWith((profileId) => void heard.push(profileId));
   const askedLongAgo = () => void (service.profileChoicesCache.get("helper")!.at = 0);
-  return { heard, askedLongAgo };
+  const conversationListed = (configOptions: SessionConfigOption[]) => service.saveConfigOptions("c1", configOptions);
+  return { heard, askedLongAgo, conversationListed };
 }
 
+/**
+ * A conversation service whose Helper profile's agent answers each prompt at once, or once `turnHeld` settles, or fails
+ * with `fails`, with the prompts it got; with `told`, what it tells the user goes there.
+ */
 function serviceWithHelper({ told, turnHeld, fails }: { told?: { conversationId: string; kind: NotificationReason["kind"] }[]; turnHeld?: Promise<void>; fails?: string } = {}) {
   const store = new Store(":memory:");
   const project = join(scratch, `project-${crypto.randomUUID()}`);
@@ -537,6 +539,27 @@ describe("a conversation a plugin starts in a workspace", () => {
     expect(heard).toEqual(["helper", "helper"]);
   });
 
+  test("what a profile's agent answered outlives Mirador's restart, and goes once its agent is updated", async () => {
+    const { store, conversations } = serviceWithHelper();
+    store.insertConversation({ ...storeWithConversation().findConversation("c1")!, profileId: "helper", configOptions: [sonnetNamed("qwen3.8-flash")] });
+    agentOfHelperAnswering(conversations, () => [sonnetNamed("mistral-5-nano")]);
+    await conversations.profileChoices("helper");
+    const restarted = new ConversationService(store, new Hub(), loadConfig({ MIRADOR_DATA_DIR: join(scratch, `data-${crypto.randomUUID()}`) }), {} as never, {} as never, {} as never, new SystemNotifications(store, new Hub()));
+    expect(restarted.lastKnownProfileChoices("helper")).toEqual([sonnetNamed("mistral-5-nano")]);
+
+    restarted.restartAgentOnceIdle("opencode");
+    expect(restarted.lastKnownProfileChoices("helper"), "an updated agent may name its models anew").toEqual([sonnetNamed("qwen3.8-flash")]);
+
+    store.saveProfile({ ...store.findProfile("helper")!, id: "local", name: "Claude Local", harness: "claude" });
+    store.setOfferedOptions("local", [sonnetNamed("mistral-5-nano")]);
+    restarted.restartClaudeAgents();
+    expect(store.offeredOptionsOf("local"), "another Claude Code program may name its models anew").toBeNull();
+
+    store.setOfferedOptions("local", [sonnetNamed("mistral-5-nano")]);
+    store.deleteProfile("local");
+    expect(store.offeredOptionsOf("local"), "a deleted profile leaves no answer behind").toBeNull();
+  });
+
   test("drops an answer that comes after the profile's launch changed", async () => {
     const { conversations } = serviceWithHelper();
     const late = Promise.withResolvers<SessionConfigOption[] | null>();
@@ -552,17 +575,31 @@ describe("a conversation a plugin starts in a workspace", () => {
   test("a conversation whose agent lists other models than the profile's agent answered with outdates that answer, and tells plugins", async () => {
     const { store, conversations } = serviceWithHelper();
     store.insertConversation({ ...storeWithConversation().findConversation("c1")!, profileId: "helper", configOptions: [] });
-    const { heard } = agentOfHelperAnswering(conversations, () => [sonnetNamed("mistral-5-nano")]);
+    const { heard, conversationListed } = agentOfHelperAnswering(conversations, () => [sonnetNamed("mistral-5-nano")]);
     await conversations.profileChoices("helper");
-    const agentListed = (configOptions: SessionConfigOption[]) =>
-      (conversations as unknown as { saveConfigOptions: (conversationId: string, configOptions: SessionConfigOption[]) => void }).saveConfigOptions("c1", configOptions);
 
-    agentListed([sonnetNamed("mistral-5-nano")]);
-    agentListed([]);
+    conversationListed([sonnetNamed("mistral-5-nano")]);
+    conversationListed([]);
     expect(heard, "the same models, or none listed, leave the answer as it was").toEqual(["helper"]);
-    agentListed([sonnetNamed("mistral-6")]);
+    conversationListed([sonnetNamed("mistral-6")]);
     expect(conversations.lastKnownProfileChoices("helper")).toEqual([sonnetNamed("mistral-6")]);
     expect(heard).toEqual(["helper", "helper"]);
+  });
+
+  test("drops an answer asked for before a conversation's agent listed other models", async () => {
+    const { store, conversations } = serviceWithHelper();
+    store.insertConversation({ ...storeWithConversation().findConversation("c1")!, profileId: "helper", configOptions: [] });
+    let answer: SessionConfigOption[] | Promise<SessionConfigOption[] | null> = [sonnetNamed("mistral-5-nano")];
+    const { askedLongAgo, conversationListed } = agentOfHelperAnswering(conversations, () => answer);
+    await conversations.profileChoices("helper");
+    askedLongAgo();
+    const late = Promise.withResolvers<SessionConfigOption[] | null>();
+    answer = late.promise;
+    const asking = conversations.profileChoices("helper");
+    conversationListed([sonnetNamed("mistral-6")]);
+    late.resolve([sonnetNamed("mistral-5-nano")]);
+    await asking;
+    expect(conversations.lastKnownProfileChoices("helper")).toEqual([sonnetNamed("mistral-6")]);
   });
 
   test("refuses a profile id no profile has, and a workspace that isn't open", async () => {

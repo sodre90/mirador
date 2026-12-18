@@ -30,6 +30,8 @@ test("an agent lists Mirador's profiles to choose one to delegate to, with the m
     { id: "opus", name: "Opus" },
     { id: "haiku", name: "Haiku" },
   ];
+  const modelsOfPersonal = async () => JSON.parse(await callCanvasTool(host, conversationId, "profiles", {})).profiles.find(({ name }: { name: string }) => name === "Personal").models;
+  const renamedOpus = [claudeLikeModels[0], { id: "opus", name: "Opus 4.7" }, claudeLikeModels[2]];
 
   await test.step("every profile, its own marked, with the models its agent offered when its editor asked it", async () => {
     const listed = async () => {
@@ -61,7 +63,12 @@ test("an agent lists Mirador's profiles to choose one to delegate to, with the m
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect(dialog.getByText("Saved")).toBeVisible();
     await dialog.getByRole("button", { name: "Close" }).click();
-    const modelsOfPersonal = async () => JSON.parse(await callCanvasTool(host, conversationId, "profiles", {})).profiles.find(({ name }: { name: string }) => name === "Personal").models;
-    await expect.poll(modelsOfPersonal, { timeout: 30_000 }).toEqual([claudeLikeModels[0], { id: "opus", name: "Opus 4.7" }, claudeLikeModels[2]]);
+    await expect.poll(modelsOfPersonal, { timeout: 30_000 }).toEqual(renamedOpus);
+  });
+
+  await test.step("the names its agent gave stay once Mirador restarts, before anything asks it again", async () => {
+    await host.stop();
+    await host.start();
+    expect(await modelsOfPersonal()).toEqual(renamedOpus);
   });
 });

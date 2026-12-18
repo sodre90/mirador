@@ -2918,9 +2918,9 @@ export class ConversationService {
   private outdateProfileChoicesListingOtherModels(conversation: Conversation, configOptions: acp.SessionConfigOption[]) {
     if (!conversation.profileId || worksForARoom(conversation)) return;
     const listed = modelsListedIn(configOptions);
-    const remembered = this.profileChoicesCache.get(conversation.profileId);
-    if (!listed || !remembered || modelsListedIn(remembered.options) === listed) return;
-    this.profileChoicesCache.delete(conversation.profileId);
+    const answered = this.store.offeredOptionsOf(conversation.profileId);
+    if (!listed || !answered || modelsListedIn(answered) === listed) return;
+    this.forgetProfileAnswer(conversation.profileId);
     this.hearProfileChoices(conversation.profileId);
   }
 
@@ -2954,18 +2954,19 @@ export class ConversationService {
 
   /** Only an answer that differs is heard: a plugin tab that asks again as its state comes would otherwise ask forever. */
   private rememberProfileChoices(profileId: string, model: string | null, options: acp.SessionConfigOption[]) {
-    const before = this.profileChoicesCache.get(profileId)?.options;
     this.profileChoicesCache.set(profileId, { at: Date.now(), model, options });
-    if (JSON.stringify(before) !== JSON.stringify(options)) this.hearProfileChoices(profileId);
+    if (JSON.stringify(this.store.offeredOptionsOf(profileId)) === JSON.stringify(options)) return;
+    this.store.setOfferedOptions(profileId, options);
+    this.hearProfileChoices(profileId);
   }
 
   /**
    * What a profile's agent offers as Mirador last heard, without asking it: the agent's own answer since the profile's
-   * launch last changed, else what the profile's most recently active conversation listed, which may name its models as
-   * an earlier launch did.
+   * launch last changed, kept across Mirador's restarts, else what the profile's most recently active conversation
+   * listed, which may name its models as an earlier launch did.
    */
   lastKnownProfileChoices(profileId: string): acp.SessionConfigOption[] {
-    return this.profileChoicesCache.get(profileId)?.options ?? this.store.latestConfigOptionsOf(profileId);
+    return this.store.offeredOptionsOf(profileId) ?? this.store.latestConfigOptionsOf(profileId);
   }
 
   /** Plugins hear that a profile's agent answered with other choices than before, so the names they show of its models follow. */
@@ -4239,8 +4240,7 @@ export class ConversationService {
    */
   restartProfile(profileId: string, { sandboxOnly = false }: { sandboxOnly?: boolean } = {}) {
     if (!sandboxOnly) {
-      this.profileChoicesCache.delete(profileId);
-      this.profileChoiceProbes.delete(profileId);
+      this.forgetProfileAnswer(profileId);
       this.planQuotas.forget(profileId);
       this.antigravityQuotas.forget(profileId);
       this.antigravityAccounts.delete(profileId);
@@ -4281,10 +4281,16 @@ export class ConversationService {
   }
 
   private forgetProfileChoices(profileId: string) {
-    this.profileChoicesCache.delete(profileId);
-    this.profileChoiceProbes.delete(profileId);
+    this.forgetProfileAnswer(profileId);
     void this.activeProbeHarnesses.get(profileId)?.stop({ kind: "stopped" });
     this.activeProbeHarnesses.delete(profileId);
+  }
+
+  /** What the profile's agent answered goes, and an answer it is still giving won't be kept, as it was asked for before. */
+  private forgetProfileAnswer(profileId: string) {
+    this.profileChoicesCache.delete(profileId);
+    this.profileChoiceProbes.delete(profileId);
+    this.store.setOfferedOptions(profileId, null);
   }
 
   private restartOutdatedAgentsNowIdle() {
@@ -4314,9 +4320,7 @@ export class ConversationService {
   /** Claude Code agents start again with the program now set, as a profile's agent does when the profile changes. */
   restartClaudeAgents() {
     this.store.listProfiles().forEach(({ id, harness }) => {
-      if (harness !== "claude") return;
-      this.profileChoicesCache.delete(id);
-      this.profileChoiceProbes.delete(id);
+      if (harness === "claude") this.forgetProfileChoices(id);
     });
     [...this.agentProcesses]
       .filter(([key]) => this.store.findProfile(key.split("/")[0])?.harness === "claude")
