@@ -1,7 +1,12 @@
 import { useSyncExternalStore } from "react";
 
 /** One of a few values, remembered in this browser; every component using it follows a change at once. */
-export function storedChoice<T extends string>(storageKey: string, values: readonly T[], fallback: T) {
+export function storedChoice<T extends string>(
+  storageKey: string,
+  values: readonly T[],
+  fallback: T,
+  { followOtherWindows = false }: { followOtherWindows?: boolean } = {},
+) {
   const listeners = new Set<() => void>();
   const read = (): T => {
     try {
@@ -13,6 +18,7 @@ export function storedChoice<T extends string>(storageKey: string, values: reado
   };
   let current = read();
   const show = (next: T) => {
+    if (next === current) return;
     current = next;
     listeners.forEach((listener) => listener());
   };
@@ -26,8 +32,15 @@ export function storedChoice<T extends string>(storageKey: string, values: reado
     listeners.add(listener);
     return () => void listeners.delete(listener);
   };
+  if (followOtherWindows && typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("storage", (event) => {
+      if (event.storageArea !== localStorage) return;
+      if (event.key === storageKey || event.key === null) show(read());
+    });
+  }
   return {
     set,
+    subscribe,
     /** Goes by the value on this page alone, with nothing remembered; anything but one of the values is ignored. */
     showIfOneOfThem: (value: unknown) => {
       const known = values.find((each) => each === value);

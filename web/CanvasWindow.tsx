@@ -10,7 +10,6 @@ import { connection } from "./connection.ts";
 import { inDesktopApp } from "./desktop-bridge.ts";
 import { JoinMachine } from "./Devices.tsx";
 import { FileToOpenPrompt } from "./FileToOpenPrompt.tsx";
-import { applyFontScale, currentFontScale, setFontScale, stepFontScale } from "./font-scale.ts";
 import { HintLayer } from "./Hint.tsx";
 import { noticesThrough } from "./notices.ts";
 import { hints } from "./hints.ts";
@@ -26,6 +25,7 @@ import { SideChatCanvasSwitch } from "./SideChat.tsx";
 import { useSideChatCanvas } from "./side-chat-canvas.ts";
 import { initialStateFor, reducer, selectedOpen } from "./state.ts";
 import { onConversationToOpen, onConversationToStart, onWordsForComposer, onWorkspaceToOpen } from "./tab-handoffs.ts";
+import { runTextSizeCommand } from "./text-size.ts";
 import { applyTheme, storedTheme } from "./theme.ts";
 import { useShortcuts } from "./useShortcuts.ts";
 import { tabsOfRoom, useRoomTabsSubscribed, useWorkspaceTabsSubscribed } from "./workspace-tabs.ts";
@@ -132,7 +132,6 @@ export function CanvasWindow() {
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       if (event.key === "mirador-theme") applyTheme(storedTheme());
-      if (event.key === "mirador-font-scale") applyFontScale(currentFontScale());
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
@@ -297,11 +296,9 @@ export function CanvasWindow() {
       case "find":
         return findInCanvasPage();
       case "bigger-font":
-        return setFontScale(stepFontScale(1));
       case "smaller-font":
-        return setFontScale(stepFontScale(-1));
       case "reset-font":
-        return setFontScale("100");
+        return runTextSizeCommand(command);
     }
   });
 

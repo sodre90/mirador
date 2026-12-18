@@ -12,7 +12,7 @@ export type FontScale = keyof typeof FONT_SCALES;
 
 export const fontScales = Object.keys(FONT_SCALES) as FontScale[];
 
-const fontScaleChoice = storedChoice<FontScale>("mirador-font-scale", fontScales, "100");
+const fontScaleChoice = storedChoice<FontScale>("mirador-font-scale", fontScales, "100", { followOtherWindows: true });
 
 /** One step up or down the ladder; the ends stay put. */
 export function stepFontScale(direction: 1 | -1): FontScale {
@@ -30,10 +30,11 @@ export function applyFontScale(scale: FontScale) {
   document.documentElement.style.setProperty("--font-scale", String(FONT_SCALES[scale]));
 }
 
-export const setFontScale = (scale: FontScale) => {
-  applyFontScale(scale);
-  fontScaleChoice.set(scale);
-};
+if (typeof document !== "undefined") {
+  fontScaleChoice.subscribe(() => applyFontScale(fontScaleChoice.get()));
+}
+
+export const setFontScale = (scale: FontScale) => fontScaleChoice.set(scale);
 
 export const currentFontScale = () => fontScaleChoice.get();
 
@@ -47,7 +48,7 @@ export type CanvasScale = "app" | FontScale;
 
 export const canvasScales: CanvasScale[] = ["app", ...fontScales];
 
-const canvasScaleChoice = storedChoice<CanvasScale>("mirador-canvas-scale", canvasScales, "app");
+const canvasScaleChoice = storedChoice<CanvasScale>("mirador-canvas-scale", canvasScales, "app", { followOtherWindows: true });
 
 export const effectiveCanvasScale = (canvas: CanvasScale, app: FontScale): FontScale => (canvas === "app" ? app : canvas);
 

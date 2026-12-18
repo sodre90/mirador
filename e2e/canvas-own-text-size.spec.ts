@@ -141,6 +141,84 @@ test("a whole question, its own words and the agent's page in it alike, is sized
   await chooseInSettings(page, "Canvas text size", "Same as text size");
 });
 
+test("zoom keys in the canvas's own window step the canvas text size when a page or question has focus, and sync with the main window", async ({ page }) => {
+  const conversationId = await showPlan(page);
+  const primary = await primaryModifier(page);
+
+  const opened = page.context().waitForEvent("page");
+  await page.locator(".canvas-panel:visible .canvas-popout").click();
+  const canvasWindow = await opened;
+  await canvasWindow.waitForLoadState();
+  const windowShownPage = canvasWindow.locator(".canvas-window .canvas-panel:visible .canvas-frame.show iframe").contentFrame();
+  const windowCanvasZoom = () => windowShownPage.locator("#line").evaluate((node) => node.getBoundingClientRect().height / 20);
+  await expect(windowShownPage.locator("#line")).toBeVisible();
+  await expect.poll(windowCanvasZoom).toBeCloseTo(1, 1);
+
+  try {
+    await test.step("setting Text size and Canvas text size in the main window updates the already-open canvas window", async () => {
+      await chooseInSettings(page, "Text size", "140%");
+      await expect.poll(() => appScale(canvasWindow)).toBe("1.4");
+      await expect.poll(windowCanvasZoom).toBeCloseTo(1.4, 1);
+      await chooseInSettings(page, "Text size", "100%");
+      await expect.poll(() => appScale(canvasWindow)).toBe("1");
+      await expect.poll(windowCanvasZoom).toBeCloseTo(1, 1);
+
+      await chooseInSettings(page, "Canvas text size", "140%");
+      await expect.poll(windowCanvasZoom).toBeCloseTo(1.4, 1);
+      expect(await appScale(canvasWindow)).toBe("1");
+    });
+
+    await test.step("Ctrl/Cmd and +/−/0 in the canvas window's page step and reset the canvas text size without resizing chrome", async () => {
+      await windowShownPage.locator("#line").click();
+      await canvasWindow.keyboard.press(`${primary}+Equal`);
+      await expect.poll(windowCanvasZoom).toBeCloseTo(2, 1);
+      expect(await storedCanvasScale(canvasWindow)).toBe("200");
+      expect(await appScale(canvasWindow)).toBe("1");
+      expect(await appScale(page)).toBe("1");
+
+      await canvasWindow.keyboard.press(`${primary}+Minus`);
+      await expect.poll(windowCanvasZoom).toBeCloseTo(1.4, 1);
+      expect(await storedCanvasScale(canvasWindow)).toBe("140");
+
+      await canvasWindow.keyboard.press(`${primary}+Digit0`);
+      await expect.poll(() => storedCanvasScale(canvasWindow)).toBe("app");
+      await expect.poll(windowCanvasZoom).toBeCloseTo(1, 1);
+      expect(await appScale(canvasWindow)).toBe("1");
+    });
+
+    await test.step("Ctrl/Cmd and + on a focused question in the canvas window steps the canvas text size", async () => {
+      void callCanvasTool(host, conversationId, "ask", { question: "Window size?", html: plan.html, options: [{ label: "Yes" }, { label: "No" }] }).catch(() => {});
+      const ask = canvasWindow.locator(".ask:visible");
+      const questionTextPx = () => ask.locator("h3").evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+      const contextZoom = () => ask.locator(".canvas-frame.ask-context iframe").last().contentFrame().locator("#line").evaluate((node) => node.getBoundingClientRect().height / 20);
+      await expect(ask.getByRole("radio", { name: "Yes", exact: true })).toBeVisible();
+      await ask.getByRole("radio", { name: "Yes", exact: true }).focus();
+      await canvasWindow.keyboard.press(`${primary}+Equal`);
+      await expect.poll(() => storedCanvasScale(canvasWindow)).toBe("140");
+      await expect.poll(contextZoom).toBeCloseTo(1.4, 1);
+      expect(await questionTextPx()).toBeCloseTo(15 * 1.4, 1);
+      expect(await appScale(canvasWindow)).toBe("1");
+
+      await answerCanvasQuestion(canvasWindow, "Yes");
+      await chooseInSettings(page, "Canvas text size", "Same as text size");
+    });
+
+    await test.step("Ctrl/Cmd and +/0 on the canvas window's chrome steps the app text size in both windows", async () => {
+      await canvasWindow.locator(".canvas-panel:visible .canvas-dock").focus();
+      await canvasWindow.keyboard.press(`${primary}+Equal`);
+      await expect.poll(() => appScale(canvasWindow)).toBe("1.4");
+      await expect.poll(() => appScale(page)).toBe("1.4");
+      expect(await storedCanvasScale(canvasWindow)).toBe("app");
+
+      await canvasWindow.keyboard.press(`${primary}+Digit0`);
+      await expect.poll(() => appScale(canvasWindow)).toBe("1");
+      await expect.poll(() => appScale(page)).toBe("1");
+    });
+  } finally {
+    await canvasWindow.close();
+  }
+});
+
 test("a plugin's view is sized with the app's text size, not the canvas's", async ({ page }) => {
   const conversationId = await startConversation(page);
   const primary = await primaryModifier(page);
