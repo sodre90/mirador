@@ -162,7 +162,7 @@ export async function runPluginCommand(command: string[], cwd: string, env: Reco
       : child.signalCode
         ? `\n(stopped by ${child.signalCode})`
         : "";
-    return { ok: exitCode === 0 && child.signalCode === null, output: output + stopped };
+    return { ok: !timedOut && exitCode === 0 && child.signalCode === null, output: output + stopped };
   } catch (error) {
     return { ok: false, output: withoutCredentials(messageOf(error)) };
   } finally {

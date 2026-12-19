@@ -857,6 +857,16 @@ describe("runPluginCommand", () => {
       expect(signaled.ok).toBe(false);
       expect(signaled.output).toContain("(stopped by SIGTERM)");
       expect(signaled.output).not.toContain("(stopped after");
+
+      const exitedZeroOnTerm = await runPluginCommand(
+        [process.execPath, "-e", "process.on('SIGTERM', () => { console.log('caught-sigterm'); process.exit(0); }); await Bun.sleep(10000)"],
+        root,
+        process.env,
+        2_000,
+      );
+      expect(exitedZeroOnTerm.ok).toBe(false);
+      expect(exitedZeroOnTerm.output).toContain("caught-sigterm");
+      expect(exitedZeroOnTerm.output).toContain("(stopped after");
     }
   });
 });
