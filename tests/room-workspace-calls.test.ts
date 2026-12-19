@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hub, socketData, type BrowserSocket } from "../host/hub.ts";
@@ -17,6 +17,7 @@ import { MOST_WORKSPACE_CALLS_A_MINUTE, MOST_WORKSPACE_CALLS_AT_ONCE, MOST_WORKS
 import type { RoomRole } from "../shared/rooms.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
 import { commandHere } from "./in-vm-here.ts";
+import { removeOnceFree } from "./remove-once-free.ts";
 import { RUNS_SANDBOXES } from "./sandbox-computer.ts";
 
 const profile = (id: string, name: string): Profile => ({ id, name, harness: "claude", environment: "", prelaunch: "", model: null, mode: null, effort: null, bypassPermissions: false, askMode: "wait", color: null, pluginsOff: [], createdAt: 1 });
@@ -31,7 +32,9 @@ const refusal = (act: () => unknown) => {
 };
 
 const folders: string[] = [];
-afterEach(() => folders.splice(0).forEach((folder) => rmSync(folder, { recursive: true, force: true })));
+afterEach(async () => {
+  await Promise.all(folders.splice(0).map((folder) => removeOnceFree(folder)));
+});
 
 const folderNamed = (name: string) => {
   const folder = realpathSync.native(mkdtempSync(join(tmpdir(), name)));
@@ -733,9 +736,9 @@ describe("a hostile Mirador", () => {
 
   test("hears nothing more of a command once its agent is taken out, and the command is stopped", async () => {
     const { rooms, room, agentId, ownerId, taskId, call, answerTo, waits, shown, inWorkspace } = allowed();
-    const callId = call(taskId, run("echo secret; sleep 20; touch survived"));
+    const callId = call(taskId, run("echo secret; touch started; sleep 20; touch survived"));
     rooms.answerWorkspaceCall(room.id, (await waits()).callId, "allow", ownerId);
-    await Bun.sleep(300);
+    await until(() => existsSync(inWorkspace("started")));
     rooms.takeAgentOut(room.id, agentId, ownerId);
     expect(await answerTo(callId)).toEqual({ done: false, text: "It was stopped." });
     expect(shown().at(-1)).toMatchObject({ state: "stopped", result: expect.stringContaining("secret") });

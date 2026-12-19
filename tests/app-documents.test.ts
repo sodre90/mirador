@@ -2255,12 +2255,12 @@ describe("what each conversation has open", () => {
     const { apps, openAppLists } = await setUp();
     await apps.open("c1", "counter", "counter.json");
     const firstOpening = openOf(apps, "c1").shownAt!;
-    await Bun.sleep(2);
+    while (Date.now() <= firstOpening) await Bun.sleep(1);
     await apps.open("c1", "counter", "counter.json");
     expect(openAppLists).toHaveLength(2);
     const reopened = openAppLists.at(-1)![0]!.shownAt!;
     expect(reopened).toBeGreaterThan(firstOpening);
-    await Bun.sleep(2);
+    while (Date.now() <= reopened) await Bun.sleep(1);
     await apps.open("c2", "counter", "counter.json");
     expect(openAppLists.at(-1)!.map(({ conversationId }) => conversationId)).toEqual(["c1", "c2"]);
     expect(openOf(apps, "c1").shownAt).toBe(reopened);

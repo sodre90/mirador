@@ -1,5 +1,5 @@
 import { NO_SANDBOX } from "../shared/sandbox.ts";
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { appendFile, chmod, lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +7,10 @@ import type { Workspace } from "../shared/model.ts";
 import { Checkpoints, PATHS_LISTED } from "../host/checkpoints.ts";
 import { CheckpointGit } from "../host/checkpoints/git.ts";
 import { openWorkspaceWriter } from "../host/checkpoints/within-folder.ts";
+import { removeOnceFree } from "./remove-once-free.ts";
+
+// Each test runs many real git processes; a loaded Windows runner can take more than 20 s.
+setDefaultTimeout(60_000);
 
 let dataDir: string;
 let projectDir: string;
@@ -43,7 +47,7 @@ beforeEach(async () => {
   workspace = { id: "ws-1", name: "project", path: projectDir, defaultLaunch: { harness: "claude", profileId: null }, color: null, position: 0, groupId: null, newConversationsIn: "folder", worktreeSetup: "", sandbox: NO_SANDBOX, sandboxPlugins: [], sideChatAccess: null, createdAt: 0 };
 });
 
-afterEach(() => rm(dataDir, { recursive: true, force: true }));
+afterEach(() => removeOnceFree(dataDir));
 
 test("a restore puts back what a turn changed, deletes what it created, and says how many of each", async () => {
   const snapshot = await checkpoints.snapshot(workspace);

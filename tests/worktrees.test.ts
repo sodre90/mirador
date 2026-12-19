@@ -1,11 +1,14 @@
 import { NO_SANDBOX } from "../shared/sandbox.ts";
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Workspace } from "../shared/model.ts";
 import { Worktrees, workingCopyOf } from "../host/worktrees.ts";
+import { removeOnceFree } from "./remove-once-free.ts";
+
+setDefaultTimeout(60_000);
 
 let dataDir: string;
 let projectDir: string;
@@ -50,7 +53,7 @@ beforeEach(async () => {
   worktrees = new Worktrees(dataDir);
 });
 
-afterEach(() => rm(dataDir, { recursive: true, force: true }));
+afterEach(() => removeOnceFree(dataDir));
 
 test("a worktree is planned in Mirador's data folder, under the workspace's name, on a branch of its own", async () => {
   const worktree = await worktrees.plan(workspaceAt(projectDir));
@@ -173,7 +176,7 @@ test("a worktree whose folder was deleted by hand is made again on the branch it
   await writeFile(join(worktree.root, "feature.txt"), "work\n");
   await git(worktree.root, ["add", "-A"]);
   await git(worktree.root, ["commit", "-qm", "feature"]);
-  await rm(worktree.root, { recursive: true, force: true });
+  await removeOnceFree(worktree.root);
   expect(await worktrees.isMade(worktree)).toBe(false);
 
   await worktrees.make(workspace, worktree, { ownersHooks: true });

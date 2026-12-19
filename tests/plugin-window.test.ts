@@ -110,7 +110,9 @@ describe("a plugin's window and activity", () => {
     plugins.activity("c1", { kind: "user-message" });
     plugins.activity("c1", { kind: "turn-started" });
     plugins.activity("c1", { kind: "tool-started", toolCallId: "t1", toolKind: "read" });
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    const deadline = Date.now() + 5_000;
+    while (toPluginWindows.length === 0 && Date.now() < deadline) await Bun.sleep(10);
+    await Bun.sleep(50);
     expect(toPluginWindows).toEqual([{ type: "plugin-window.state", plugin: "board", state: { changes: 3 }, problem: null }]);
     expect(await plugins.actInWindow("board", { kind: "wave" })).toEqual({ echoed: { kind: "wave" } });
   });

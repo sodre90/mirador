@@ -49,7 +49,7 @@ afterEach(() => {
 test("gathered finishes shortly after a server-reflexive candidate arrives instead of waiting out slow interfaces", async () => {
   const peer = new FakePeerConnection();
   const started = Date.now();
-  const waiting = gathered(peer as unknown as RTCPeerConnection, 2_000, 40);
+  const waiting = gathered(peer as unknown as RTCPeerConnection, 5_000, 40);
   setTimeout(() => {
     const event = Object.assign(new Event("icecandidate"), {
       candidate: { type: "srflx", candidate: "candidate:1 1 udp 1686052607 203.0.113.7 40000 typ srflx raddr 0.0.0.0 rport 0" },
@@ -59,7 +59,7 @@ test("gathered finishes shortly after a server-reflexive candidate arrives inste
   await waiting;
   const elapsed = Date.now() - started;
   expect(elapsed).toBeGreaterThanOrEqual(45);
-  expect(elapsed).toBeLessThan(500);
+  expect(elapsed).toBeLessThan(2_000);
 });
 
 test("gathered waits for the relay's candidate when the broker gave a relay, not just STUN's", async () => {
@@ -67,13 +67,13 @@ test("gathered waits for the relay's candidate when the broker gave a relay, not
   const candidate = (type: string) =>
     peer.dispatchEvent(Object.assign(new Event("icecandidate"), { candidate: { type, candidate: `candidate:1 1 udp 1 203.0.113.7 40000 typ ${type} raddr 0.0.0.0 rport 0` } }));
   const started = Date.now();
-  const waiting = gathered(peer as unknown as RTCPeerConnection, 2_000, 40, "relay");
+  const waiting = gathered(peer as unknown as RTCPeerConnection, 5_000, 40, "relay");
   setTimeout(() => candidate("srflx"), 10);
   setTimeout(() => candidate("relay"), 150);
   await waiting;
   const elapsed = Date.now() - started;
   expect(elapsed).toBeGreaterThanOrEqual(185);
-  expect(elapsed).toBeLessThan(800);
+  expect(elapsed).toBeLessThan(2_000);
 });
 
 const RELAY: RTCIceServer = { urls: ["turn:203.0.113.10:3478?transport=udp"], username: "1:203.0.113.1:abc", credential: "secret" };

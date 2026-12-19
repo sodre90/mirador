@@ -46,7 +46,7 @@ afterEach(() => {
  */
 function fakeSidecar(tells = `{"broker":"reached"}`) {
   const binary = join(folder, "fake-sidecar");
-  writeFileSync(binary, `#!/bin/sh\nprintf '%s\\n' "$@" > '${argumentsFile}'\nprintf '%s\\n' '${tells}'\ncat >> '${commandsFile}'\n`);
+  writeFileSync(binary, `#!/bin/sh\nprintf '%s\\n' "$@" > '${argumentsFile}.tmp' && mv '${argumentsFile}.tmp' '${argumentsFile}'\nprintf '%s\\n' '${tells}'\ncat >> '${commandsFile}'\n`);
   chmodSync(binary, 0o755);
   return binary;
 }
@@ -62,9 +62,11 @@ function sidecarFindingTaken(port: number) {
 }
 
 async function commandsRead(count: number) {
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + 12_000;
   for (;;) {
-    const lines = readFileSync(commandsFile, "utf8").split("\n").filter(Boolean);
+    const raw = readFileSync(commandsFile, "utf8");
+    const lastNewline = raw.lastIndexOf("\n");
+    const lines = lastNewline === -1 ? [] : raw.slice(0, lastNewline).split("\n").filter(Boolean);
     if (lines.length >= count || Date.now() > deadline) return lines.map((line) => JSON.parse(line) as Record<string, { key: string; socket?: string; address?: string; socket_only?: true }>);
     await Bun.sleep(20);
   }
@@ -84,9 +86,9 @@ function startedAgain(store: Store, now: () => number = Date.now) {
   return { p2p, listening };
 }
 
-/** Waits, as a busy machine starts the sidecar late, until peer to peer stands at `status` or five seconds have passed. */
+/** Waits, as a busy machine starts the sidecar late, until peer to peer stands at `status` or twelve seconds have passed. */
 async function peerToPeerReaches(p2p: PeerToPeer, status: PeerToPeerStatus) {
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + 12_000;
   while (p2p.peerToPeerStatus() !== status && Date.now() < deadline) await Bun.sleep(20);
 }
 
@@ -143,7 +145,7 @@ unixOnlyTest("with browsers reading, the sidecar takes them at the named address
     expect([existsSync(argumentsFile), broker.connections.length]).toEqual([false, 0]);
     shares.push(newShareKey());
     p2p.sharesChanged();
-    const deadline = Date.now() + 5000;
+    const deadline = Date.now() + 12_000;
     while ((broker.connections[0]?.said.length !== 1 || !existsSync(argumentsFile)) && Date.now() < deadline) await Bun.sleep(20);
     expect(readFileSync(argumentsFile, "utf8").split("\n")).toContain("--browser-ip=127.0.0.1");
     expect(p2p.browserPageOrigin()).toBe("http://127.0.0.1:8");
@@ -522,7 +524,7 @@ unixOnlyTest("the sidecar is told of browsers' offers and says what came of each
   sidecar.browserOffer({ id: "b1", sdp: "v=0 offer", socket: join(folder, "browsers.sock") });
   sidecar.browserClose("b1");
   expect(await commandsRead(2)).toEqual([{ browser_offer: { id: "b1", sdp: "v=0 offer", socket: join(folder, "browsers.sock") } }, { browser_close: { id: "b1" } }] as never);
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + 12_000;
   while (said.length < 4 && Date.now() < deadline) await Bun.sleep(20);
   await Bun.sleep(50);
   sidecar.stop();
@@ -622,7 +624,7 @@ unixOnlyTest("the sidecar is downloaded once, checked against its SHA-256, and r
 });
 
 unixOnlyTest("when the sidecar can't be downloaded, an invite offers no tunnel, and the next one tries again", async () => {
-  const script = `#!/bin/sh\nprintf '%s\\n' "$@" > '${argumentsFile}'\necho '{"broker":"reached"}'\ncat >> '${commandsFile}'\n`;
+  const script = `#!/bin/sh\nprintf '%s\\n' "$@" > '${argumentsFile}.tmp' && mv '${argumentsFile}.tmp' '${argumentsFile}'\necho '{"broker":"reached"}'\ncat >> '${commandsFile}'\n`;
   const server = sidecarServer(script);
   try {
     const sha256 = sha256Of(script);
@@ -671,7 +673,7 @@ unixOnlyTest("a sidecar that couldn't be downloaded says so", async () => {
 });
 
 /** A sidecar released for download: it writes down its arguments and commands as `fakeSidecar` does. */
-const releasedSidecar = () => `#!/bin/sh\nprintf '%s\\n' "$@" > '${argumentsFile}'\necho '{"broker":"reached"}'\ncat >> '${commandsFile}'\n`;
+const releasedSidecar = () => `#!/bin/sh\nprintf '%s\\n' "$@" > '${argumentsFile}.tmp' && mv '${argumentsFile}.tmp' '${argumentsFile}'\necho '{"broker":"reached"}'\ncat >> '${commandsFile}'\n`;
 
 /** The share keys the host registered with the broker, once it has registered any or a few seconds have passed. */
 async function registeredWith(broker: ReturnType<typeof fakeBroker>) {

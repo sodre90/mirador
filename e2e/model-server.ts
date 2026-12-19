@@ -130,11 +130,16 @@ export async function toolCallCheck(timeoutMs: number): Promise<ToolCallCheckRes
 }
 
 /** Whether `status` comes back 200 before `withinMs` is up, asking again every `everyMs`: a model server busy with another's long prompt answers late. */
-export async function answersWithin(status: () => Promise<number>, withinMs: number, everyMs: number): Promise<boolean> {
-  const deadline = Date.now() + withinMs;
+export async function answersWithin(
+  status: () => Promise<number>,
+  withinMs: number,
+  everyMs: number,
+  { now = Date.now, wait = sleep }: { now?: () => number; wait?: (ms: number) => Promise<void> } = {},
+): Promise<boolean> {
+  const deadline = now() + withinMs;
   while ((await status()) !== 200) {
-    if (Date.now() + everyMs > deadline) return false;
-    await sleep(everyMs);
+    if (now() + everyMs > deadline) return false;
+    await wait(everyMs);
   }
   return true;
 }

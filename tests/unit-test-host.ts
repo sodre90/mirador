@@ -115,21 +115,21 @@ export async function startUnitTestHost({
     child.stdout?.on("data", capture);
     child.stderr?.on("data", capture);
     const closed = new Promise((resolve) => child.once("close", resolve));
-    const startedAt = Date.now();
+    const startedAt = performance.now();
     const deadline = startedAt + startTimeoutMs;
 
     while (!output.includes("Mirador is running")) {
       if (spawnError !== null) throw spawnError;
-      if (Date.now() > deadline || hasEnded(child)) {
-        const elapsedMs = Date.now() - startedAt;
+      if (performance.now() > deadline || hasEnded(child)) {
+        const elapsedMs = Math.round(performance.now() - startedAt);
         const ended = hasEnded(child);
         const status = ended ? `exited with ${child.exitCode ?? child.signalCode}` : "still running";
         if (ended) {
-          await Promise.race([closed, Bun.sleep(500)]);
+          await Promise.race([closed, Bun.sleep(5_000)]);
         } else {
           const exited = new Promise((resolve) => child.once("exit", resolve));
           child.kill("SIGKILL");
-          await Promise.race([exited, Bun.sleep(2_000)]);
+          await Promise.race([exited, Bun.sleep(5_000)]);
         }
         if (attempt < PORT_ATTEMPTS && PORT_TAKEN.test(output)) break;
         const sanitized = sanitizeOutput(output);

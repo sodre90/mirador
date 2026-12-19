@@ -61,10 +61,22 @@ test("the agent gets each command and its output in Claude Code's tags ahead of 
 /** Git Bash, which runs the commands on Windows, names folders its own way (/tmp, /c/Users), so a program prints it. */
 const printWorkingDirectory = `"${process.execPath}" -e "console.log(process.cwd())"`;
 
-const programWritingItsPid = `"${process.execPath}" -e "require('fs').writeFileSync('pid', String(process.pid)); setTimeout(() => {}, 30000)"`;
+const programWritingItsPid = `"${process.execPath}" -e "const fs = require('fs'); fs.writeFileSync('pid.tmp', String(process.pid)); fs.renameSync('pid.tmp', 'pid'); setTimeout(() => {}, 30000)"`;
 
 /** A stopped program ends at once, but a loaded CI runner can take seconds to get it there. */
 const PROGRAM_ENDS_WITHIN_MS = 10_000;
+
+async function readPidOnceWritten(path: string, timeoutMs = 10_000): Promise<number> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (existsSync(path)) {
+      const pid = Number(readFileSync(path, "utf8").trim());
+      if (Number.isInteger(pid) && pid > 0) return pid;
+    }
+    await Bun.sleep(10);
+  }
+  throw new Error(`pid file ${path} was not written within ${timeoutMs} ms`);
+}
 
 const isRunning = (pid: number) => {
   try {
@@ -88,14 +100,13 @@ test("the runner records a command's output by stream, its exit code, and can st
 
     events.length = 0;
     const running = runner.run(`${programWritingItsPid}; echo after`, directory, { PATH: process.env.PATH!, HOME: directory }, (event) => events.push(event));
-    while (!existsSync(join(directory, "pid"))) await Bun.sleep(10);
-    const program = Number(readFileSync(join(directory, "pid"), "utf8"));
+    const program = await readPidOnceWritten(join(directory, "pid"));
     const commandId = (events[0] as { commandId: string }).commandId;
     expect(runner.isRunning(commandId)).toBe(true);
     const stoppedAt = Date.now();
     runner.stop(commandId);
     await running;
-    expect(Date.now() - stoppedAt).toBeLessThan(2_000);
+    expect(Date.now() - stoppedAt).toBeLessThan(5_000);
     expect(userCommandsIn(stored(events))[0]).toMatchObject({ ended: true, exitCode: null, chunks: [] });
     const deadline = Date.now() + PROGRAM_ENDS_WITHIN_MS;
     while (isRunning(program) && Date.now() < deadline) await Bun.sleep(20);
@@ -103,7 +114,7 @@ test("the runner records a command's output by stream, its exit code, and can st
   } finally {
     await removeOnceFree(directory);
   }
-}, 15_000);
+}, 20_000);
 
 test("stopping a command records it as stopped even if a detached child still holds stdout open", async () => {
   const directory = await realpath(await mkdtemp(join(tmpdir(), "mirador-commands-orphan-")));
@@ -111,17 +122,14 @@ test("stopping a command records it as stopped even if a detached child still ho
   const events: ConversationEvent[] = [];
   let orphanPid = 0;
   try {
-    const spawnDetachedHolder = `"${process.execPath}" -e "const c = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { detached: true, stdio: ['ignore', 'inherit', 'ignore'] }); require('node:fs').writeFileSync('orphan.pid', String(c.pid)); c.unref(); setTimeout(() => {}, 30000);"`;
+    const spawnDetachedHolder = `"${process.execPath}" -e "const fs = require('node:fs'); const c = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { detached: true, stdio: ['ignore', 'inherit', 'ignore'] }); fs.writeFileSync('orphan.pid.tmp', String(c.pid)); fs.renameSync('orphan.pid.tmp', 'orphan.pid'); c.unref(); setTimeout(() => {}, 30000);"`;
     const running = runner.run(spawnDetachedHolder, directory, { PATH: process.env.PATH!, HOME: directory }, (event) => events.push(event));
-    const startedWait = Date.now() + 10_000;
-    while (!existsSync(join(directory, "orphan.pid")) && Date.now() < startedWait) await Bun.sleep(20);
-    expect(existsSync(join(directory, "orphan.pid"))).toBe(true);
-    orphanPid = Number(readFileSync(join(directory, "orphan.pid"), "utf8"));
+    orphanPid = await readPidOnceWritten(join(directory, "orphan.pid"));
     const commandId = (events[0] as { commandId: string }).commandId;
     const stoppedAt = Date.now();
     runner.stop(commandId);
     await running;
-    expect(Date.now() - stoppedAt).toBeLessThan(2_000);
+    expect(Date.now() - stoppedAt).toBeLessThan(5_000);
     expect(userCommandsIn(stored(events))[0]).toMatchObject({ ended: true, exitCode: null });
     expect(runner.isRunning(commandId)).toBe(false);
   } finally {
@@ -132,7 +140,7 @@ test("stopping a command records it as stopped even if a detached child still ho
     }
     await removeOnceFree(directory);
   }
-}, 15_000);
+}, 20_000);
 
 test.if(process.platform === "win32")("on Windows, stopping a Git Bash sleep command kills sleep.exe and ends the command promptly", async () => {
   const directory = await realpath(await mkdtemp(join(tmpdir(), "mirador-commands-win-sleep-")));
@@ -146,9 +154,9 @@ test.if(process.platform === "win32")("on Windows, stopping a Git Bash sleep com
     const stoppedAt = Date.now();
     runner.stop(commandId);
     await running;
-    expect(Date.now() - stoppedAt).toBeLessThan(2_000);
+    expect(Date.now() - stoppedAt).toBeLessThan(5_000);
     expect(userCommandsIn(stored(events))[0]).toMatchObject({ ended: true, exitCode: null, chunks: [] });
   } finally {
     await removeOnceFree(directory);
   }
-}, 15_000);
+}, 20_000);

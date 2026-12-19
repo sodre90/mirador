@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +7,7 @@ import type { SessionConfigOption } from "@agentclientprotocol/sdk/unstable";
 import { chosenModel } from "../shared/config-options.ts";
 import type { Conversation } from "../shared/model.ts";
 import { claudeTranscriptPath, runStatusLineCommand, statusLineCommandIn, statuslineInput } from "../host/statusline.ts";
+import { removeOnceFree } from "./remove-once-free.ts";
 
 const modelOption: SessionConfigOption = {
   id: "model",
@@ -140,20 +141,27 @@ describe("statusline", () => {
 
   test("a background job left holding the output does not hold up the statusline", async () => {
     const started = Date.now();
-    expect(await run("(sleep 3) & echo ready")).toEqual({ output: "ready" });
-    expect(Date.now() - started).toBeLessThan(1_500);
+    expect(await run("(sleep 10) & echo ready")).toEqual({ output: "ready" });
+    expect(Date.now() - started).toBeLessThan(5_000);
   });
 
   test("a command that runs too long is stopped, with what it started", async () => {
     const directory = mkdtempSync(join(tmpdir(), "mirador-statusline-slow-"));
-    const slowProgram = `"${process.execPath}" -e "require('fs').writeFileSync('pid', String(process.pid)); setTimeout(() => {}, 30000)"`;
-    const environment = { PATH: process.env.PATH! };
-    const result = await runStatusLineCommand(`${slowProgram}; echo after`, { input: {}, directory, environment, columns: 42, timeoutMs: 3_000 });
-    expect(result).toEqual({ error: "The statusline command took longer than 3 s and was stopped.", errorAbout: { code: "statusline-timed-out", seconds: 3 } });
-    const program = Number(readFileSync(join(directory, "pid"), "utf8"));
-    const deadline = Date.now() + 2_000;
-    while (isRunning(program) && Date.now() < deadline) await Bun.sleep(20);
-    expect(isRunning(program)).toBe(false);
+    try {
+      const slowProgram = `"${process.execPath}" -e "const fs = require('fs'); fs.writeFileSync('pid.tmp', String(process.pid)); fs.renameSync('pid.tmp', 'pid'); setTimeout(() => {}, 30000)"`;
+      const environment = { PATH: process.env.PATH! };
+      const result = await runStatusLineCommand(`${slowProgram}; echo after`, { input: {}, directory, environment, columns: 42, timeoutMs: 3_000 });
+      expect(result).toEqual({ error: "The statusline command took longer than 3 s and was stopped.", errorAbout: { code: "statusline-timed-out", seconds: 3 } });
+      const pidFile = join(directory, "pid");
+      expect(existsSync(pidFile)).toBe(true);
+      const program = Number(readFileSync(pidFile, "utf8").trim());
+      expect(program).toBeGreaterThan(0);
+      const deadline = Date.now() + 10_000;
+      while (isRunning(program) && Date.now() < deadline) await Bun.sleep(20);
+      expect(isRunning(program)).toBe(false);
+    } finally {
+      await removeOnceFree(directory);
+    }
   });
 
   test("the model shown is the chosen option's name", () => {

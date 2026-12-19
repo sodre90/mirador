@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findGitBash } from "../host/command-shell.ts";
 import { childProgramNames, createProcessJob, descendantsOf, killProcessTree, processSnapshot, type WindowsProcess, type WindowsProcessJob } from "../host/windows-processes.ts";
 import { fakeProgram } from "./fake-program.ts";
+import { removeOnceFree } from "./remove-once-free.ts";
 
 const started = (pid: number, parentPid: number, startedAt: number, name = `program-${pid}.exe`): WindowsProcess => ({ pid, parentPid, startedAt, name });
 
@@ -119,7 +120,7 @@ test.if(process.platform === "win32")("on Windows a cmd.exe's programs are named
     expect(isRunning(grandchild)).toBe(false);
   } finally {
     if (isRunning(grandchild)) process.kill(grandchild);
-    rmSync(directory, { recursive: true, force: true });
+    await removeOnceFree(directory);
   }
 }, 20_000);
 

@@ -53,7 +53,7 @@ describe("unit test host", () => {
         tries += 1;
         const script =
           tries === 1
-            ? 'console.error("Failed to start server. Is port 24100 in use?"); process.exit(1);'
+            ? 'console.error("Failed to start server. Is port 24100 in use?"); process.exitCode = 1;'
             : 'console.log("Mirador is running at http://127.0.0.1:" + process.env.MIRADOR_PORT); await Bun.sleep(60_000);';
         return spawn(process.execPath, ["-e", script], { env: environment, stdio: ["ignore", "pipe", "pipe"] });
       },
@@ -81,7 +81,7 @@ describe("unit test host", () => {
       spawnHost: (environment) =>
         spawn(
           process.execPath,
-          ["-e", 'process.stdout.write("http://127.0.0.1:24300/auth?token=supersecret\\n"); process.stderr.write("boom\\n"); process.exit(2);'],
+          ["-e", 'process.stdout.write("http://127.0.0.1:24300/auth?token=supersecret\\n"); process.stderr.write("boom\\n"); process.exitCode = 2;'],
           { env: environment, stdio: ["ignore", "pipe", "pipe"] },
         ),
     }).catch((error: unknown) => error as Error);

@@ -32,7 +32,11 @@ async function startNestedProcesses(seconds: number) {
   writeFileSync(inner, `trap '' TERM\necho $$ > '${innermostPidFile}.partial'\nmv '${innermostPidFile}.partial' '${innermostPidFile}'\nexec sleep ${seconds}\n`);
   writeFileSync(middle, `sh '${inner}' &\nwait\n`);
   const outer = spawn("sh", ["-c", `sh '${middle}' & wait`], { stdio: "ignore" });
-  while (!existsSync(innermostPidFile)) await new Promise((resolve) => setTimeout(resolve, 20));
+  const deadline = Date.now() + 10_000;
+  while (!existsSync(innermostPidFile)) {
+    if (Date.now() >= deadline) throw new Error(`nested test process did not write ${innermostPidFile} within 10 s`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
   startedTrees.push(processTreeOf(outer.pid!));
   return { outer, innermost: Number(readFileSync(innermostPidFile, "utf8")) };
 }

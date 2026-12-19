@@ -63,9 +63,12 @@ describe("answersWithin", () => {
 
   test("gives up once the time is up", async () => {
     const server = statuses(0);
-    expect(await answersWithin(server.status, 30, 10)).toBe(false);
-    expect(server.asked.length).toBeGreaterThan(1);
-    expect(server.asked.length).toBeLessThan(5);
+    let clock = 0;
+    const wait = async (ms: number) => {
+      clock += ms;
+    };
+    expect(await answersWithin(server.status, 30, 10, { now: () => clock, wait })).toBe(false);
+    expect(server.asked).toEqual([0, 0, 0, 0]);
   });
 });
 

@@ -7,6 +7,11 @@ import { claimSingleInstance, sendUrlToRunningInstance } from "../desktop/src/co
 const directory = mkdtempSync(join(tmpdir(), "mirador-instance-"));
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
+async function waitUntil(ready: () => boolean, timeoutMs = 5_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!ready() && Date.now() < deadline) await Bun.sleep(10);
+}
+
 test("a second launch reaches the first, which opens its window, and the socket is free again once released", async () => {
   const socketPath = join(directory, "desktop-4600.sock");
   let launchedAgain = 0;
@@ -14,7 +19,7 @@ test("a second launch reaches the first, which opens its window, and the socket 
   expect(first).not.toBeNull();
 
   expect(await claimSingleInstance(socketPath, () => {})).toBeNull();
-  await Bun.sleep(50);
+  await waitUntil(() => launchedAgain === 1);
   expect(launchedAgain).toBe(1);
 
   first!.release();
@@ -53,7 +58,7 @@ test("sending a URL over the socket delivers it to the running instance without 
 
   const invite = "mirador://room-invite/ROOM-ABCD-EFGH-JKLM?tunnel=abc123";
   expect(await sendUrlToRunningInstance(socketPath, invite)).toBe(true);
-  await Bun.sleep(50);
+  await waitUntil(() => opened.length > 0);
   expect(opened).toEqual([invite]);
   expect(launchedAgain).toBe(0);
 

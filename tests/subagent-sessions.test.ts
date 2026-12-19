@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import { HarnessProcess } from "../host/acp/harness.ts";
 import { opencodeSubagentSessionOf } from "../host/conversations.ts";
 import { SubagentSessions } from "../host/subagent-sessions.ts";
+import { removeOnceFree } from "./remove-once-free.ts";
 
 test("a subagent's session belongs to the conversation whose updates named it, until that conversation is deleted", async () => {
   const sessions = new SubagentSessions();
@@ -86,7 +87,8 @@ process.stdin.resume();
   );
   try {
     await harness.start();
-    await Bun.sleep(50);
+    const deadline = Date.now() + 5_000;
+    while ((subagentSessions.length < 2 || updates.length < 1) && Date.now() < deadline) await Bun.sleep(10);
     expect(subagentSessions).toEqual([
       ["ses_root", "ses_child"],
       ["ses_root", "ses_child"],
@@ -103,6 +105,6 @@ process.stdin.resume();
     ]);
   } finally {
     await harness.stop({ kind: "stopped" });
-    rmSync(directory, { recursive: true, force: true });
+    await removeOnceFree(directory);
   }
 }, 15_000);

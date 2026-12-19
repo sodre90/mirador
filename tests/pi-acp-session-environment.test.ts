@@ -40,7 +40,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 const asMiradorStartsIt = { PI_ACP_QUIET_STARTUP: "true", PI_ACP_UPDATE_CHECK: "off" };
 
 /** Well under the test's own timeout, so a call left unanswered fails naming its method, and pi-acp is stopped. */
-const answerWithinMs = 10_000;
+const answerWithinMs = 20_000;
 
 type Answer = { result?: { sessionId?: string }; error?: unknown };
 
@@ -65,23 +65,37 @@ function piAcpWith(environment: Record<string, string | undefined>) {
     agent.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
     return answered;
   };
-  return { call, stop: () => agent.kill() };
+  const stop = async () => {
+    if (agent.exitCode !== null || agent.signalCode !== null) return;
+    const exited = new Promise((resolve) => agent.once("exit", resolve));
+    agent.kill();
+    await Promise.race([exited, Bun.sleep(5_000)]);
+    if (agent.exitCode === null && agent.signalCode === null) {
+      agent.kill("SIGKILL");
+      await Promise.race([exited, Bun.sleep(2_000)]);
+    }
+  };
+  return { call, stop };
 }
 
-test("pi-acp starts pi with the variables a session's _meta.env gives, as the session starts and as it is loaded again, and with none where it gives none", async () => {
-  const cwd = join(scratch, "work");
-  mkdirSync(cwd);
-  const agent = piAcpWith({ ...process.env, ...asMiradorStartsIt, HOME: scratch, USERPROFILE: scratch, PI_ACP_PI_COMMAND: fakeProgram(scratch, "pi", standInPi) });
-  try {
-    await agent.call("initialize", { protocolVersion: 1, clientCapabilities: {} });
-    const started = await agent.call("session/new", { cwd, mcpServers: [], _meta: { env: { MIRADOR_GIVEN: "as it started" } } });
-    const sessionId = started.result?.sessionId;
-    expect(sessionId).toBeString();
-    expect((await agent.call("session/load", { sessionId, cwd, mcpServers: [], _meta: { env: { MIRADOR_GIVEN: "as it was loaded" } } })).error).toBeUndefined();
-    expect((await agent.call("session/new", { cwd, mcpServers: [] })).error).toBeUndefined();
-  } finally {
-    agent.stop();
-  }
-  const givenAtEachStart = readFileSync(startsLog, "utf8").trim().split("\n").map((line) => JSON.parse(line).given);
-  expect(givenAtEachStart).toEqual(["as it started", "as it was loaded", null]);
-});
+test(
+  "pi-acp starts pi with the variables a session's _meta.env gives, as the session starts and as it is loaded again, and with none where it gives none",
+  async () => {
+    const cwd = join(scratch, "work");
+    mkdirSync(cwd);
+    const agent = piAcpWith({ ...process.env, ...asMiradorStartsIt, HOME: scratch, USERPROFILE: scratch, PI_ACP_PI_COMMAND: fakeProgram(scratch, "pi", standInPi) });
+    try {
+      await agent.call("initialize", { protocolVersion: 1, clientCapabilities: {} });
+      const started = await agent.call("session/new", { cwd, mcpServers: [], _meta: { env: { MIRADOR_GIVEN: "as it started" } } });
+      const sessionId = started.result?.sessionId;
+      expect(sessionId).toBeString();
+      expect((await agent.call("session/load", { sessionId, cwd, mcpServers: [], _meta: { env: { MIRADOR_GIVEN: "as it was loaded" } } })).error).toBeUndefined();
+      expect((await agent.call("session/new", { cwd, mcpServers: [] })).error).toBeUndefined();
+    } finally {
+      await agent.stop();
+    }
+    const givenAtEachStart = readFileSync(startsLog, "utf8").trim().split("\n").map((line) => JSON.parse(line).given);
+    expect(givenAtEachStart).toEqual(["as it started", "as it was loaded", null]);
+  },
+  60_000,
+);

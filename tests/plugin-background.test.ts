@@ -371,7 +371,11 @@ function serviceWithHelper({ told, turnHeld, fails }: { told?: { conversationId:
 }
 
 async function turnEnded(store: Store, conversationId: string, endedWith: "turn-end" | "error" = "turn-end") {
-  for (let tries = 0; tries < 100 && !store.listEventsFrom(conversationId, 0).some(({ event }) => event.type === endedWith); tries++) await Bun.sleep(20);
+  const deadline = Date.now() + 10_000;
+  while (!store.listEventsFrom(conversationId, 0).some(({ event }) => event.type === endedWith)) {
+    if (Date.now() >= deadline) throw new Error(`conversation ${conversationId} did not record ${endedWith} within 10 s`);
+    await Bun.sleep(20);
+  }
   await settled();
 }
 
