@@ -123,9 +123,9 @@ export const isDeepseekAuthError = (message: string) => DEEPSEEK_AUTH_ERROR.test
 export async function refuseUnrunnableDeepseek(environment: Record<string, string>) {
   const program = environment.DSH_PATH;
   if (!program) return;
-  const { status, stdout, stderr } = await runDeepseekCommand(program, ["--version"], environment, 5_000);
+  const { status, stdout, stderr } = await runDeepseekCommand(program, ["--version"], environment, 10_000);
   if (status !== 0 || stdout.trim() !== "" || stderr.trim() !== "") return;
-  const nodeRun = await runDeepseekCommand("node", ["--version"], environment, 3_000);
+  const nodeRun = await runDeepseekCommand("node", ["--version"], environment, 5_000);
   const version = nodeRun.status === 0 ? nodeRun.stdout.trim().split("\n")[0] || undefined : undefined;
   throw new HostProblemError({ code: "deepseek-needs-newer-node", ...(version && { version }) });
 }

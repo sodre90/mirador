@@ -1,9 +1,9 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import type { SessionUpdate } from "@agentclientprotocol/sdk/unstable";
-import { dshHomeOf, findDeepseek, quoteForWindowsBatch } from "../host/acp/deepseek-program.ts";
+import { dshHomeOf, findDeepseek, quoteForWindowsBatch, runDeepseekCommand } from "../host/acp/deepseek-program.ts";
 import { harnessSpec, installedHarnesses, isDeepseekAuthError, launchEnvironment, loginCommand, refuseUnrunnableDeepseek, sessionMeta, sessionSystemPrompt } from "../host/acp/harnesses.ts";
 import { canvasInstructions, canvasUseGuidance, titleGuidance } from "../host/canvas/guidance.ts";
 import { canvasServerInstructions } from "../host/canvas/mcp.ts";
@@ -25,13 +25,14 @@ import { buildTimeline } from "../shared/timeline.ts";
 import { readableToolTitle } from "../shared/tool-title.ts";
 import { harnessSteers } from "../web/busy-sending.ts";
 import { fakeProgram } from "./fake-program.ts";
+import { removeOnceFree } from "./remove-once-free.ts";
 
 const skipOnWindows = process.platform === "win32" ? test.skip : test;
 /** Mirador also looks in the installer's folders, so a machine with its own dsh there cannot show an absent one. */
 const skipWhereDeepseekIsInstalled = findDeepseek("") !== null ? test.skip : test;
 
 const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "mirador-deepseek-unit-")));
-afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+afterAll(() => removeOnceFree(scratch));
 
 const deepseekProfile = {
   id: "p-deepseek-1234",
@@ -160,17 +161,21 @@ test("quoteForWindowsBatch leaves plain flags alone and quotes paths with spaces
   expect(quoteForWindowsBatch("C:\\Users\\Jane Doe\\")).toBe('"C:\\Users\\Jane Doe\\\\"');
 });
 
-skipOnWindows("refuseUnrunnableDeepseek rejects a dsh launcher that exits 0 with no output (Node < 24)", async () => {
+test("refuseUnrunnableDeepseek rejects a dsh launcher that exits 0 with no output (Node < 24)", async () => {
+  const baseEnv = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
+
   const silent = fakeProgram(mkdtempSync(join(scratch, "dsh-silent-")), "dsh", "");
-  const refused = await refuseUnrunnableDeepseek({ DSH_PATH: silent, PATH: process.env.PATH ?? "" }).catch((error: unknown) => error);
+  const refused = await refuseUnrunnableDeepseek({ ...baseEnv, DSH_PATH: silent }).catch((error: unknown) => error);
   expect(refused).toBeInstanceOf(HostProblemError);
   expect((refused as HostProblemError).problem.code).toBe("deepseek-needs-newer-node");
 
-  const working = fakeProgram(mkdtempSync(join(scratch, "dsh-ok-")), "dsh", "echo 0.3.0-rc.3");
-  await expect(refuseUnrunnableDeepseek({ DSH_PATH: working })).resolves.toBeUndefined();
+  const working = fakeProgram(mkdtempSync(join(scratch, "dsh-ok-")), "dsh", 'console.log("0.3.0-rc.3");');
+  expect(await runDeepseekCommand(working, ["--version"], baseEnv)).toMatchObject({ status: 0, stdout: expect.stringContaining("0.3.0-rc.3") });
+  await expect(refuseUnrunnableDeepseek({ ...baseEnv, DSH_PATH: working })).resolves.toBeUndefined();
 
-  const failing = fakeProgram(mkdtempSync(join(scratch, "dsh-fail-")), "dsh", "exit 1");
-  await expect(refuseUnrunnableDeepseek({ DSH_PATH: failing })).resolves.toBeUndefined();
+  const failing = fakeProgram(mkdtempSync(join(scratch, "dsh-fail-")), "dsh", "process.exit(1);");
+  expect(await runDeepseekCommand(failing, ["--version"], baseEnv)).toMatchObject({ status: 1, stdout: "" });
+  await expect(refuseUnrunnableDeepseek({ ...baseEnv, DSH_PATH: failing })).resolves.toBeUndefined();
 });
 
 test("isDeepseekAuthError recognises missing credentials, account sign-in errors and HTTP 401", () => {
