@@ -493,7 +493,8 @@ describe("the task a call is made for", () => {
   test("a call still waiting when its time is over no longer can be allowed, and a command still running is stopped", async () => {
     const { store, room, rooms, agentId, ownerId, call, answerTo, waits, waiting, inWorkspace } = allowed();
     const message = rooms.write(room.id, ownerId, "go", [agentId], null);
-    store.insertRoomBroughtTask({ id: "ending", roomId: room.id, agentId, messageId: message.id, prompt: "x", byName: "Ann", byRole: "owner", fromBringer: false, letThrough: true, sentAt: Date.now() - WORKSPACE_TASK_MS + 800 });
+    const expiresAt = Date.now() + 3_000;
+    store.insertRoomBroughtTask({ id: "ending", roomId: room.id, agentId, messageId: message.id, prompt: "x", byName: "Ann", byRole: "owner", fromBringer: false, letThrough: true, sentAt: expiresAt - WORKSPACE_TASK_MS });
     const running = call("ending", run("sleep 20; touch survived"));
     rooms.answerWorkspaceCall(room.id, (await waits()).callId, "allow", ownerId);
     const left = call("ending", run("touch late"));
@@ -507,10 +508,11 @@ describe("the task a call is made for", () => {
   test("a call allowed late, as the machine wakes from a sleep its time ended in, is not done", async () => {
     const { store, room, rooms, agentId, ownerId, call, answerTo, waits, inWorkspace } = allowed();
     const message = rooms.write(room.id, ownerId, "go", [agentId], null);
-    store.insertRoomBroughtTask({ id: "ending", roomId: room.id, agentId, messageId: message.id, prompt: "x", byName: "Ann", byRole: "owner", fromBringer: false, letThrough: true, sentAt: Date.now() - WORKSPACE_TASK_MS + 600 });
+    const expiresAt = Date.now() + 2_000;
+    store.insertRoomBroughtTask({ id: "ending", roomId: room.id, agentId, messageId: message.id, prompt: "x", byName: "Ann", byRole: "owner", fromBringer: false, letThrough: true, sentAt: expiresAt - WORKSPACE_TASK_MS });
     const left = call("ending", run("touch late"));
     const { callId } = await waits();
-    Bun.sleepSync(700);
+    Bun.sleepSync(Math.max(100, expiresAt - Date.now() + 100));
     rooms.answerWorkspaceCall(room.id, callId, "allow", ownerId);
     expect((await answerTo(left)).text).toBe("The time for this task in the room's workspace is over.");
     expect(existsSync(inWorkspace("late"))).toBe(false);
