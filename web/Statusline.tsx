@@ -22,7 +22,7 @@ import { connection } from "./connection.ts";
 import { hints } from "./hints.ts";
 import { usePluginsOff } from "./plugin-settings.ts";
 import { describedText } from "./host-error.ts";
-import { canOpenItemWindows, openPluginWindow } from "./item-window.ts";
+import { openPluginWindow, useCanOpenItemWindows } from "./item-window.ts";
 import { t, formatNumber } from "./i18n/index.ts";
 import { readableOn } from "./readable-color.ts";
 import { ProfileDot } from "./ProfileDot.tsx";
@@ -393,8 +393,9 @@ function PluginChipContent({ text }: { text: string }) {
 }
 
 function PluginChip({ plugin, chip, opensWindow }: { plugin: string; chip: StatuslineChip; opensWindow: boolean }) {
+  const canOpenWindows = useCanOpenItemWindows();
   const className = ["plugin-chip", chip.level && `level-${chip.level}`, chip.stale && "stale"].filter(Boolean).join(" ");
-  const opens = opensWindow && canOpenItemWindows() ? chip.opensWindow : undefined;
+  const opens = opensWindow && canOpenWindows ? chip.opensWindow : undefined;
   return opens ? (
     <button type="button" className={className} data-hint={chip.hint} onClick={() => openFromChip(plugin, opens)}>
       <PluginChipContent text={chip.text} />
@@ -458,6 +459,7 @@ function MobileStatuslineSheet({
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  const canOpenWindows = useCanOpenItemWindows();
   const hasContext = Boolean(meterUsage && meterUsage.size > 0);
   const quotaList = knownWindows(quotas);
   const nonEmptyPlugins = pluginChips.filter(({ chips }) => chips.length > 0);
@@ -595,7 +597,7 @@ function MobileStatuslineSheet({
                       ) : (
                         <span className="statusline-sheet-cell-value">{chip.text}</span>
                       );
-                      const opens = hasWindow && canOpenItemWindows() ? chip.opensWindow : undefined;
+                      const opens = hasWindow && canOpenWindows ? chip.opensWindow : undefined;
                       return opens ? (
                         <button
                           key={index}

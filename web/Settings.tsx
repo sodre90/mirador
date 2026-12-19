@@ -20,7 +20,7 @@ import { formatBarLabels, messageBoxLabels, setFormatBar, setMessageBox, useForm
 import { AgentUpdateSettings } from "./AgentUpdateSettings.tsx";
 import { ColorSwatches } from "./ColorSwatches.tsx";
 import { connection } from "./connection.ts";
-import { inDesktopApp } from "./desktop-bridge.ts";
+import { useInDesktopApp } from "./desktop-bridge.ts";
 import { DeviceSettings } from "./Devices.tsx";
 import { externalImages, setExternalImages, useExternalImagesBlocked } from "./external-images.ts";
 import { setEditsInCanvas, useEditsInCanvas } from "./edits-in-canvas.ts";
@@ -1319,7 +1319,8 @@ const blockedNotice: Partial<Record<NotificationSetting["permission"], string>> 
 function NotificationSettings() {
   const row = useSettingRow();
   const setting = useNotificationSetting();
-  if (inDesktopApp()) {
+  const desktopApp = useInDesktopApp();
+  if (desktopApp) {
     return <SettingsSection title={text.notifications.title} scope="browser" hint={text.notifications.desktopApp} />;
   }
   const notice = blockedNotice[setting.permission];

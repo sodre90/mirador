@@ -6,6 +6,7 @@ import { machineAddress, OWN_MACHINE_SANDBOX, SOMEONE_ELSES_MACHINE_SANDBOX, typ
 import type { Machine, MachineSeen, MachineStatus, Pastel, WaitingFor } from "../shared/model.ts";
 import type { ClientMessage } from "../shared/protocol.ts";
 import { connection } from "./connection.ts";
+import { giveDesktopAppToMachine } from "./desktop-bridge.ts";
 import { ConfirmButton } from "./ConfirmButton.tsx";
 import { ContextMenu } from "./ContextMenu.tsx";
 import { hints } from "./hints.ts";
@@ -421,6 +422,7 @@ function MachineFrame({
             frame.current!.contentWindow!.location.href = next;
           }
           tellTheMachineItIsShown(frame.current, shown);
+          if (!machine.asPerson) giveDesktopAppToMachine(frame.current);
           giveThemeToMachine(frame.current);
           giveMessageBox();
           giveComposerHeight();

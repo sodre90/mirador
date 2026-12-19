@@ -2,7 +2,7 @@ import { useRef, type Dispatch, type KeyboardEvent as ReactKeyboardEvent, type M
 import { BarMenu, type BarMenuEntry } from "./BarMenu.tsx";
 import { useDragToReorder } from "./drag-to-reorder.ts";
 import { t } from "./i18n/index.ts";
-import { canOpenItemWindows, openPluginWindow } from "./item-window.ts";
+import { openPluginWindow, useCanOpenItemWindows } from "./item-window.ts";
 import { looksOfPlugins } from "./plugin-settings.ts";
 import { PluginIcon } from "./PluginIcon.tsx";
 import type { AppAction } from "./state.ts";
@@ -29,6 +29,7 @@ export function ToolsSection({
   selectedToolPlugin: string | null;
   dispatch: Dispatch<AppAction>;
 }) {
+  const canPopOut = useCanOpenItemWindows();
   const { folded, order, hidden } = useToolsPrefs();
   const listRef = useRef<HTMLUListElement>(null);
   const allTools = orderedTools(pluginWindows, order);
@@ -47,7 +48,6 @@ export function ToolsSection({
 
   const words = t.shell.sidebar;
   const looks = looksOfPlugins();
-  const canPopOut = canOpenItemWindows();
 
   const removeFromTools = (plugin: string) => {
     setToolHidden(plugin, true);

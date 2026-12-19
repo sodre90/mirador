@@ -4,7 +4,7 @@ import { itemWindowRouteOf, pluginWindowRouteOf } from "../shared/item-window.ts
 import { App } from "./App.tsx";
 import { CanvasWindow } from "./CanvasWindow.tsx";
 import { listenForDesktopCanvasWindow } from "./canvas-window-sync.ts";
-import { askDesktopAppForNonce, giveLanguageToDesktopApp } from "./desktop-bridge.ts";
+import { askDesktopAppForNonce, giveLanguageToDesktopApp, takeDesktopAppFromTheRail } from "./desktop-bridge.ts";
 import { giveSpellCheckToDesktopApp } from "./spell-check.ts";
 import { closeWhatHasFocusOnCommandW } from "./desktop-close.ts";
 import { applyExternalImages, externalImages } from "./external-images.ts";
@@ -45,6 +45,7 @@ applyWorkspaceColorStyle();
 applyNestedScroll();
 applyTextCursor();
 askDesktopAppForNonce();
+takeDesktopAppFromTheRail();
 listenForDesktopCanvasWindow();
 giveThemeToDesktopApp();
 giveLanguageToDesktopApp();

@@ -657,9 +657,10 @@ export const clickNotification = (page: Page, body: string) =>
 /** A file git checked out, as written: Git for Windows checks text files out with CRLF line ends. */
 export const checkedOutText = (path: string) => readFileSync(path, "utf8").replaceAll("\r\n", "\n");
 
-/** Stands in for Electrobun's page-to-app bridge, answering a menu request that carries the nonce as the Linux desktop app does. */
+/** Stands in for Electrobun's page-to-app bridge (injected into the top window alone, not subframes), answering menu and nonce requests. */
 export async function actAsDesktopApp(page: Page, menu: DesktopMenu) {
   await page.addInitScript((menu) => {
+    if (window.parent !== window) return;
     const sent: DesktopMenuMessage[] = [];
     Object.assign(window, { sentToDesktopApp: sent });
     window.__electrobunSendToHost = (message) => {

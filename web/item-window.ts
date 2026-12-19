@@ -1,12 +1,14 @@
 import { canvasWindowTitle } from "../shared/canvas-window.ts";
 import { DESKTOP_NONCE_EVENT } from "../shared/desktop-menu.ts";
 import { itemWindowName, itemWindowRoute, itemWindowTitle, pluginWindowName, pluginWindowRoute, pluginWindowTitle, type ItemWindowRoute } from "../shared/item-window.ts";
-import { desktopNonce, inDesktopApp, sendToDesktopApp } from "./desktop-bridge.ts";
+import { desktopNonce, inDesktopApp, sendToDesktopApp, useInDesktopApp } from "./desktop-bridge.ts";
 
 const ITEM_WINDOW_FEATURES = "popup,width=720,height=820";
 
 /** A machine of the rail is shown in a frame, which the desktop app gives no way to open a window of its own. */
 export const canOpenItemWindows = () => !(inDesktopApp() && window.parent !== window);
+
+export const useCanOpenItemWindows = () => !(useInDesktopApp() && window.parent !== window);
 
 /** Opens the item in a window of its own, or brings forward the one it already has. */
 export function openItemWindow(route: ItemWindowRoute, itemTitle: string) {

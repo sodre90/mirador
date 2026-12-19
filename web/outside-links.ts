@@ -60,8 +60,8 @@ function machineFrameSending(event: MessageEvent) {
  */
 export function openOutsideLinksInTheBrowser() {
   if (inSomeoneElsesFrame()) return openOutsideLinksWith(askTheParentPageToOpen);
+  if (inAFrame()) return openOutsideLinksWith(askTheParentPageToOpen, inDesktopApp);
   if (!inDesktopApp()) return;
-  if (inAFrame()) return openOutsideLinksWith(askTheParentPageToOpen);
   // An app built before this never hands over a nonce, and still opens links from its window's navigation events.
   openOutsideLinksWith(askTheAppToOpen, () => desktopNonce() !== null);
   window.addEventListener("message", (event) => {

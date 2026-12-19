@@ -56,7 +56,7 @@ import { noticesThrough } from "./notices.ts";
 import { SearchDialog } from "./Search.tsx";
 import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
-import { canOpenItemWindows, openPluginWindow } from "./item-window.ts";
+import { canOpenItemWindows, openPluginWindow, useCanOpenItemWindows } from "./item-window.ts";
 import { launchLabel } from "./launch-label.ts";
 import { useProgramRequest } from "./program-request.ts";
 import { shownTitle } from "./shown-title.ts";
@@ -200,6 +200,7 @@ interface PanesInPalette {
   sidebar: PaneToggle;
   canvas: PaneToggle;
   canvasPoppedOut: boolean;
+  canOpenWindows: boolean;
   popOutCanvas?: () => void;
   dockCanvas: () => void;
   focusCanvasWindow: () => void;
@@ -382,7 +383,7 @@ function paletteEntries(
   const machineActions = state.machines.map(
     (machine): PaletteEntry => ({ id: `machine-${machine.id}`, label: words.openMachine(machine.name), detail: reachedAt(machine), kind: "action", run: () => showMachine(machine) }),
   );
-  const pluginWindowActions: PaletteEntry[] = canOpenItemWindows()
+  const pluginWindowActions: PaletteEntry[] = panes.canOpenWindows
     ? Object.entries(state.pluginWindows).map(([plugin, title]) => ({ id: `plugin-window-${plugin}`, label: words.openPluginWindow(title), kind: "action", run: () => openPluginWindow(plugin) }))
     : [];
   const hiddenToolSet = new Set(readHiddenTools());
@@ -603,6 +604,7 @@ export function App() {
     changeLayout((current) => ({ ...current, hidden: { ...current.hidden, [pane]: hidden(current.hidden[pane]) } }));
   const canvasVisible = !layout.hidden.canvas;
   const terminalVisible = !layout.hidden.terminals;
+  const canPopOutCanvas = useCanOpenItemWindows();
   const [canvasPoppedOut, setCanvasPoppedOut] = useState(() => (inDesktopApp() ? isDesktopCanvasWindowOpen() : false));
   const canvasInView = !canvasPoppedOut && inView(layout, "canvas");
   const terminalInView = inView(layout, "terminals");
@@ -1127,7 +1129,6 @@ export function App() {
   const showCanvas = !canvasPoppedOut && canvasVisible && conversation !== null && open !== null;
   const showRoomCanvas = !canvasPoppedOut && canvasVisible && shownRoom !== null;
   const showTerminals = terminalVisible && conversation !== null && workspace !== undefined;
-  const canPopOutCanvas = canOpenItemWindows();
   const keptCanvases = (
     <OpensIn.Provider value={effectiveOpensIn}>
       <KnownConversations.Provider value={state.conversations}>
@@ -1338,7 +1339,7 @@ export function App() {
           canvasViews={state.canvasViews}
           assetsOrigin={state.canvasAssetsOrigin}
           status={status}
-          onPopOut={canOpenItemWindows() ? openPluginWindow : undefined}
+          onPopOut={canPopOutCanvas ? openPluginWindow : undefined}
         />
         {!(conversation && open) &&
           !shownRoom &&
@@ -1482,6 +1483,7 @@ export function App() {
               sidebar: { visible: !sidebarHidden, toggle: toggleSidebar },
               canvas: { visible: canvasInView, toggle: toggleCanvas },
               canvasPoppedOut,
+              canOpenWindows: canPopOutCanvas,
               popOutCanvas: canPopOutCanvas ? popOutCanvasWithoutDrop : undefined,
               dockCanvas,
               focusCanvasWindow,

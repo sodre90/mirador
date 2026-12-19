@@ -4,6 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  actAsDesktopApp,
   addWorkspace,
   addWorkspaceFromSidebar,
   allowNotifications,
@@ -14,6 +15,7 @@ import {
   openSettings,
   signIn,
   startConversation,
+  untilFramePainted,
   workspaceCard,
 } from "./helpers.ts";
 import { CANVAS_SHELL_PATH } from "../shared/canvas-document.ts";
@@ -195,6 +197,87 @@ test("the laptop joins the server with an invite link and shows its own Mirador 
     expect([`http://127.0.0.1:${laptop.port + 1}`, publicCanvasOrigin()]).not.toContain(canvasRelay);
     expect(await canvasPage.getAttribute("src")).toBe(`${canvasRelay}${CANVAS_SHELL_PATH}`);
     await expect(canvasPage.contentFrame().locator("script[src$='/d3.min.js']")).toHaveAttribute("src", `${canvasRelay}/d3.min.js`);
+  });
+
+  await test.step("links in the server's chat and canvas open in a new tab in the browser, and through the desktop app when the rail runs there", async () => {
+    const linksHtml = '<body><p><a href="https://example.invalid/from-remote-canvas">Remote canvas link</a></p></body>';
+    await callCanvasTool(host, serverConversation, "show", { title: "Remote links", html: linksHtml });
+    const browserCanvasIframe = frame.locator(".canvas-panel:visible .canvas-frame.show iframe");
+    await expect(browserCanvasIframe.contentFrame().getByRole("link", { name: "Remote canvas link" })).toBeVisible();
+    await expect(frame.locator(".canvas-panel:visible .canvas-popout")).toBeVisible();
+
+    await page.context().route("https://example.invalid/*", (route) => route.fulfill({ body: "Opened" }));
+    const browserServerFrame = (await (await page.locator('iframe[title="Home server"]').elementHandle())!.contentFrame())!;
+    await browserServerFrame.evaluate(() => {
+      const link = Object.assign(document.createElement("a"), {
+        href: "https://example.invalid/from-remote-chat",
+        textContent: "Remote chat link",
+        target: "_blank",
+        rel: "noreferrer",
+      });
+      document.querySelector(".sidebar")!.append(link);
+    });
+    const openedChatTab = page.context().waitForEvent("page");
+    await frame.getByRole("link", { name: "Remote chat link" }).click();
+    const chatTab = await openedChatTab;
+    expect(chatTab.url()).toBe("https://example.invalid/from-remote-chat");
+    await chatTab.close();
+
+    await untilFramePainted(page, browserCanvasIframe);
+    const openedTab = page.context().waitForEvent("page");
+    await browserCanvasIframe.contentFrame().getByRole("link", { name: "Remote canvas link" }).click();
+    const tab = await openedTab;
+    expect(tab.url()).toBe("https://example.invalid/from-remote-canvas");
+    await tab.close();
+
+    const desktopPage = await browser.newPage();
+    try {
+      const sentToDesktopApp = await actAsDesktopApp(desktopPage, { nonce: "nonce-1", items: [] });
+      await signIn(desktopPage, laptop);
+      await expect.poll(sentToDesktopApp).toContainEqual({ type: "desktop-nonce-request" });
+      await desktopPage.getByRole("navigation", { name: "Machines" }).getByRole("button", { name: "Home server" }).click();
+
+      const desktopFrame = desktopPage.frameLocator('iframe[title="Home server"]');
+      await expect(workspaceCard(desktopFrame, serverOnly)).toBeVisible();
+      await workspaceCard(desktopFrame, serverOnly).locator(`li[data-reorder-id="${serverConversation}"]`).click();
+
+      const desktopServerFrame = (await (await desktopPage.locator('iframe[title="Home server"]').elementHandle())!.contentFrame())!;
+      expect(await desktopServerFrame.evaluate(() => typeof (window as unknown as { __electrobunSendToHost?: unknown }).__electrobunSendToHost)).toBe("undefined");
+
+      const desktopCanvasIframe = desktopFrame.locator(".canvas-panel:visible .canvas-frame.show iframe");
+      await expect(desktopCanvasIframe.contentFrame().getByRole("link", { name: "Remote canvas link" })).toBeVisible();
+      await expect(desktopFrame.locator(".canvas-panel:visible .canvas-popout")).toHaveCount(0);
+
+      await desktopServerFrame.evaluate(() => {
+        const link = Object.assign(document.createElement("a"), {
+          href: "https://example.invalid/from-remote-chat",
+          textContent: "Remote chat link",
+          target: "_blank",
+          rel: "noreferrer",
+        });
+        document.querySelector(".sidebar")!.append(link);
+      });
+      const pagesBefore = desktopPage.context().pages().length;
+      const chatLink = desktopFrame.getByRole("link", { name: "Remote chat link" });
+      await chatLink.click();
+      await chatLink.click({ modifiers: ["ControlOrMeta"] });
+      await chatLink.click({ button: "middle" });
+
+      await untilFramePainted(desktopPage, desktopCanvasIframe);
+      await desktopCanvasIframe.contentFrame().getByRole("link", { name: "Remote canvas link" }).click();
+
+      const openedLinks = async () => (await sentToDesktopApp()).filter(({ type }) => type === "desktop-open-link");
+      await expect.poll(openedLinks).toEqual([
+        { type: "desktop-open-link", nonce: "nonce-1", url: "https://example.invalid/from-remote-chat" },
+        { type: "desktop-open-link", nonce: "nonce-1", url: "https://example.invalid/from-remote-chat" },
+        { type: "desktop-open-link", nonce: "nonce-1", url: "https://example.invalid/from-remote-chat" },
+        { type: "desktop-open-link", nonce: "nonce-1", url: "https://example.invalid/from-remote-canvas" },
+      ]);
+      expect(desktopPage.context().pages()).toHaveLength(pagesBefore);
+      expect(new URL(desktopPage.url()).origin).toBe(laptop.origin);
+    } finally {
+      await desktopPage.close();
+    }
   });
 
   await test.step("an app only the server has shows there, and streams the server's media", async () => {

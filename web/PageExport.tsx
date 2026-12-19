@@ -4,7 +4,7 @@ import type { ShowItem } from "../shared/model.ts";
 import { placedBelow, useClosing, type BarMenuEntry } from "./BarMenu.tsx";
 import { useEnterWhileBusy } from "./busy-sending.ts";
 import { AlreadyThere, askAgentForMarkdown, copyPageHtml, copyPageImage, downloadPage, savePageImageToProject, savePageToProject } from "./canvas-export.ts";
-import { inDesktopApp } from "./desktop-bridge.ts";
+import { useInDesktopApp } from "./desktop-bridge.ts";
 import { t } from "./i18n/index.ts";
 import { useTypingAidAttributes } from "./typing-aids.ts";
 
@@ -39,6 +39,7 @@ const failureText = (error: unknown) => (error instanceof Error ? error.message 
 type SaveKind = "html" | "image";
 
 export function usePageExport(page: ShowItem | undefined, frame: RefObject<HTMLIFrameElement | null>): { entries: BarMenuEntry[]; opened: ReactNode } {
+  const desktopApp = useInDesktopApp();
   const [placement, setPlacement] = useState<CSSProperties>();
   const [saving, setSaving] = useState<SaveKind | null>(null);
   const [status, setStatus] = useStatus();
@@ -74,7 +75,7 @@ export function usePageExport(page: ShowItem | undefined, frame: RefObject<HTMLI
   const saveToProject = saveAs(words.saveToProject, "html");
   const saveImageToProject = saveAs(words.saveImageToProject, "image");
   // The desktop app's webview puts downloads in ~/Downloads without a word, so there the file is only saved to the project.
-  const [firstSaving, ...otherSaving] = inDesktopApp() ? [saveToProject, saveImageToProject] : [download, saveToProject, saveImageToProject];
+  const [firstSaving, ...otherSaving] = desktopApp ? [saveToProject, saveImageToProject] : [download, saveToProject, saveImageToProject];
   const entries: BarMenuEntry[] = [
     { label: words.copyAsImage, onChoose: (opener) => run(opener, words.drawingPage, copyImage, words.copiedAsImage) },
     { label: words.copyHtml, onChoose: (opener) => run(opener, words.copying, () => copyPageHtml(page.id), words.copiedHtml) },
