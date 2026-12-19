@@ -28,17 +28,26 @@
   }
 
   # Electrobun's installer waits for its Close button once it has installed, unless told to close itself.
+  # Calling Process::Start directly (with UseShellExecute = $true so the app does not inherit PowerShell's handles)
+  # holds the process handle from creation, avoiding Windows PowerShell Start-Process losing ExitCode on fast exit.
   function Start-Installer([string]$installer) {
+    $start = New-Object System.Diagnostics.ProcessStartInfo
+    $start.FileName = $installer
+    $start.WorkingDirectory = $env:USERPROFILE
+    $start.UseShellExecute = $true
     $autoclose = $env:ELECTROBUN_INSTALLER_UI_AUTOCLOSE
     $env:ELECTROBUN_INSTALLER_UI_AUTOCLOSE = '1'
     try {
-      $process = Start-Process -FilePath $installer -WorkingDirectory $env:USERPROFILE -PassThru
+      $process = [System.Diagnostics.Process]::Start($start)
     } finally {
       $env:ELECTROBUN_INSTALLER_UI_AUTOCLOSE = $autoclose
     }
-    $null = $process.Handle
-    $process.WaitForExit()
-    $process.ExitCode
+    try {
+      $process.WaitForExit()
+      $process.ExitCode
+    } finally {
+      $process.Dispose()
+    }
   }
 
   function Test-Agent {

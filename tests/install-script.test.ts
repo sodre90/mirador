@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { removeOnceFree } from "./remove-once-free.ts";
 
 // Each test runs the install script with fake downloads; a loaded machine takes longer than Bun's 5 s default.
 setDefaultTimeout(20_000);
@@ -412,10 +413,10 @@ describe.skipIf(process.platform !== "win32")("install.ps1", () => {
     });
   }, 120_000);
 
-  afterAll(() => {
+  afterAll(async () => {
     powershell(`Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith('${windowsRoot}\\', 'OrdinalIgnoreCase') } | Stop-Process -Force`);
     windowsServer.stop(true);
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+    await removeOnceFree(root, undefined, 10_000);
   });
 
   /** PowerShell 7's PSModulePath, under which CI runs the tests, has Windows PowerShell load PowerShell 7's Expand-Archive, which fails there. */
@@ -456,7 +457,17 @@ describe.skipIf(process.platform !== "win32")("install.ps1", () => {
     return { output: output.replaceAll("\r\n", "\n"), errors };
   }
 
-  const startsOf = (machine: ReturnType<typeof windowsMachine>) => readFileSync(join(machine.app, "bin", "starts.log"), "utf8").trim().split("\n");
+  const startsLogOf = (machine: ReturnType<typeof windowsMachine>) => join(machine.app, "bin", "starts.log");
+  const startsOf = (machine: ReturnType<typeof windowsMachine>) => readFileSync(startsLogOf(machine), "utf8").trim().split("\n");
+  const waitForLauncherStart = async (machine: ReturnType<typeof windowsMachine>) => {
+    const log = startsLogOf(machine);
+    const deadline = Date.now() + 15_000;
+    while (Date.now() < deadline) {
+      if (existsSync(log) && readFileSync(log, "utf8").includes("started\n")) return;
+      await Bun.sleep(50);
+    }
+    throw new Error(`launcher did not write ${log} within 15 s`);
+  };
   const setupsLeftIn = (temp: string) => readdirSync(temp).filter((name) => name.startsWith("mirador-install-"));
   const windowsHasAnAgent = ["claude", "opencode", "pi", "codex", "copilot", "agy", "vibe-acp", "dsh"].some((program) => Bun.which(program) !== null);
 
@@ -469,7 +480,8 @@ describe.skipIf(process.platform !== "win32")("install.ps1", () => {
       expect(result.output).toContain("Mirador is starting.");
       expect(result.output).not.toContain("not installed");
       expect(asked).toEqual(["install.ps1", SETUP_ARCHIVE]);
-      await Bun.sleep(4000);
+      await waitForLauncherStart(machine);
+      await Bun.sleep(500);
       expect(startsOf(machine)).toEqual(["started"]);
       expect(setupsLeftIn(machine.temp)).toEqual([]);
     },
@@ -484,7 +496,7 @@ describe.skipIf(process.platform !== "win32")("install.ps1", () => {
       copyFileSync(fakeInstaller, machine.launcher);
       const running = Bun.spawn([machine.launcher, "--stay"]);
       try {
-        await Bun.sleep(500);
+        await waitForLauncherStart(machine);
         const result = await installOnWindows(machine);
         expect(result.output).toContain("Mirador was not installed: Mirador is running. Quit it from its tray icon, with Run host in the background off, then run this again.");
         expect(asked).toEqual(["install.ps1"]);
@@ -500,9 +512,11 @@ describe.skipIf(process.platform !== "win32")("install.ps1", () => {
     async () => {
       const machine = windowsMachine({ failingInstaller: true });
       const result = await installOnWindows(machine);
-      const kept = /its installer failed \(exit code 1\)\. Run (.+Mirador-Setup\.exe) to see why\./.exec(result.output.replaceAll("\n", ""));
-      expect(kept).not.toBeNull();
-      expect(existsSync(kept![1]!)).toBe(true);
+      const flattened = result.output.replaceAll("\n", "");
+      const failedInstaller = /its installer failed \(exit code 1\)\. Run (.+Mirador-Setup\.exe) to see why\./;
+      expect(flattened).toMatch(failedInstaller);
+      const kept = failedInstaller.exec(flattened)!;
+      expect(existsSync(kept[1]!)).toBe(true);
       expect(existsSync(machine.launcher)).toBe(false);
     },
     INSTALLER_TIMEOUT,
