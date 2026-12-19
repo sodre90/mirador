@@ -39,7 +39,15 @@ jobs:
           $unixTools = "sh.exe", "sleep.exe", "openssl.exe"
           $env:Path = ($env:Path -split ";" | Where-Object { $folder = $_; $folder -and -not ($unixTools | Where-Object { Test-Path -LiteralPath (Join-Path $folder $_) }) }) -join ";"
           $gitBash = bun -e 'console.log(require(`./host/command-shell.ts`).findGitBash(process.env))'
-          Start-Process -FilePath $gitBash -ArgumentList '-c "exec /usr/bin/sleep infinity"' -WindowStyle Hidden
+          $gitBashReadyName = "git-bash-ready-$([guid]::NewGuid().ToString('N'))"
+          $gitBashReady = Join-Path $env:TEMP $gitBashReadyName
+          $env:MIRADOR_GIT_BASH_READY = $gitBashReadyName
+          Start-Process -FilePath $gitBash -ArgumentList '-c "printf ok >/tmp/$MIRADOR_GIT_BASH_READY && exec /usr/bin/sleep infinity"' -WindowStyle Hidden
+          $deadline = (Get-Date).AddSeconds(30)
+          while (-not (Test-Path -LiteralPath $gitBashReady) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 50 }
+          Remove-Item Env:MIRADOR_GIT_BASH_READY -ErrorAction SilentlyContinue
+          if (-not (Test-Path -LiteralPath $gitBashReady)) { throw "Git Bash keep-alive did not mount /tmp at $env:TEMP in time" }
+          Remove-Item -LiteralPath $gitBashReady -Force -ErrorAction SilentlyContinue
           "::group::What the tests run with"
           "TEMP: $env:TEMP"
           "core.autocrlf: $(git config --get core.autocrlf)"
